@@ -14,7 +14,8 @@ use std::time::{Duration, Instant};
 use tauri::AppHandle;
 
 /// Where the official list is. The addons repository's rolling "index" release.
-const INDEX_URL: &str = "https://github.com/chillpert/ue-dev-hub-addons/releases/download/index/index.json";
+const INDEX_URL: &str =
+    "https://github.com/chillpert/ue-dev-hub-addons/releases/download/index/index.json";
 
 /// The public half of the addons signing key (base64 of a minisign public key file).
 pub const PUBKEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IERFQUVDRUU2Qzk5QzkyRUUKUldUdWtweko1czZ1M2pCT2xIQkFyZU9tRlU1SkJNY1lGcHJKSlpZbDhpUklqRTdoc1dlUzIzaU0K";
@@ -53,7 +54,10 @@ pub struct Download {
 }
 
 fn index_location() -> String {
-    std::env::var(INDEX_ENV).ok().filter(|v| !v.trim().is_empty()).unwrap_or_else(|| INDEX_URL.to_string())
+    std::env::var(INDEX_ENV)
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .unwrap_or_else(|| INDEX_URL.to_string())
 }
 
 fn is_url(s: &str) -> bool {
@@ -66,7 +70,11 @@ fn join(base: &str, url: &str) -> String {
         return url.to_string();
     }
     let dir = base.rsplit_once(['/', '\\']).map(|(d, _)| d).unwrap_or("");
-    if dir.is_empty() { url.to_string() } else { format!("{dir}/{url}") }
+    if dir.is_empty() {
+        url.to_string()
+    } else {
+        format!("{dir}/{url}")
+    }
 }
 
 fn fetch(location: &str, max: u64) -> Result<Vec<u8>, String> {
@@ -74,10 +82,16 @@ fn fetch(location: &str, max: u64) -> Result<Vec<u8>, String> {
         return std::fs::read(location).map_err(|e| format!("Couldn't read {location}: {e}"));
     }
     // The client only uses https, so an http:// address fails here.
-    let res = crate::selfupdate::client()?.get(location).send().map_err(|e| format!("Couldn't reach the addons list: {e}"))?;
+    let res = crate::selfupdate::client()?
+        .get(location)
+        .send()
+        .map_err(|e| format!("Couldn't reach the addons list: {e}"))?;
     match res.status().as_u16() {
         200 => crate::selfupdate::read_capped(res, max),
-        404 => Err("The official addons can't be downloaded yet: their repository is still private.".into()),
+        404 => Err(
+            "The official addons can't be downloaded yet: their repository is still private."
+                .into(),
+        ),
         s => Err(format!("Downloading {location} failed (error {s}).")),
     }
 }
@@ -97,8 +111,10 @@ pub fn index(fresh: bool) -> Result<Index, String> {
             return Ok(idx.clone());
         }
     }
-    let idx: Index = serde_json::from_slice(&fetch(&location, crate::selfupdate::MAX_SMALL)?).map_err(|e| format!("The addons list couldn't be read: {e}"))?;
-    *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), location, idx.clone()));
+    let idx: Index = serde_json::from_slice(&fetch(&location, crate::selfupdate::MAX_SMALL)?)
+        .map_err(|e| format!("The addons list couldn't be read: {e}"))?;
+    *CACHE.lock().unwrap_or_else(|e| e.into_inner()) =
+        Some((Instant::now(), location, idx.clone()));
     Ok(idx)
 }
 
@@ -115,13 +131,19 @@ impl Entry {
             pages: vec![],
             helper: None,
         };
-        m.problem(hub_version).or_else(|| (!self.platforms.contains_key(&addons::platform())).then(|| format!("{} doesn't work on {}.", self.name, addons::platform())))
+        m.problem(hub_version).or_else(|| {
+            (!self.platforms.contains_key(&addons::platform()))
+                .then(|| format!("{} doesn't work on {}.", self.name, addons::platform()))
+        })
     }
 }
 
 /// Downloads and checks an addon's zip. Returns its bytes.
 pub fn download_verified(index_at: &str, entry: &Entry, pubkey: &str) -> Result<Vec<u8>, String> {
-    let dl = entry.platforms.get(&addons::platform()).ok_or_else(|| format!("{} doesn't work on {}.", entry.name, addons::platform()))?;
+    let dl = entry
+        .platforms
+        .get(&addons::platform())
+        .ok_or_else(|| format!("{} doesn't work on {}.", entry.name, addons::platform()))?;
     let url = join(index_at, &dl.url);
     let data = fetch(&url, crate::selfupdate::MAX_DOWNLOAD)?;
     verify(&data, dl, &url, pubkey)?;
@@ -130,20 +152,35 @@ pub fn download_verified(index_at: &str, entry: &Entry, pubkey: &str) -> Result<
 
 fn verify(data: &[u8], dl: &Download, url: &str, pubkey: &str) -> Result<(), String> {
     use sha2::Digest;
-    let hash: String = sha2::Sha256::digest(data).iter().map(|b| format!("{b:02x}")).collect();
+    let hash: String = sha2::Sha256::digest(data)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
     if !hash.eq_ignore_ascii_case(dl.sha256.trim()) {
-        return Err("The addon download is damaged (its checksum doesn't match). Nothing was installed.".into());
+        return Err(
+            "The addon download is damaged (its checksum doesn't match). Nothing was installed."
+                .into(),
+        );
     }
     // The signature must be for this very file, so one signed addon can't stand in for another.
     let file = url.rsplit(['/', '\\']).next().unwrap_or(url);
-    crate::selfupdate::verify_file(data, &dl.signature, pubkey, Some(&[file])).map_err(|e| format!("{e} Nothing was installed."))
+    crate::selfupdate::verify_file(data, &dl.signature, pubkey, Some(&[file]))
+        .map_err(|e| format!("{e} Nothing was installed."))
 }
 
 /// Installs or updates an official addon. An older version than the installed one only goes in
 /// with `downgrade`.
-pub fn install(app: &AppHandle, id: &str, downgrade: bool) -> Result<Manifest, addons::InstallError> {
+pub fn install(
+    app: &AppHandle,
+    id: &str,
+    downgrade: bool,
+) -> Result<Manifest, addons::InstallError> {
     let idx = index(false)?;
-    let entry = idx.addons.iter().find(|e| e.id == id).ok_or_else(|| format!("There's no official addon '{id}'."))?;
+    let entry = idx
+        .addons
+        .iter()
+        .find(|e| e.id == id)
+        .ok_or_else(|| format!("There's no official addon '{id}'."))?;
     if let Some(problem) = entry.problem(&app.package_info().version.to_string()) {
         return Err(problem.into());
     }
@@ -152,7 +189,16 @@ pub fn install(app: &AppHandle, id: &str, downgrade: bool) -> Result<Manifest, a
     let tmp = crate::tempdir::TempDir::new("ue-dev-hub-addon")?;
     let zip = tmp.path().join(format!("{id}.zip"));
     std::fs::write(&zip, &data).map_err(|e| format!("Couldn't save the download: {e}"))?;
-    addons::install(app, &zip, Source::Official, addons::Expect { id: Some(id), version: Some(&entry.version), downgrade })
+    addons::install(
+        app,
+        &zip,
+        Source::Official,
+        addons::Expect {
+            id: Some(id),
+            version: Some(&entry.version),
+            downgrade,
+        },
+    )
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -173,7 +219,19 @@ pub fn available(app: &AppHandle, fresh: bool) -> Result<Vec<Available>, String>
     let idx = index(fresh)?;
     let installed: HashMap<String, (String, Source)> = addons::installed_in(&addons::root(app)?)
         .into_iter()
-        .map(|a| (a.manifest.id.clone(), (a.manifest.version.clone(), crate::settings::load(app).addons.get(&a.manifest.id).map(|r| r.source).unwrap_or(Source::Disk))))
+        .map(|a| {
+            (
+                a.manifest.id.clone(),
+                (
+                    a.manifest.version.clone(),
+                    crate::settings::load(app)
+                        .addons
+                        .get(&a.manifest.id)
+                        .map(|r| r.source)
+                        .unwrap_or(Source::Disk),
+                ),
+            )
+        })
         .collect();
     let version = app.package_info().version.to_string();
     Ok(idx
@@ -182,7 +240,9 @@ pub fn available(app: &AppHandle, fresh: bool) -> Result<Vec<Available>, String>
         .filter(|e| addons::is_id(&e.id))
         .map(|e| {
             let inst = installed.get(&e.id);
-            let newer = inst.is_some_and(|(v, _)| crate::config::parse_version(&e.version) > crate::config::parse_version(v));
+            let newer = inst.is_some_and(|(v, _)| {
+                crate::config::parse_version(&e.version) > crate::config::parse_version(v)
+            });
             Available {
                 problem: e.problem(&version),
                 update: newer,
@@ -222,15 +282,26 @@ pub struct DefaultsOffer {
     pub missing: Vec<(String, String)>,
 }
 
-/// The project's default addons that aren't installed yet and that the person didn't turn off
-/// or decline. Nothing is installed without asking: a project's ue-dev-hub.toml comes from
-/// whatever repository was cloned.
+/// The project's default addons that aren't installed yet and that the person didn't turn off.
+/// Only official addons are offered: a project's ue-dev-hub.toml comes from whatever repository
+/// was cloned, so it can't make the hub install anything else.
 pub fn default_offers(app: &AppHandle, project: &Project) -> DefaultsOffer {
     let mut result = DefaultsOffer::default();
-    let Ok(root) = addons::root(app) else { return result };
-    let installed: Vec<String> = addons::installed_in(&root).into_iter().map(|a| a.manifest.id).collect();
+    let Ok(root) = addons::root(app) else {
+        return result;
+    };
+    let installed: Vec<String> = addons::installed_in(&root)
+        .into_iter()
+        .map(|a| a.manifest.id)
+        .collect();
     let prefs = crate::settings::load(app).prefs(&project.root);
-    let wanted: Vec<&String> = project.config.addons.default.iter().filter(|id| !installed.contains(id) && prefs.addons.get(*id) != Some(&false)).collect();
+    let wanted: Vec<&String> = project
+        .config
+        .addons
+        .default
+        .iter()
+        .filter(|id| !installed.contains(id) && prefs.addons.get(*id) != Some(&false))
+        .collect();
     if wanted.is_empty() {
         return result;
     }
@@ -241,22 +312,38 @@ pub fn default_offers(app: &AppHandle, project: &Project) -> DefaultsOffer {
                 match idx.addons.iter().find(|e| e.id == *id) {
                     Some(e) => match e.problem(&version) {
                         Some(problem) => result.missing.push((id.clone(), problem)),
-                        None => result.offer.push(Offer { id: e.id.clone(), name: e.name.clone(), description: e.description.clone() }),
+                        None => result.offer.push(Offer {
+                            id: e.id.clone(),
+                            name: e.name.clone(),
+                            description: e.description.clone(),
+                        }),
                     },
-                    None => result.missing.push((id.clone(), format!("There's no official addon '{id}'."))),
+                    None => result
+                        .missing
+                        .push((id.clone(), format!("There's no official addon '{id}'."))),
                 }
             }
         }
-        Err(e) => result.missing.extend(wanted.into_iter().map(|id| (id.clone(), e.clone()))),
+        Err(e) => result
+            .missing
+            .extend(wanted.into_iter().map(|id| (id.clone(), e.clone()))),
     }
     result
 }
 
 /// Installs the default addons the person said yes to, or with `install` false remembers the
 /// no, so they aren't asked again for this project. Only ids the project lists count.
-pub fn answer_defaults(app: &AppHandle, project: &Project, ids: &[String], install_them: bool) -> Result<DefaultsResult, String> {
+pub fn answer_defaults(
+    app: &AppHandle,
+    project: &Project,
+    ids: &[String],
+    install_them: bool,
+) -> Result<DefaultsResult, String> {
     let mut result = DefaultsResult::default();
-    let ids: Vec<&String> = ids.iter().filter(|id| addons::is_default(project, id)).collect();
+    let ids: Vec<&String> = ids
+        .iter()
+        .filter(|id| addons::is_default(project, id))
+        .collect();
     if !install_them {
         crate::settings::update(app, |s| {
             let prefs = s.prefs_mut(&project.root);
@@ -281,19 +368,43 @@ mod tests {
 
     #[test]
     fn downloads_are_found_next_to_the_index() {
-        assert_eq!(join("https://x.org/a/index.json", "git.zip"), "https://x.org/a/git.zip");
-        assert_eq!(join("https://x.org/a/index.json", "https://y.org/git.zip"), "https://y.org/git.zip");
-        assert_eq!(join(r"C:\addons\index.json", "git.zip"), r"C:\addons/git.zip");
+        assert_eq!(
+            join("https://x.org/a/index.json", "git.zip"),
+            "https://x.org/a/git.zip"
+        );
+        assert_eq!(
+            join("https://x.org/a/index.json", "https://y.org/git.zip"),
+            "https://y.org/git.zip"
+        );
+        assert_eq!(
+            join(r"C:\addons\index.json", "git.zip"),
+            r"C:\addons/git.zip"
+        );
         assert_eq!(join("index.json", "git.zip"), "git.zip");
     }
 
     #[test]
     fn refuses_a_damaged_or_unsigned_download() {
-        let dl = Download { url: "git-1.0.0.zip".into(), sha256: "00".into(), signature: "x".into() };
-        assert!(verify(b"zip", &dl, "git-1.0.0.zip", PUBKEY).unwrap_err().contains("checksum"));
+        let dl = Download {
+            url: "git-1.0.0.zip".into(),
+            sha256: "00".into(),
+            signature: "x".into(),
+        };
+        assert!(
+            verify(b"zip", &dl, "git-1.0.0.zip", PUBKEY)
+                .unwrap_err()
+                .contains("checksum")
+        );
         use sha2::Digest;
-        let real: String = sha2::Sha256::digest(b"zip").iter().map(|b| format!("{b:02x}")).collect();
+        let real: String = sha2::Sha256::digest(b"zip")
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
         let dl = Download { sha256: real, ..dl };
-        assert!(verify(b"zip", &dl, "git-1.0.0.zip", PUBKEY).unwrap_err().contains("Nothing was installed"));
+        assert!(
+            verify(b"zip", &dl, "git-1.0.0.zip", PUBKEY)
+                .unwrap_err()
+                .contains("Nothing was installed")
+        );
     }
 }

@@ -27,14 +27,18 @@ pub struct MapStatus {
 /// The persistent level's .umap and every other .umap it references, read from its name table.
 pub fn level_files(project: &Project, persistent: &str) -> Vec<String> {
     let mut files = vec![persistent.to_string()];
-    let Ok(bytes) = std::fs::read(project.root.join(persistent)) else { return files };
+    let Ok(bytes) = std::fs::read(project.root.join(persistent)) else {
+        return files;
+    };
     let mut found = BTreeSet::new();
     let needle = b"/Game/";
     let mut i = 0;
     while i + needle.len() <= bytes.len() {
         if &bytes[i..i + needle.len()] == needle {
             let mut j = i + needle.len();
-            while j < bytes.len() && (bytes[j].is_ascii_alphanumeric() || bytes[j] == b'_' || bytes[j] == b'/') {
+            while j < bytes.len()
+                && (bytes[j].is_ascii_alphanumeric() || bytes[j] == b'_' || bytes[j] == b'/')
+            {
                 j += 1;
             }
             found.insert(String::from_utf8_lossy(&bytes[i..j]).to_string());
@@ -66,8 +70,15 @@ pub fn fingerprint(project: &Project, persistent: &str) -> Vec<String> {
 }
 
 fn stamp_file(project: &Project, map_file: &str) -> PathBuf {
-    let stem = Path::new(map_file).file_stem().unwrap_or_default().to_string_lossy().to_string();
-    project.root.join("Saved/BuildLighting").join(format!("{stem}.stamp"))
+    let stem = Path::new(map_file)
+        .file_stem()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_string();
+    project
+        .root
+        .join("Saved/BuildLighting")
+        .join(format!("{stem}.stamp"))
 }
 
 pub fn status(project: &Project, package: &str) -> MapStatus {
@@ -79,40 +90,69 @@ pub fn status(project: &Project, package: &str) -> MapStatus {
         status,
         changed_files,
     };
-    let Some(file) = maps::map_file(project, package).filter(|f| project.root.join(f).is_file()) else {
+    let Some(file) = maps::map_file(project, package).filter(|f| project.root.join(f).is_file())
+    else {
         return mk("missing", "Map file not found".into(), vec![]);
     };
     let stamp = stamp_file(project, &file);
     let Ok(recorded) = std::fs::read_to_string(&stamp) else {
         return mk("never", "Never baked here".into(), vec![]);
     };
-    let dir = project.root.join(&file).parent().map(Path::to_path_buf).unwrap_or_default();
+    let dir = project
+        .root
+        .join(&file)
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_default();
     let has_built_data = std::fs::read_dir(&dir)
-        .map(|d| d.flatten().any(|e| e.file_name().to_string_lossy().ends_with("_BuiltData.uasset")))
+        .map(|d| {
+            d.flatten().any(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .ends_with("_BuiltData.uasset")
+            })
+        })
         .unwrap_or(false);
     if !has_built_data {
         return mk("never", "No built data on disk".into(), vec![]);
     }
 
-    let recorded: BTreeSet<&str> = recorded.lines().map(str::trim_end).filter(|l| !l.is_empty()).collect();
+    let recorded: BTreeSet<&str> = recorded
+        .lines()
+        .map(str::trim_end)
+        .filter(|l| !l.is_empty())
+        .collect();
     let current = fingerprint(project, &file);
     let current_set: BTreeSet<&str> = current.iter().map(String::as_str).collect();
     let mut changed: BTreeSet<String> = BTreeSet::new();
     for line in recorded.symmetric_difference(&current_set) {
         if let Some((_, f)) = line.split_once("  ") {
-            changed.insert(Path::new(f).file_name().unwrap_or_default().to_string_lossy().to_string());
+            changed.insert(
+                Path::new(f)
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .to_string(),
+            );
         }
     }
     if changed.is_empty() {
         mk("unchanged", "Unchanged".into(), vec![])
     } else {
         let n = changed.len();
-        mk("changed", format!("{n} file{} changed", if n == 1 { "" } else { "s" }), changed.into_iter().collect())
+        mk(
+            "changed",
+            format!("{n} file{} changed", if n == 1 { "" } else { "s" }),
+            changed.into_iter().collect(),
+        )
     }
 }
 
 pub fn statuses(project: &Project) -> Vec<MapStatus> {
-    maps::maps_to_cook(project).iter().map(|m| status(project, m)).collect()
+    maps::maps_to_cook(project)
+        .iter()
+        .map(|m| status(project, m))
+        .collect()
 }
 
 fn set_writable(path: &Path, writable: bool) {
@@ -124,7 +164,11 @@ fn set_writable(path: &Path, writable: bool) {
         {
             use std::os::unix::fs::PermissionsExt;
             let mode = perms.mode();
-            perms.set_mode(if writable { mode | 0o200 } else { mode & !0o222 });
+            perms.set_mode(if writable {
+                mode | 0o200
+            } else {
+                mode & !0o222
+            });
         }
         #[cfg(not(unix))]
         #[allow(clippy::permissions_set_readonly_false)]
@@ -136,7 +180,12 @@ fn set_writable(path: &Path, writable: bool) {
 /// Files locked by someone else. The server tells which locks are ours (`--verify`), since lock
 /// owners are server accounts that don't have to match the Git user name.
 fn locked_by_others(log: &Log, project: &Project) -> BTreeSet<String> {
-    let out = match proc::run_timeout("git", &["lfs", "locks", "--verify", "--json"], Some(&project.root), 60) {
+    let out = match proc::run_timeout(
+        "git",
+        &["lfs", "locks", "--verify", "--json"],
+        Some(&project.root),
+        60,
+    ) {
         Ok(o) if o.ok => o.stdout,
         _ => {
             log.info("Couldn't read the LFS locks, so maps locked by others aren't flagged.");
@@ -153,12 +202,23 @@ fn locked_by_others(log: &Log, project: &Project) -> BTreeSet<String> {
 fn theirs_from_json(out: &str) -> Option<BTreeSet<String>> {
     let v: serde_json::Value = serde_json::from_str(out).ok()?;
     let theirs = v.get("theirs")?.as_array()?;
-    Some(theirs.iter().filter_map(|l| l.get("path")?.as_str().map(str::to_string)).collect())
+    Some(
+        theirs
+            .iter()
+            .filter_map(|l| l.get("path")?.as_str().map(str::to_string))
+            .collect(),
+    )
 }
 
 /// Bakes `packages` in one commandlet run and records their fingerprints. The caller compiles
 /// the editor first, since the commandlet loads and saves maps with the editor binaries.
-pub fn bake(log: &Log, project: &Project, engine: &Engine, packages: &[String], quality: &str) -> Result<(), String> {
+pub fn bake(
+    log: &Log,
+    project: &Project,
+    engine: &Engine,
+    packages: &[String],
+    quality: &str,
+) -> Result<(), String> {
     if packages.is_empty() {
         return Ok(());
     }
@@ -166,13 +226,17 @@ pub fn bake(log: &Log, project: &Project, engine: &Engine, packages: &[String], 
         maps::check_map_name(p)?;
     }
     if proc::editor_running_for(&project.uproject) {
-        return Err("Unreal Editor is open. Close it so the bake doesn't fight over the same files.".into());
+        return Err(
+            "Unreal Editor is open. Close it so the bake doesn't fight over the same files.".into(),
+        );
     }
 
     let mut level_files = Vec::new();
     let mut map_names = Vec::new();
     for p in packages {
-        let file = maps::map_file(project, p).filter(|f| project.root.join(f).is_file()).ok_or(format!("Map not found: {p}"))?;
+        let file = maps::map_file(project, p)
+            .filter(|f| project.root.join(f).is_file())
+            .ok_or(format!("Map not found: {p}"))?;
         level_files.extend(level_files_dedup(project, &file, &level_files));
         map_names.push(maps::short_name(p));
     }
@@ -183,7 +247,10 @@ pub fn bake(log: &Log, project: &Project, engine: &Engine, packages: &[String], 
     let mut made_writable = Vec::new();
     for f in &level_files {
         let path = project.root.join(f);
-        if std::fs::metadata(&path).map(|m| m.permissions().readonly()).unwrap_or(false) {
+        if std::fs::metadata(&path)
+            .map(|m| m.permissions().readonly())
+            .unwrap_or(false)
+        {
             set_writable(&path, true);
             made_writable.push(f.clone());
         }
@@ -216,11 +283,20 @@ pub fn bake(log: &Log, project: &Project, engine: &Engine, packages: &[String], 
         }
     }
 
-    let before: Vec<(String, Option<String>)> = level_files.iter().map(|f| (f.clone(), sha1_file(&project.root.join(f)))).collect();
-    let log_name = format!("BuildLighting_{}.log", chrono::Local::now().format("%Y%m%d_%H%M%S"));
+    let before: Vec<(String, Option<String>)> = level_files
+        .iter()
+        .map(|f| (f.clone(), sha1_file(&project.root.join(f))))
+        .collect();
+    let log_name = format!(
+        "BuildLighting_{}.log",
+        chrono::Local::now().format("%Y%m%d_%H%M%S")
+    );
     let log_file = project.logs_dir().join(&log_name);
 
-    log.info(format!("Baking lighting ({quality}) for {} ...", map_names.join(", ")));
+    log.info(format!(
+        "Baking lighting ({quality}) for {} ...",
+        map_names.join(", ")
+    ));
     let mut cmd = proc::command(engine.editor_cmd());
     cmd.current_dir(&project.root).arg(&project.uproject).args([
         "-run=ResavePackages".to_string(),
@@ -239,15 +315,22 @@ pub fn bake(log: &Log, project: &Project, engine: &Engine, packages: &[String], 
     ]);
     let run = proc::stream(log, cmd, None, |line| {
         if let Some(pos) = line.find("Lightmass progress") {
-            let pct = line[pos..].split_whitespace().find_map(|w| w.trim_end_matches('%').parse::<f32>().ok());
-            log.progress(crate::log::Progress { percent: pct, label: line[pos..].to_string() });
+            let pct = line[pos..]
+                .split_whitespace()
+                .find_map(|w| w.trim_end_matches('%').parse::<f32>().ok());
+            log.progress(crate::log::Progress {
+                percent: pct,
+                label: line[pos..].to_string(),
+            });
         }
         true
     });
 
     // Put the read-only flag back on files the bake didn't change.
     for f in &made_writable {
-        let unchanged = before.iter().any(|(bf, h)| bf == f && *h == sha1_file(&project.root.join(f)));
+        let unchanged = before
+            .iter()
+            .any(|(bf, h)| bf == f && *h == sha1_file(&project.root.join(f)));
         if unchanged {
             set_writable(&project.root.join(f), false);
         }
@@ -257,9 +340,15 @@ pub fn bake(log: &Log, project: &Project, engine: &Engine, packages: &[String], 
     let failures: Vec<&str> = log_text
         .lines()
         .filter(|l| {
-            ["Failed building lighting", "Failed to complete steps", "Skipping read-only", "Failed to save", "Failed to check out"]
-                .iter()
-                .any(|n| l.contains(n))
+            [
+                "Failed building lighting",
+                "Failed to complete steps",
+                "Skipping read-only",
+                "Failed to save",
+                "Failed to check out",
+            ]
+            .iter()
+            .any(|n| l.contains(n))
         })
         .collect();
 
@@ -269,7 +358,9 @@ pub fn bake(log: &Log, project: &Project, engine: &Engine, packages: &[String], 
         .map(|(f, _)| f)
         .collect();
     if !others_changed.is_empty() {
-        log.info("The bake saved these maps although someone else has them locked. Don't commit them:");
+        log.info(
+            "The bake saved these maps although someone else has them locked. Don't commit them:",
+        );
         for f in &others_changed {
             log.info(format!("  {f}"));
         }
@@ -288,7 +379,10 @@ pub fn bake(log: &Log, project: &Project, engine: &Engine, packages: &[String], 
             ));
         }
         run?;
-        return Err(format!("The lighting bake failed, so the previous lighting data was put back. The log is in {}.", log_file.display()));
+        return Err(format!(
+            "The lighting bake failed, so the previous lighting data was put back. The log is in {}.",
+            log_file.display()
+        ));
     }
     // Success: keep the new built data, and restore the files the bake didn't recreate, such as
     // for levels without static lighting.
@@ -308,7 +402,10 @@ pub fn bake(log: &Log, project: &Project, engine: &Engine, packages: &[String], 
 }
 
 fn level_files_dedup(project: &Project, persistent: &str, existing: &[String]) -> Vec<String> {
-    level_files(project, persistent).into_iter().filter(|f| !existing.contains(f)).collect()
+    level_files(project, persistent)
+        .into_iter()
+        .filter(|f| !existing.contains(f))
+        .collect()
 }
 
 fn backup_dir(project: &Project) -> PathBuf {
@@ -323,7 +420,11 @@ fn restore_backup(root: &Path, backup: &Path, overwrite: bool) -> bool {
         if let Ok(entries) = std::fs::read_dir(dir) {
             for e in entries.flatten() {
                 let p = e.path();
-                if p.is_dir() { files(&p, out) } else { out.push(p) }
+                if p.is_dir() {
+                    files(&p, out)
+                } else {
+                    out.push(p)
+                }
             }
         }
     }
@@ -331,7 +432,9 @@ fn restore_backup(root: &Path, backup: &Path, overwrite: bool) -> bool {
     files(backup, &mut all);
     let mut ok = true;
     for f in all {
-        let Ok(rel) = f.strip_prefix(backup) else { continue };
+        let Ok(rel) = f.strip_prefix(backup) else {
+            continue;
+        };
         let dst = root.join(rel);
         if dst.exists() {
             if !overwrite {
@@ -364,7 +467,13 @@ mod tests {
     #[test]
     fn reads_whose_lfs_locks_are_whose() {
         let out = r#"{"ours":[{"id":"1","path":"Content/Mine.umap","owner":{"name":"me"}}],"theirs":[{"id":"2","path":"Content/Maps/Level_P.umap","owner":{"name":"someone"}}]}"#;
-        assert_eq!(theirs_from_json(out).unwrap().into_iter().collect::<Vec<_>>(), vec!["Content/Maps/Level_P.umap"]);
+        assert_eq!(
+            theirs_from_json(out)
+                .unwrap()
+                .into_iter()
+                .collect::<Vec<_>>(),
+            vec!["Content/Maps/Level_P.umap"]
+        );
         assert!(theirs_from_json("not json").is_none());
     }
 
@@ -383,7 +492,10 @@ mod tests {
         // After a success, new files stay and only missing ones come back.
         assert!(restore_backup(&root, &backup, false));
         assert_eq!(std::fs::read(root.join(rel)).unwrap(), b"partial");
-        assert_eq!(std::fs::read(root.join("Content/Maps/B_BuiltData.uasset")).unwrap(), b"good b");
+        assert_eq!(
+            std::fs::read(root.join("Content/Maps/B_BuiltData.uasset")).unwrap(),
+            b"good b"
+        );
         assert!(!backup.exists());
 
         // After a failure, the originals replace what the bake wrote.

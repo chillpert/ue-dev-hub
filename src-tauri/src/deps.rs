@@ -12,11 +12,20 @@ const RCLONE_VERSION: &str = "v1.68.2";
 /// rclone's download per platform, and its SHA-256 from https://downloads.rclone.org/v1.68.2/SHA256SUMS
 fn rclone_build() -> Option<(&'static str, &'static str)> {
     if cfg!(windows) {
-        Some(("windows-amd64", "812bf76cc02c04cf6327f3683f3d5a88e47d36c39db84c1a745777496be7d993"))
+        Some((
+            "windows-amd64",
+            "812bf76cc02c04cf6327f3683f3d5a88e47d36c39db84c1a745777496be7d993",
+        ))
     } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
-        Some(("linux-amd64", "0e6fa18051e67fc600d803a2dcb10ddedb092247fc6eee61be97f64ec080a13c"))
+        Some((
+            "linux-amd64",
+            "0e6fa18051e67fc600d803a2dcb10ddedb092247fc6eee61be97f64ec080a13c",
+        ))
     } else if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
-        Some(("linux-arm64", "c6e9d4cf9c88b279f6ad80cd5675daebc068e404890fa7e191412c1bc7a4ac5f"))
+        Some((
+            "linux-arm64",
+            "c6e9d4cf9c88b279f6ad80cd5675daebc068e404890fa7e191412c1bc7a4ac5f",
+        ))
     } else {
         None
     }
@@ -55,7 +64,10 @@ fn installed(project: &Project) -> Vec<(String, String)> {
     std::fs::read_to_string(versions_file(project))
         .unwrap_or_default()
         .lines()
-        .filter_map(|l| l.split_once('=').map(|(a, b)| (a.to_string(), b.to_string())))
+        .filter_map(|l| {
+            l.split_once('=')
+                .map(|(a, b)| (a.to_string(), b.to_string()))
+        })
         .collect()
 }
 
@@ -65,16 +77,26 @@ pub fn status(project: &Project) -> Vec<DepStatus> {
         .config
         .dependencies
         .iter()
-        .map(|d| DepStatus { name: d.name.clone(), up_to_date: have.iter().any(|(n, s)| *n == d.name && *s == d.source) })
+        .map(|d| DepStatus {
+            name: d.name.clone(),
+            up_to_date: have.iter().any(|(n, s)| *n == d.name && *s == d.source),
+        })
         .collect()
 }
 
 /// rclone lives in the hub's own folder, never in a project: a repository could otherwise
 /// ship its own rclone.exe. The download is checked against rclone's published SHA-256.
 fn rclone(log: &Log) -> Result<PathBuf, String> {
-    let (platform, sha256) = rclone_build().ok_or("Downloading dependencies isn't supported on this platform.")?;
-    let tools = tools_dir().ok_or("Couldn't find a folder for the hub's tools.")?.join(format!("rclone-{RCLONE_VERSION}"));
-    let exe = tools.join(if cfg!(windows) { "rclone.exe" } else { "rclone" });
+    let (platform, sha256) =
+        rclone_build().ok_or("Downloading dependencies isn't supported on this platform.")?;
+    let tools = tools_dir()
+        .ok_or("Couldn't find a folder for the hub's tools.")?
+        .join(format!("rclone-{RCLONE_VERSION}"));
+    let exe = tools.join(if cfg!(windows) {
+        "rclone.exe"
+    } else {
+        "rclone"
+    });
     if exe.is_file() {
         return Ok(exe);
     }
@@ -83,23 +105,37 @@ fn rclone(log: &Log) -> Result<PathBuf, String> {
     let zip_name = format!("rclone-{RCLONE_VERSION}-{platform}.zip");
     let zip = tools.join(&zip_name);
     let url = format!("https://downloads.rclone.org/{RCLONE_VERSION}/{zip_name}");
-    let out = proc::run_timeout("curl", &["-fsSL", &url, "-o", &zip.to_string_lossy()], None, 600)?;
+    let out = proc::run_timeout(
+        "curl",
+        &["-fsSL", &url, "-o", &zip.to_string_lossy()],
+        None,
+        600,
+    )?;
     if !out.ok {
         return Err(format!("Couldn't download rclone: {}", out.message()));
     }
     let bytes = std::fs::read(&zip).map_err(|e| e.to_string())?;
     use sha2::Digest;
-    let hash: String = sha2::Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
+    let hash: String = sha2::Sha256::digest(&bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
     if hash != sha256 {
         let _ = std::fs::remove_file(&zip);
-        return Err("The rclone download doesn't match its published checksum, so it wasn't used.".into());
+        return Err(
+            "The rclone download doesn't match its published checksum, so it wasn't used.".into(),
+        );
     }
     let tmp = tools.join("extract");
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
     extract(&zip, &tmp)?;
     let _ = std::fs::remove_file(&zip);
-    let name = exe.file_name().unwrap_or_default().to_string_lossy().to_string();
+    let name = exe
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_string();
     let found = find_file(&tmp, &name).ok_or("rclone wasn't in the download.")?;
     std::fs::rename(found, &exe).map_err(|e| e.to_string())?;
     #[cfg(unix)]
@@ -137,7 +173,10 @@ pub fn download(log: &Log, project: &Project, force: bool) -> Result<usize, Stri
         return Ok(0);
     }
     let have = installed(project);
-    let todo: Vec<&&Dependency> = deps.iter().filter(|d| force || !have.iter().any(|(n, s)| *n == d.name && *s == d.source)).collect();
+    let todo: Vec<&&Dependency> = deps
+        .iter()
+        .filter(|d| force || !have.iter().any(|(n, s)| *n == d.name && *s == d.source))
+        .collect();
     if todo.is_empty() {
         log.info("All dependencies are up to date.");
         return Ok(0);
@@ -150,7 +189,10 @@ pub fn download(log: &Log, project: &Project, force: bool) -> Result<usize, Stri
         let remote = remote_name(project, d);
         let remotes = proc::run(&rc, &["listremotes"], None)?.stdout;
         if !remotes.lines().any(|l| l.trim() == format!("{remote}:")) {
-            log.info(format!("Setting up '{}' ({}). A browser window may open to sign in.", d.name, d.remote_type));
+            log.info(format!(
+                "Setting up '{}' ({}). A browser window may open to sign in.",
+                d.name, d.remote_type
+            ));
             let mut cmd = proc::command(&rclone);
             cmd.args(["config", "create", &remote, &d.remote_type]);
             if d.remote_type == "drive" {
@@ -172,7 +214,10 @@ pub fn download(log: &Log, project: &Project, force: bool) -> Result<usize, Stri
         log.info(format!("Downloading {src} ..."));
         let copy = |extra: &[&str]| -> Result<bool, String> {
             let mut cmd = proc::command(&rclone);
-            cmd.args(["copyto", &src]).arg(&zip).args(["--stats", "2s", "--stats-one-line"]).args(extra);
+            cmd.args(["copyto", &src])
+                .arg(&zip)
+                .args(["--stats", "2s", "--stats-one-line"])
+                .args(extra);
             Ok(proc::stream(log, cmd, None, |_| true)?.0)
         };
         let result = (|| {
@@ -182,7 +227,9 @@ pub fn download(log: &Log, project: &Project, force: bool) -> Result<usize, Stri
                 ok = copy(&["--drive-shared-with-me"])?;
             }
             if !ok {
-                return Err(format!("Couldn't download {src}. Nothing in the project was changed."));
+                return Err(format!(
+                    "Couldn't download {src}. Nothing in the project was changed."
+                ));
             }
             let extracted = tmp.join("x");
             std::fs::create_dir_all(&extracted).map_err(|e| e.to_string())?;
@@ -193,10 +240,15 @@ pub fn download(log: &Log, project: &Project, force: bool) -> Result<usize, Stri
         let _ = std::fs::remove_dir_all(&tmp);
         result?;
 
-        let mut lines: Vec<String> = installed(project).into_iter().filter(|(n, _)| *n != d.name).map(|(n, s)| format!("{n}={s}")).collect();
+        let mut lines: Vec<String> = installed(project)
+            .into_iter()
+            .filter(|(n, _)| *n != d.name)
+            .map(|(n, s)| format!("{n}={s}"))
+            .collect();
         lines.push(format!("{}={}", d.name, d.source));
         let _ = std::fs::create_dir_all(work_dir(project));
-        std::fs::write(versions_file(project), lines.join("\n") + "\n").map_err(|e| e.to_string())?;
+        std::fs::write(versions_file(project), lines.join("\n") + "\n")
+            .map_err(|e| e.to_string())?;
     }
     Ok(todo.len())
 }
@@ -206,8 +258,20 @@ pub fn download(log: &Log, project: &Project, force: bool) -> Result<usize, Stri
 /// up a remote of the person's own, which may have full access to their files.
 fn remote_name(project: &Project, d: &Dependency) -> String {
     let slug = |s: &str| -> String {
-        let s: String = s.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect();
-        s.split('-').filter(|p| !p.is_empty()).collect::<Vec<_>>().join("-")
+        let s: String = s
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() {
+                    c.to_ascii_lowercase()
+                } else {
+                    '-'
+                }
+            })
+            .collect();
+        s.split('-')
+            .filter(|p| !p.is_empty())
+            .collect::<Vec<_>>()
+            .join("-")
     };
     format!("uel-{}-{}", slug(&project.name), slug(&d.name))
 }
@@ -216,8 +280,12 @@ fn remote_name(project: &Project, d: &Dependency) -> String {
 /// aside first and only deleted once every new item is in place; if anything fails, the items
 /// already swapped are put back, so `dest` ends up either fully updated or as it was.
 pub fn install(from: &Path, dest: &Path) -> Result<(), String> {
-    std::fs::create_dir_all(dest).map_err(|e| format!("Couldn't create {}: {e}", dest.display()))?;
-    let items: Vec<_> = std::fs::read_dir(from).map_err(|e| e.to_string())?.flatten().collect();
+    std::fs::create_dir_all(dest)
+        .map_err(|e| format!("Couldn't create {}: {e}", dest.display()))?;
+    let items: Vec<_> = std::fs::read_dir(from)
+        .map_err(|e| e.to_string())?
+        .flatten()
+        .collect();
     // (installed path, where the old one was put aside)
     let mut done: Vec<(PathBuf, Option<PathBuf>)> = vec![];
     let rollback = |done: &[(PathBuf, Option<PathBuf>)]| {
@@ -257,7 +325,10 @@ pub fn install(from: &Path, dest: &Path) -> Result<(), String> {
                 let _ = std::fs::rename(o, &target);
             }
             rollback(&done);
-            return Err(format!("Couldn't move {} into place: {e}. Nothing was changed.", target.display()));
+            return Err(format!(
+                "Couldn't move {} into place: {e}. Nothing was changed.",
+                target.display()
+            ));
         }
         done.push((target, old));
     }
@@ -279,13 +350,22 @@ mod tests {
 
     #[test]
     fn names_remotes_apart_from_the_persons_own() {
-        let root = std::env::temp_dir().join(format!("ue-dev-hub-deps-remote-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("ue-dev-hub-deps-remote-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
-        std::fs::write(root.join("My Game.uproject"), r#"{"EngineAssociation":"5.8"}"#).unwrap();
+        std::fs::write(
+            root.join("My Game.uproject"),
+            r#"{"EngineAssociation":"5.8"}"#,
+        )
+        .unwrap();
         std::fs::write(root.join("ue-dev-hub.toml"), "[[dependencies]]\nname = \"drive\"\ntype = \"drive\"\nsource = \"Wwise.zip\"\ndest = \"Plugins\"\n").unwrap();
         let p = Project::load(&root).unwrap();
-        let d = p.config.dependencies.first().expect("the dependency is valid");
+        let d = p
+            .config
+            .dependencies
+            .first()
+            .expect("the dependency is valid");
         assert_eq!(remote_name(&p, d), "uel-my-game-drive");
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -319,7 +399,10 @@ mod tests {
             let _held = std::fs::File::create(dest.join("Zzz/held.txt")).unwrap();
             let err = install(&new, &dest).unwrap_err();
             assert!(err.contains("Nothing was changed"), "{err}");
-            assert!(dest.join("Wwise/new.txt").is_file(), "the old Wwise is back");
+            assert!(
+                dest.join("Wwise/new.txt").is_file(),
+                "the old Wwise is back"
+            );
             assert!(!dest.join("Wwise/newer.txt").exists());
         }
         let _ = std::fs::remove_dir_all(&root);

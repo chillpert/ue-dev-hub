@@ -1,16 +1,19 @@
 import { listen } from "@tauri-apps/api/event";
-import { api, type JobSnapshot, type Progress } from "./api";
+import { api, type DownloadSnapshot, type JobSnapshot, type Progress } from "./api";
 import { appendJobLine, onJobEvent, refreshJob } from "./job";
-import { go, onEnter, onEnterAddon, onLeaveLaunch, setAddonNavItems, setProjectHandlers, sidebar } from "./nav";
-import { addonLog, addonNavItems, addonScreen, enterAddon, installDefaults, refreshAddons, resetAddons } from "./addons";
+import { go, onEnter, onEnterAddon, onLeaveLaunch, setAddonNavItems, setProjectHandlers, sidebar, toggleSidebar } from "./nav";
+import { startDeepLinks } from "./deeplinks";
+import { addonCover, addonLog, addonNavItems, addonScreen, enterAddon, installDefaults, projectChangedAddons, refreshAddons, resetAddons } from "./addons";
 import { busy, current, jobRunning, renderNow, setRenderer, store, type BuiltinScreen } from "./store";
 import { errorText, h, setPlatform, toast } from "./ui";
 import { checkForHubUpdate, offerInstall } from "./updater";
 import { loadNextcloud } from "./nextcloud";
 import { restoreOutputs } from "./output";
+import { hideBrowserMenu } from "./menu";
+import { initWeb, syncWeb } from "./web";
 import { appendLaunchLine, cancelCountdown, chooseProjectFolder, isLaunching, launchScreen, loadHome, resetLaunch, setLaunchProgress, startCountdown } from "./screens/launch";
 import { loadPackage, packageScreen, resetPackage } from "./screens/package";
-import { buildsScreen, loadBuilds, resetBuilds } from "./screens/builds";
+import { buildsScreen, loadBuilds, onBuildDownloaded, resetBuilds, setDownloads } from "./screens/builds";
 import { loadReport, reportScreen, resetReport } from "./screens/report";
 import { loadSettings, settingsScreen } from "./screens/settings";
 import { runChecks, setReloadProject, setupScreen } from "./screens/setup";
@@ -18,6 +21,8 @@ import { loadTestMap, resetTestMap, testMapScreen } from "./screens/testmap";
 import { loadTools, resetTools, toolsScreen } from "./screens/tools";
 
 const app = document.getElementById("app")!;
+hideBrowserMenu();
+initWeb();
 
 function welcome() {
   const others = store.projects.filter((p) => !p.missing);
@@ -116,6 +121,7 @@ function render() {
   if (!store.project) {
     app.replaceChildren(welcome());
     restoreFocus(focus);
+    syncWeb();
     return;
   }
   const screens = {
@@ -129,12 +135,15 @@ function render() {
     settings: settingsScreen,
   };
   const view = store.screen.startsWith("addon:") ? addonScreen(store.screen) : builtinScreen(screens[store.screen as BuiltinScreen]);
-  app.replaceChildren(h("div", { class: "shell" }, sidebar(), view));
+  // Built after the page, which may have just added or removed its cover.
+  const cover = store.screen.startsWith("addon:") ? addonCover(store.screen) : null;
+  app.replaceChildren(h("div", { class: "shell" }, sidebar(), cover ? h("div", { class: "page-area" }, view, cover) : view));
   const next = document.querySelector(".main");
   if (next) next.scrollTop = scroll;
   restoreScrolls(lists);
   restoreOutputs();
   restoreFocus(focus);
+  syncWeb();
 }
 setRenderer(render);
 
@@ -277,6 +286,7 @@ setAddonNavItems(addonNavItems);
 onLeaveLaunch(cancelCountdown);
 setReloadProject(async () => {
   store.project = await api.getProject().catch(() => store.project);
+  projectChangedAddons();
   renderNow();
   await runChecks();
 });
@@ -318,10 +328,21 @@ listen<JobSnapshot>("job", (e) => {
     if (store.screen === "tools") loadTools();
   }
 });
+listen<DownloadSnapshot[]>("downloads", (e) => setDownloads(e.payload));
+listen<string>("build-downloaded", (e) => onBuildDownloaded(e.payload));
 listen("project-changed", async () => {
   store.screen = "launch";
   await loadProject(true);
   await autoLaunchIfWanted();
+});
+
+// Ctrl+B shows or hides the sidebar's labels, except while typing.
+document.addEventListener("keydown", (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "b") return;
+  const t = e.target as HTMLElement | null;
+  if (t?.closest("input, textarea, select, [contenteditable]")) return;
+  e.preventDefault();
+  toggleSidebar();
 });
 
 document.addEventListener("mousedown", (e) => {
@@ -349,6 +370,8 @@ document.addEventListener("mousedown", (e) => {
   // Asked before the project's questions, which loading the project adds after it.
   if (info?.offerInstall && !import.meta.env.DEV) ask(offerInstall);
   await loadProject(true);
+  // Started for a link: it goes where the link points, and Update & Launch doesn't start.
+  if ((await startDeepLinks()) > 0) pendingAuto = null;
   // Questions first, so nothing starts by itself underneath them.
   await questions;
   await autoLaunchIfWanted();

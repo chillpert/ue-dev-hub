@@ -39,6 +39,7 @@ pub struct Config {
     pub home: Home,
     pub package: Package,
     pub test_map: TestMap,
+    pub builds: Builds,
     pub report: Report,
     pub upload: Upload,
     pub git: GitSettings,
@@ -58,6 +59,7 @@ impl Default for Config {
             home: Default::default(),
             package: Default::default(),
             test_map: Default::default(),
+            builds: Default::default(),
             report: Default::default(),
             upload: Default::default(),
             git: Default::default(),
@@ -93,7 +95,10 @@ pub struct Requirements {
 
 impl Default for Requirements {
     fn default() -> Self {
-        Self { visual_studio: "2022".into(), wwise: None }
+        Self {
+            visual_studio: "2022".into(),
+            wwise: None,
+        }
     }
 }
 
@@ -103,6 +108,26 @@ pub struct Link {
     pub url: String,
     /// One of "docs", "tasks", "drive", "lock", "chat", "link".
     pub icon: Option<String>,
+}
+
+/// Starting packaged builds and test runs.
+#[derive(Deserialize, Serialize, Debug, Clone, Default)]
+#[serde(default)]
+pub struct Builds {
+    /// The team's own launch parameter presets, shown next to the built-in ones.
+    pub launch_presets: Vec<LaunchPreset>,
+}
+
+#[derive(Deserialize, Serialize, Debug, Clone, PartialEq)]
+pub struct LaunchPreset {
+    pub label: String,
+    pub args: String,
+    /// What it's for, shown when hovering it.
+    #[serde(default)]
+    pub note: Option<String>,
+    /// The heading it's listed under. "Team" when left out.
+    #[serde(default)]
+    pub group: Option<String>,
 }
 
 #[derive(Deserialize, Serialize, Debug, Clone, Default)]
@@ -179,9 +204,6 @@ pub struct Report {
 pub struct GitSettings {
     pub update: UpdateStrategy,
     pub push: PushPolicy,
-    /// The kinds of branch to pick from when making one, like `["feat", "fix"]`, which makes
-    /// names like `feat/my-work`. Empty: any name.
-    pub branch_prefixes: Vec<String>,
 }
 
 /// `git.update`.
@@ -238,17 +260,29 @@ pub struct Upload {
     pub folder: String,
     /// Whether "Upload to Nextcloud" starts ticked on the Package screen.
     pub after_packaging: bool,
+    /// Writes `<build>.json` describing each build (configuration, branch, commit, an optional
+    /// note) next to it, and uploads it just before the zip, for scripts that announce builds.
+    pub build_info: bool,
 }
 
 impl Default for Upload {
     fn default() -> Self {
-        Self { nextcloud_url: None, folder: "Builds".into(), after_packaging: false }
+        Self {
+            nextcloud_url: None,
+            folder: "Builds".into(),
+            after_packaging: false,
+            build_info: false,
+        }
     }
 }
 
 impl Default for Report {
     fn default() -> Self {
-        Self { discord_webhook: None, max_upload_mb: 10, issue_url: None }
+        Self {
+            discord_webhook: None,
+            max_upload_mb: 10,
+            issue_url: None,
+        }
     }
 }
 
@@ -258,6 +292,10 @@ pub struct Addons {
     /// Addons that are on for everyone in the project, unless someone turns one off for
     /// themselves. Official addons that aren't installed yet install by themselves.
     pub default: Vec<String>,
+    /// Each addon's own settings, from `[addons.<id>]`. The hub only checks that the keys are
+    /// addon ids; the addon reads the rest.
+    #[serde(flatten)]
+    pub settings: std::collections::BTreeMap<String, toml::Value>,
 }
 
 #[derive(Deserialize, Serialize, Debug, Clone, Default)]
@@ -295,10 +333,16 @@ pub struct Issue {
 
 impl Issue {
     fn warn(message: impl Into<String>) -> Self {
-        Self { level: Level::Warning, message: message.into() }
+        Self {
+            level: Level::Warning,
+            message: message.into(),
+        }
     }
     fn error(message: impl Into<String>) -> Self {
-        Self { level: Level::Error, message: message.into() }
+        Self {
+            level: Level::Error,
+            message: message.into(),
+        }
     }
 }
 
@@ -335,7 +379,14 @@ pub fn load(root: &Path) -> Loaded {
         merge(&mut merged, local);
     }
 
-    let mut s = Sections { merged, team: team.as_ref(), local: local.as_ref(), issues: &mut issues, unknown: vec![], broken: vec![] };
+    let mut s = Sections {
+        merged,
+        team: team.as_ref(),
+        local: local.as_ref(),
+        issues: &mut issues,
+        unknown: vec![],
+        broken: vec![],
+    };
     let d = Config::default();
     let config = Config {
         schema: s.take("schema", d.schema),
@@ -346,6 +397,7 @@ pub fn load(root: &Path) -> Loaded {
         home: s.take("home", d.home),
         package: s.take("package", d.package),
         test_map: s.take("test_map", d.test_map),
+        builds: s.take("builds", d.builds),
         report: s.take("report", d.report),
         upload: s.take("upload", d.upload),
         git: s.take("git", d.git),
@@ -355,20 +407,34 @@ pub fn load(root: &Path) -> Loaded {
     };
     let mut unknown = std::mem::take(&mut s.unknown);
     unknown.extend(s.merged.keys().cloned());
-    if let Some((_, file)) = s.broken.iter().find(|(key, _)| key == "git" || key == "project") {
+    if let Some((_, file)) = s
+        .broken
+        .iter()
+        .find(|(key, _)| key == "git" || key == "project")
+    {
         git_problem.get_or_insert_with(|| paused_message(file));
     }
     for key in unknown {
-        issues.push(Issue::warn(format!("Unknown setting '{key}' is ignored. Check for a typo, or update the hub.")));
+        issues.push(Issue::warn(format!(
+            "Unknown setting '{key}' is ignored. Check for a typo, or update the hub."
+        )));
     }
 
     let config = validate(config, &mut issues, &mut git_problem);
-    Loaded { config, issues, has_file, has_local_file, git_problem }
+    Loaded {
+        config,
+        issues,
+        has_file,
+        has_local_file,
+        git_problem,
+    }
 }
 
 /// Why Update is refused while the Git settings may be wrong.
 fn paused_message(file: &str) -> String {
-    format!("Updating is paused until the problem in {file} is fixed, so it doesn't update with the wrong Git settings. The Setup screen shows what's wrong.")
+    format!(
+        "Updating is paused until the problem in {file} is fixed, so it doesn't update with the wrong Git settings. The Setup screen shows what's wrong."
+    )
 }
 
 /// The merged settings, taken apart one top-level section at a time.
@@ -385,21 +451,28 @@ struct Sections<'a> {
 impl Sections<'_> {
     /// The section `key`, or `default` if it's missing or has a wrong value.
     fn take<T: serde::de::DeserializeOwned>(&mut self, key: &str, default: T) -> T {
-        let Some(value) = self.merged.remove(key) else { return default };
+        let Some(value) = self.merged.remove(key) else {
+            return default;
+        };
         let label = match &value {
             toml::Value::Table(_) => format!("[{key}]"),
-            toml::Value::Array(a) if !a.is_empty() && a.iter().all(toml::Value::is_table) => format!("[[{key}]]"),
+            toml::Value::Array(a) if !a.is_empty() && a.iter().all(toml::Value::is_table) => {
+                format!("[[{key}]]")
+            }
             _ => key.to_string(),
         };
         let mut unknown = vec![];
         match serde_ignored::deserialize(value, |path| unknown.push(path.to_string())) {
             Ok(v) => {
-                self.unknown.extend(unknown.into_iter().map(|p| format!("{key}.{p}")));
+                self.unknown
+                    .extend(unknown.into_iter().map(|p| format!("{key}.{p}")));
                 v
             }
             Err(e) => {
                 let file = self.blame::<T>(key);
-                self.issues.push(Issue::error(format!("{label} in {file} has a wrong value, so the hub uses the defaults for it: {e}")));
+                self.issues.push(Issue::error(format!(
+                    "{label} in {file} has a wrong value, so the hub uses the defaults for it: {e}"
+                )));
                 self.broken.push((key.to_string(), file));
                 default
             }
@@ -409,7 +482,10 @@ impl Sections<'_> {
     /// Which file the wrong value in `key` is in: the team file if its section is wrong on its
     /// own, otherwise the local file that overrides it.
     fn blame<T: serde::de::DeserializeOwned>(&self, key: &str) -> &'static str {
-        match (self.team.and_then(|t| t.get(key)), self.local.and_then(|t| t.get(key))) {
+        match (
+            self.team.and_then(|t| t.get(key)),
+            self.local.and_then(|t| t.get(key)),
+        ) {
             (Some(team), Some(_)) if T::deserialize(team.clone()).is_ok() => LOCAL_FILE_NAME,
             (None, Some(_)) => LOCAL_FILE_NAME,
             _ => FILE_NAME,
@@ -422,9 +498,15 @@ fn read_table(path: &Path, name: &str) -> Result<Option<toml::Table>, String> {
     let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(format!("{name} couldn't be read, so the hub ignores it: {e}")),
+        Err(e) => {
+            return Err(format!(
+                "{name} couldn't be read, so the hub ignores it: {e}"
+            ));
+        }
     };
-    text.parse::<toml::Table>().map(Some).map_err(|e| format!("{name} couldn't be read, so the hub ignores it:\n{e}"))
+    text.parse::<toml::Table>()
+        .map(Some)
+        .map_err(|e| format!("{name} couldn't be read, so the hub ignores it:\n{e}"))
 }
 
 /// Merges `over` into `base`. Tables merge key by key; everything else, arrays included, is replaced.
@@ -466,7 +548,8 @@ pub fn is_branch_name(b: &str) -> bool {
         && !b.ends_with(['/', '.'])
         && !b.contains("..")
         && !b.ends_with(".lock")
-        && b.chars().all(|c| c.is_ascii_alphanumeric() || "._/-".contains(c))
+        && b.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "._/-".contains(c))
 }
 
 /// Whether Git takes `b` as a branch name, by the rules of `git check-ref-format --branch`, so
@@ -481,25 +564,41 @@ pub fn is_git_branch_name(b: &str) -> bool {
         && !b.contains("..")
         && !b.contains("@{")
         && !b.chars().any(bad_char)
-        && b.split('/').all(|part| !part.is_empty() && !part.starts_with('.') && !part.ends_with(".lock"))
+        && b.split('/')
+            .all(|part| !part.is_empty() && !part.starts_with('.') && !part.ends_with(".lock"))
 }
 
 /// "5.8", or a source build's "{GUID}".
 pub fn is_engine_version(v: &str) -> bool {
     let plain = !v.is_empty() && v.chars().all(|c| c.is_ascii_digit() || c == '.');
-    let guid = v.starts_with('{') && v.ends_with('}') && v[1..v.len() - 1].chars().all(|c| c.is_ascii_hexdigit() || c == '-');
+    let guid = v.starts_with('{')
+        && v.ends_with('}')
+        && v[1..v.len() - 1]
+            .chars()
+            .all(|c| c.is_ascii_hexdigit() || c == '-');
     plain || guid
 }
 
 /// rclone names and types: letters, digits, `-` and `_`, not starting with `-`.
 fn is_plain_name(s: &str) -> bool {
-    !s.is_empty() && !s.starts_with('-') && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    !s.is_empty()
+        && !s.starts_with('-')
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
 /// "1.2.3" to (1, 2, 3). Missing parts count as 0.
 pub fn parse_version(v: &str) -> Option<(u64, u64, u64)> {
-    let mut parts = v.trim().trim_start_matches('v').split('.').map(|p| p.parse::<u64>().ok());
-    Some((parts.next()??, parts.next().flatten().unwrap_or(0), parts.next().flatten().unwrap_or(0)))
+    let mut parts = v
+        .trim()
+        .trim_start_matches('v')
+        .split('.')
+        .map(|p| p.parse::<u64>().ok());
+    Some((
+        parts.next()??,
+        parts.next().flatten().unwrap_or(0),
+        parts.next().flatten().unwrap_or(0),
+    ))
 }
 
 fn validate(mut c: Config, issues: &mut Vec<Issue>, git_problem: &mut Option<String>) -> Config {
@@ -525,7 +624,9 @@ fn validate(mut c: Config, issues: &mut Vec<Issue>, git_problem: &mut Option<Str
         if let Some(v) = value.as_deref()
             && !is_inside(v)
         {
-            issues.push(Issue::error(format!("{field} = '{v}' must be a path inside the project. It's ignored.")));
+            issues.push(Issue::error(format!(
+                "{field} = '{v}' must be a path inside the project. It's ignored."
+            )));
             *value = None;
             if field == "project.git_hooks_path" {
                 git_problem.get_or_insert_with(|| paused_message(FILE_NAME));
@@ -535,19 +636,6 @@ fn validate(mut c: Config, issues: &mut Vec<Issue>, git_problem: &mut Option<Str
     paths("project.git_hooks_path", &mut c.project.git_hooks_path);
     paths("package.wwise_project", &mut c.package.wwise_project);
 
-    let mut seen = Vec::new();
-    c.git.branch_prefixes.retain(|p| {
-        let ok = !p.is_empty() && p.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_') && !p.starts_with('-');
-        if !ok {
-            issues.push(Issue::warn(format!("git.branch_prefixes: '{p}' isn't a prefix like \"feat\" (letters, digits, - and _). It's ignored.")));
-        }
-        let new = ok && !seen.contains(p);
-        if new {
-            seen.push(p.clone());
-        }
-        new
-    });
-
     c.package.maps.retain(|m| {
         let ok = crate::maps::is_map_name(m);
         if !ok {
@@ -556,11 +644,17 @@ fn validate(mut c: Config, issues: &mut Vec<Issue>, git_problem: &mut Option<Str
         ok
     });
     if !is_inside(&c.package.maps_from) {
-        issues.push(Issue::error(format!("package.maps_from = '{}' must be a path inside the project. It's ignored.", c.package.maps_from)));
+        issues.push(Issue::error(format!(
+            "package.maps_from = '{}' must be a path inside the project. It's ignored.",
+            c.package.maps_from
+        )));
         c.package.maps_from = Package::default().maps_from;
     }
     if !is_inside(&c.package.output_dir) {
-        issues.push(Issue::error(format!("package.output_dir = '{}' must be a path inside the project. It's ignored.", c.package.output_dir)));
+        issues.push(Issue::error(format!(
+            "package.output_dir = '{}' must be a path inside the project. It's ignored.",
+            c.package.output_dir
+        )));
         c.package.output_dir = Package::default().output_dir;
     }
     if !LIGHTING_QUALITIES.contains(&c.package.lighting_quality.as_str()) {
@@ -579,15 +673,22 @@ fn validate(mut c: Config, issues: &mut Vec<Issue>, git_problem: &mut Option<Str
         if let Some(u) = url.as_deref()
             && !is_web_url(u)
         {
-            issues.push(Issue::error(format!("{field} = '{u}' must start with https://. It's ignored.")));
+            issues.push(Issue::error(format!(
+                "{field} = '{u}' must start with https://. It's ignored."
+            )));
             *url = None;
         }
     }
 
     if let Some(hook) = c.report.discord_webhook.as_deref() {
-        let ok = ["https://discord.com/api/webhooks/", "https://discordapp.com/api/webhooks/", "https://ptb.discord.com/api/webhooks/", "https://canary.discord.com/api/webhooks/"]
-            .iter()
-            .any(|p| hook.starts_with(p));
+        let ok = [
+            "https://discord.com/api/webhooks/",
+            "https://discordapp.com/api/webhooks/",
+            "https://ptb.discord.com/api/webhooks/",
+            "https://canary.discord.com/api/webhooks/",
+        ]
+        .iter()
+        .any(|p| hook.starts_with(p));
         if !ok {
             issues.push(Issue::error("report.discord_webhook must be a Discord webhook address (https://discord.com/api/webhooks/...). It's ignored."));
             c.report.discord_webhook = None;
@@ -596,31 +697,72 @@ fn validate(mut c: Config, issues: &mut Vec<Issue>, git_problem: &mut Option<Str
     if let Some(u) = c.upload.nextcloud_url.as_deref()
         && !u.trim().to_ascii_lowercase().starts_with("https://")
     {
-        issues.push(Issue::error(format!("upload.nextcloud_url = '{u}' must start with https://. Uploading is off.")));
+        issues.push(Issue::error(format!(
+            "upload.nextcloud_url = '{u}' must start with https://. Uploading is off."
+        )));
         c.upload.nextcloud_url = None;
     }
     let unknown = c.upload.folder.replace("{year}", "").replace("{month}", "");
-    if c.upload.folder.split('/').any(|p| p == ".." || p == ".") || c.upload.folder.contains('\\') || unknown.contains(['{', '}']) {
+    if c.upload.folder.split('/').any(|p| p == ".." || p == ".")
+        || c.upload.folder.contains('\\')
+        || unknown.contains(['{', '}'])
+    {
         issues.push(Issue::error(format!("upload.folder = '{}' must be a plain folder path like Team/Builds, optionally with {{year}} or {{month}}. Using Builds.", c.upload.folder)));
         c.upload.folder = "Builds".into();
     }
     if c.report.max_upload_mb == 0 || c.report.max_upload_mb > 500 {
-        issues.push(Issue::warn(format!("report.max_upload_mb = {} isn't between 1 and 500. Using 10.", c.report.max_upload_mb)));
+        issues.push(Issue::warn(format!(
+            "report.max_upload_mb = {} isn't between 1 and 500. Using 10.",
+            c.report.max_upload_mb
+        )));
         c.report.max_upload_mb = 10;
     }
 
     c.links.retain(|l| {
         let ok = is_web_url(&l.url);
         if !ok {
-            issues.push(Issue::error(format!("The link '{}' must start with https://, so it's hidden.", l.label)));
+            issues.push(Issue::error(format!(
+                "The link '{}' must start with https://, so it's hidden.",
+                l.label
+            )));
         }
         ok
     });
 
+    c.builds.launch_presets.retain(|p| {
+        let label = p.label.trim();
+        let problem = if label.is_empty() {
+            Some("has no label".to_string())
+        } else if label.chars().count() > 40 {
+            Some("has a label longer than 40 characters".to_string())
+        } else if p.args.trim().is_empty() {
+            Some("has no args".to_string())
+        } else if p.args.chars().filter(|c| *c == '"').count() % 2 == 1 {
+            Some("has a \" without its closing \"".to_string())
+        } else {
+            None
+        };
+        if let Some(problem) = &problem {
+            let name = if label.is_empty() {
+                "A launch preset"
+            } else {
+                label
+            };
+            issues.push(Issue::warn(format!(
+                "builds.launch_presets: '{name}' {problem}, so it's hidden."
+            )));
+        }
+        problem.is_none()
+    });
+
     if let Some(color) = c.project.color.as_deref()
-        && !(color.len() == 7 && color.starts_with('#') && color[1..].chars().all(|ch| ch.is_ascii_hexdigit()))
+        && !(color.len() == 7
+            && color.starts_with('#')
+            && color[1..].chars().all(|ch| ch.is_ascii_hexdigit()))
     {
-        issues.push(Issue::warn(format!("project.color = '{color}' isn't a color like #3a68e8.")));
+        issues.push(Issue::warn(format!(
+            "project.color = '{color}' isn't a color like #3a68e8."
+        )));
         c.project.color = None;
     }
 
@@ -628,7 +770,10 @@ fn validate(mut c: Config, issues: &mut Vec<Issue>, git_problem: &mut Option<Str
         tools.retain(|t| {
             let ok = TOOLS.contains(&t.as_str());
             if !ok {
-                issues.push(Issue::warn(format!("Unknown tool '{t}' in tools.enabled. Known tools: {}.", TOOLS.join(", "))));
+                issues.push(Issue::warn(format!(
+                    "Unknown tool '{t}' in tools.enabled. Known tools: {}.",
+                    TOOLS.join(", ")
+                )));
             }
             ok
         });
@@ -637,17 +782,29 @@ fn validate(mut c: Config, issues: &mut Vec<Issue>, git_problem: &mut Option<Str
     c.addons.default.retain(|id| {
         let ok = crate::addons::is_id(id);
         if !ok {
-            issues.push(Issue::warn(format!("'{id}' in addons.default isn't an addon id like \"git\".")));
+            issues.push(Issue::warn(format!(
+                "'{id}' in addons.default isn't an addon id like \"git\"."
+            )));
         }
         ok
     });
     c.addons.default.dedup();
+    c.addons.settings.retain(|id, value| {
+        let ok = crate::addons::is_id(id) && value.is_table();
+        if !ok {
+            issues.push(Issue::warn(format!("Unknown setting 'addons.{id}' is ignored. Settings of an addon go in a table named after it, like [addons.<id>].")));
+        }
+        ok
+    });
 
     if let Some(widgets) = c.home.widgets.as_mut() {
         widgets.retain(|w| {
             let ok = WIDGETS.contains(&w.as_str());
             if !ok {
-                issues.push(Issue::warn(format!("Unknown widget '{w}' in home.widgets. Known widgets: {}.", WIDGETS.join(", "))));
+                issues.push(Issue::warn(format!(
+                    "Unknown widget '{w}' in home.widgets. Known widgets: {}.",
+                    WIDGETS.join(", ")
+                )));
             }
             ok
         });
@@ -668,7 +825,9 @@ fn validate(mut c: Config, issues: &mut Vec<Issue>, git_problem: &mut Option<Str
     if let Some(b) = c.project.base_branch.as_deref()
         && !is_branch_name(b)
     {
-        issues.push(Issue::error(format!("project.base_branch = '{b}' isn't a valid branch name. It's ignored.")));
+        issues.push(Issue::error(format!(
+            "project.base_branch = '{b}' isn't a valid branch name. It's ignored."
+        )));
         c.project.base_branch = None;
         git_problem.get_or_insert_with(|| paused_message(FILE_NAME));
     }
@@ -681,7 +840,9 @@ fn validate(mut c: Config, issues: &mut Vec<Issue>, git_problem: &mut Option<Str
     if let Some(v) = c.requirements.wwise.as_deref()
         && !(v.chars().all(|ch| ch.is_ascii_digit() || ch == '.') && !v.is_empty())
     {
-        issues.push(Issue::error(format!("requirements.wwise = '{v}' must be a version like 2024.1.0.1234. It's ignored.")));
+        issues.push(Issue::error(format!(
+            "requirements.wwise = '{v}' must be a version like 2024.1.0.1234. It's ignored."
+        )));
         c.requirements.wwise = None;
     }
 
@@ -733,6 +894,13 @@ lighting_quality = "Medium"
 # Zip the packaged build.
 # zip = true
 
+# Launch parameter presets for Builds and Test a map, next to the built-in ones.
+# [[builds.launch_presets]]
+# label = "Boss arena"
+# args = "/Game/Maps/BossArena_P -godmode"
+# note = "Starts in the boss fight"   # shown when hovering it
+# group = "Team"                      # the heading it's listed under
+
 [test_map]
 # launch_args = "-windowed -ResX=1280 -ResY=720"
 # Maps whose name ends with this count as main levels.
@@ -749,20 +917,23 @@ lighting_quality = "Medium"
 [git]
 update = "merge"
 push = "ask"
-# The kinds of branch people pick from when they make one, like feat/my-work. Leave it out to
-# allow any name.
-# branch_prefixes = ["feat", "fix", "chore"]
 
 # Uploading packaged builds. Everyone signs in with their own Nextcloud account.
 # [upload]
 # nextcloud_url = "https://cloud.example.com"
 # folder = "Team/Builds/{{year}}"   # {{year}} and {{month}} are filled in when uploading
 # after_packaging = true
+# Also write <build>.json (configuration, branch, commit, an optional note for the team) and
+# upload it just before the zip, for scripts that announce new builds.
+# build_info = true
 
 # Addons that are on for everyone. Official ones install by themselves; each person can still
 # turn them off in Settings > Addons.
 # [addons]
-# default = ["git"]
+# default = ["some-addon"]
+#
+# An addon's own settings go in a table named after it, [addons.<id>]. Each addon says which
+# settings it reads.
 
 # [tools]
 # enabled = ["terminal", "ide", "bake_lighting", "soundbanks", "dependencies", "clean", "regenerate", "repair_git"]
@@ -784,7 +955,8 @@ mod tests {
     fn load_str(team: &str, local: Option<&str>) -> Loaded {
         static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let dir = std::env::temp_dir().join(format!("ue-dev-hub-config-{}-{n}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("ue-dev-hub-config-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join(FILE_NAME), team).unwrap();
@@ -794,6 +966,30 @@ mod tests {
         let r = load(&dir);
         let _ = std::fs::remove_dir_all(&dir);
         r
+    }
+
+    #[test]
+    fn keeps_each_addons_own_settings() {
+        let r = load_str(
+            "[addons]
+default = [\"webviews\"]
+wrong = 3
+[[addons.webviews.pages]]
+label = \"Tasks\"
+url = \"https://pm.example.com\"
+",
+            None,
+        );
+        let pages = &r.config.addons.settings["webviews"]["pages"];
+        assert_eq!(pages[0]["label"].as_str(), Some("Tasks"));
+        assert_eq!(r.config.addons.default, ["webviews"]);
+        assert!(!r.config.addons.settings.contains_key("wrong"));
+        assert_eq!(r.issues.len(), 1, "{:?}", r.issues);
+        assert!(
+            r.issues[0].message.contains("addons.wrong"),
+            "{:?}",
+            r.issues
+        );
     }
 
     #[test]
@@ -825,13 +1021,19 @@ mod tests {
 
     #[test]
     fn rejects_paths_outside_the_project() {
-        let r = load_str("[package]\noutput_dir = \"../elsewhere\"\n[project]\ngit_hooks_path = \"C:/hooks\"", None);
+        let r = load_str(
+            "[package]\noutput_dir = \"../elsewhere\"\n[project]\ngit_hooks_path = \"C:/hooks\"",
+            None,
+        );
         assert_eq!(r.config.package.output_dir, "Builds");
         assert!(r.config.project.git_hooks_path.is_none());
         assert!(!is_inside("."));
         assert!(!is_inside("./"));
         assert!(is_inside("./Plugins"));
-        assert_eq!(r.issues.iter().filter(|i| i.level == Level::Error).count(), 2);
+        assert_eq!(
+            r.issues.iter().filter(|i| i.level == Level::Error).count(),
+            2
+        );
     }
 
     #[test]
@@ -866,30 +1068,65 @@ zip = "yes"
         assert_eq!(r.config.git.update, UpdateStrategy::Rebase);
         assert_eq!(r.config.project.base_branch.as_deref(), Some("develop"));
         assert!(r.config.package.zip);
-        let errors: Vec<_> = r.issues.iter().filter(|i| i.level == Level::Error).collect();
+        let errors: Vec<_> = r
+            .issues
+            .iter()
+            .filter(|i| i.level == Level::Error)
+            .collect();
         assert_eq!(errors.len(), 1, "{errors:?}");
-        assert!(errors[0].message.contains("[package] in ue-dev-hub.toml"), "{}", errors[0].message);
+        assert!(
+            errors[0].message.contains("[package] in ue-dev-hub.toml"),
+            "{}",
+            errors[0].message
+        );
         assert!(r.git_problem.is_none());
     }
 
     #[test]
     fn wrong_git_settings_pause_updates_and_name_the_file() {
-        let r = load_str(r#"[git]
+        let r = load_str(
+            r#"[git]
 update = "rebase"
-"#, Some(r#"[git]
+"#,
+            Some(
+                r#"[git]
 push = "sometimes"
-"#));
-        assert!(r.issues.iter().any(|i| i.message.contains("[git] in ue-dev-hub.local.toml")), "{:?}", r.issues);
-        assert!(r.git_problem.as_deref().is_some_and(|p| p.contains("ue-dev-hub.local.toml")));
+"#,
+            ),
+        );
+        assert!(
+            r.issues
+                .iter()
+                .any(|i| i.message.contains("[git] in ue-dev-hub.local.toml")),
+            "{:?}",
+            r.issues
+        );
+        assert!(
+            r.git_problem
+                .as_deref()
+                .is_some_and(|p| p.contains("ue-dev-hub.local.toml"))
+        );
 
-        let r = load_str(r#"[git]
+        let r = load_str(
+            r#"[git]
 update = "squash"
-"#, None);
-        assert!(r.issues.iter().any(|i| i.message.contains("[git] in ue-dev-hub.toml")), "{:?}", r.issues);
+"#,
+            None,
+        );
+        assert!(
+            r.issues
+                .iter()
+                .any(|i| i.message.contains("[git] in ue-dev-hub.toml")),
+            "{:?}",
+            r.issues
+        );
         assert!(r.git_problem.is_some());
 
-        let r = load_str(r#"[project
-"#, None);
+        let r = load_str(
+            r#"[project
+"#,
+            None,
+        );
         assert!(r.git_problem.is_some());
     }
 
@@ -911,7 +1148,11 @@ checksum = "abc"
         );
         assert_eq!(r.config.links.len(), 1);
         assert_eq!(r.config.dependencies.len(), 1);
-        assert!(r.issues.iter().all(|i| i.level == Level::Warning), "{:?}", r.issues);
+        assert!(
+            r.issues.iter().all(|i| i.level == Level::Warning),
+            "{:?}",
+            r.issues
+        );
         assert!(r.issues.iter().any(|i| i.message.contains("new_thing")));
         assert!(r.issues.iter().any(|i| i.message.contains("checksum")));
     }
@@ -922,15 +1163,29 @@ checksum = "abc"
         let full: String = template("Game", "develop")
             .lines()
             .map(|l| match l.strip_prefix("# ") {
-                Some(rest) if rest.contains(" = ") && !rest.starts_with('[') => rest.split("   #").next().unwrap().to_string(),
+                Some(rest) if rest.contains(" = ") && !rest.starts_with('[') => {
+                    rest.split("   #").next().unwrap().to_string()
+                }
                 Some(rest) if rest.starts_with('[') && rest.ends_with(']') => rest.to_string(),
                 _ => l.to_string(),
             })
             .collect::<Vec<_>>()
             .join("\n");
         let r = load_str(&full, None);
-        assert!(r.issues.iter().all(|i| !i.message.contains("Unknown")), "{:?}", r.issues);
-        for key in ["min_hub_version", "engine_version", "maps = ", "wwise_project", "soundbanks", "zip", "main_level_suffix"] {
+        assert!(
+            r.issues.iter().all(|i| !i.message.contains("Unknown")),
+            "{:?}",
+            r.issues
+        );
+        for key in [
+            "min_hub_version",
+            "engine_version",
+            "maps = ",
+            "wwise_project",
+            "soundbanks",
+            "zip",
+            "main_level_suffix",
+        ] {
             assert!(full.contains(key), "{key}");
         }
     }
@@ -943,23 +1198,93 @@ checksum = "abc"
 
     #[test]
     fn takes_the_branch_names_git_takes() {
-        for ok in ["develop", "feature/boss-arena", "fix/ümlaut-käfer", "release-1.2", "a.b/c", "x@y", "日本語"] {
+        for ok in [
+            "develop",
+            "feature/boss-arena",
+            "fix/ümlaut-käfer",
+            "release-1.2",
+            "a.b/c",
+            "x@y",
+            "日本語",
+        ] {
             assert!(is_git_branch_name(ok), "{ok}");
         }
         for bad in [
-            "", "-f", "--upload-pack=x", "@", "HEAD", "a..b", "a.", "a/", "/a", "a//b", ".a", "a/.b", "a.lock", "a/b.lock/c", "a b", "a~1", "a^", "a:b",
-            "a?", "a*", "a[b", "a\\b", "a@{1}", "a\tb", "a\u{7f}",
+            "",
+            "-f",
+            "--upload-pack=x",
+            "@",
+            "HEAD",
+            "a..b",
+            "a.",
+            "a/",
+            "/a",
+            "a//b",
+            ".a",
+            "a/.b",
+            "a.lock",
+            "a/b.lock/c",
+            "a b",
+            "a~1",
+            "a^",
+            "a:b",
+            "a?",
+            "a*",
+            "a[b",
+            "a\\b",
+            "a@{1}",
+            "a\tb",
+            "a\u{7f}",
         ] {
             assert!(!is_git_branch_name(bad), "{bad:?}");
         }
     }
 
     #[test]
-    fn keeps_good_branch_prefixes_once() {
-        let r = load_str("[git]\nbranch_prefixes = [\"feat\", \"fix\", \"feat\", \"has/slash\", \"\", \"-x\", \"wip_2\"]\n", None);
-        assert_eq!(r.config.git.branch_prefixes, ["feat", "fix", "wip_2"]);
-        assert_eq!(r.issues.iter().filter(|i| i.message.contains("branch_prefixes")).count(), 3);
-        assert!(r.git_problem.is_none());
-        assert!(load_str("[git]\nupdate = \"rebase\"\n", None).config.git.branch_prefixes.is_empty());
+    fn hides_broken_launch_presets() {
+        let r = load_str(
+            r#"[[builds.launch_presets]]
+label = "Boss arena"
+args = "/Game/Maps/BossArena_P -godmode"
+note = "Starts in the boss fight"
+
+[[builds.launch_presets]]
+label = ""
+args = "-x"
+
+[[builds.launch_presets]]
+label = "Broken quote"
+args = "-ExecCmds=\"stat fps"
+
+[[builds.launch_presets]]
+label = "Empty"
+args = "  "
+"#,
+            None,
+        );
+        let presets = &r.config.builds.launch_presets;
+        assert_eq!(presets.len(), 1);
+        assert_eq!(
+            (
+                presets[0].label.as_str(),
+                presets[0].note.as_deref(),
+                presets[0].group.as_deref()
+            ),
+            ("Boss arena", Some("Starts in the boss fight"), None)
+        );
+        assert_eq!(
+            r.issues
+                .iter()
+                .filter(|i| i.message.contains("launch_presets"))
+                .count(),
+            3,
+            "{:?}",
+            r.issues
+        );
+        assert!(
+            !r.issues
+                .iter()
+                .any(|i| i.message.contains("Unknown setting"))
+        );
     }
 }

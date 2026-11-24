@@ -35,7 +35,9 @@ pub fn install_dir() -> Option<PathBuf> {
 }
 
 fn installed_exe() -> Option<PathBuf> {
-    install_dir().map(|d| d.join("ue-dev-hub.exe")).filter(|p| p.is_file())
+    install_dir()
+        .map(|d| d.join("ue-dev-hub.exe"))
+        .filter(|p| p.is_file())
 }
 
 pub fn state() -> InstallState {
@@ -44,14 +46,24 @@ pub fn state() -> InstallState {
     // the AppImage runtime sets APPIMAGE to its file.
     if !cfg!(windows) {
         let package_managed = linux_package_managed(std::env::var_os("APPIMAGE").is_some());
-        return InstallState { installed: true, exe, install_dir: None, package_managed };
+        return InstallState {
+            installed: true,
+            exe,
+            install_dir: None,
+            package_managed,
+        };
     }
     let dir = install_dir();
     let installed = dir
         .as_ref()
         .zip(exe.parent())
         .is_some_and(|(d, p)| crate::settings::same_path(d, p));
-    InstallState { installed, exe, install_dir: dir, package_managed: false }
+    InstallState {
+        installed,
+        exe,
+        install_dir: dir,
+        package_managed: false,
+    }
 }
 
 /// On Linux, everything that isn't an AppImage came from a package (or was built by hand).
@@ -82,8 +94,16 @@ fn release_base(app: &AppHandle) -> Result<String, String> {
         .and_then(|e| e.as_str())
         .ok_or("The hub has no update address configured.")?
         .to_string();
-    let base = endpoint.split("/releases/").next().unwrap_or("").to_string();
-    if base.starts_with("https://github.com/") { Ok(base) } else { Err(format!("Unexpected update address: {endpoint}")) }
+    let base = endpoint
+        .split("/releases/")
+        .next()
+        .unwrap_or("")
+        .to_string();
+    if base.starts_with("https://github.com/") {
+        Ok(base)
+    } else {
+        Err(format!("Unexpected update address: {endpoint}"))
+    }
 }
 
 fn pubkey(app: &AppHandle) -> Result<String, String> {
@@ -120,7 +140,9 @@ pub(crate) fn read_capped(res: reqwest::blocking::Response, max: u64) -> Result<
         return Err(too_big());
     }
     let mut data = Vec::new();
-    res.take(max + 1).read_to_end(&mut data).map_err(|e| format!("The download stopped: {e}"))?;
+    res.take(max + 1)
+        .read_to_end(&mut data)
+        .map_err(|e| format!("The download stopped: {e}"))?;
     if data.len() as u64 > max {
         return Err(too_big());
     }
@@ -128,10 +150,15 @@ pub(crate) fn read_capped(res: reqwest::blocking::Response, max: u64) -> Result<
 }
 
 fn download(url: &str, max: u64) -> Result<Vec<u8>, String> {
-    let res = client()?.get(url).send().map_err(|e| format!("Couldn't download {url}: {e}"))?;
+    let res = client()?
+        .get(url)
+        .send()
+        .map_err(|e| format!("Couldn't download {url}: {e}"))?;
     match res.status().as_u16() {
         200 => read_capped(res, max),
-        404 => Err("There's no hub release to download yet, or its GitHub repository is private.".into()),
+        404 => Err(
+            "There's no hub release to download yet, or its GitHub repository is private.".into(),
+        ),
         s => Err(format!("Downloading {url} failed (error {s}).")),
     }
 }
@@ -145,18 +172,44 @@ pub fn verify(data: &[u8], sig_b64: &str, pubkey_b64: &str) -> Result<(), String
 
 /// Like `verify`, and also checks the signed (trusted) comment names exactly one of `files`, so a
 /// signed installer can't be passed off as the hub, or one signed addon as another.
-pub fn verify_file(data: &[u8], sig_b64: &str, pubkey_b64: &str, files: Option<&[&str]>) -> Result<(), String> {
+pub fn verify_file(
+    data: &[u8],
+    sig_b64: &str,
+    pubkey_b64: &str,
+    files: Option<&[&str]>,
+) -> Result<(), String> {
     let b64 = base64::engine::general_purpose::STANDARD;
-    let pk_text = String::from_utf8(b64.decode(pubkey_b64.trim()).map_err(|_| "The update key is broken.")?).map_err(|_| "The update key is broken.")?;
-    let sig_text = String::from_utf8(b64.decode(sig_b64.trim()).map_err(|_| "The download's signature is broken.")?).map_err(|_| "The download's signature is broken.")?;
-    let pk_line = pk_text.lines().find(|l| !l.starts_with("untrusted comment")).ok_or("The update key is broken.")?;
-    let pk = minisign_verify::PublicKey::from_base64(pk_line.trim()).map_err(|_| "The update key is broken.")?;
-    let sig = minisign_verify::Signature::decode(&sig_text).map_err(|_| "The download's signature is broken.")?;
-    pk.verify(data, &sig, false).map_err(|_| "The download's signature doesn't match. It wasn't used.".to_string())?;
+    let pk_text = String::from_utf8(
+        b64.decode(pubkey_b64.trim())
+            .map_err(|_| "The update key is broken.")?,
+    )
+    .map_err(|_| "The update key is broken.")?;
+    let sig_text = String::from_utf8(
+        b64.decode(sig_b64.trim())
+            .map_err(|_| "The download's signature is broken.")?,
+    )
+    .map_err(|_| "The download's signature is broken.")?;
+    let pk_line = pk_text
+        .lines()
+        .find(|l| !l.starts_with("untrusted comment"))
+        .ok_or("The update key is broken.")?;
+    let pk = minisign_verify::PublicKey::from_base64(pk_line.trim())
+        .map_err(|_| "The update key is broken.")?;
+    let sig = minisign_verify::Signature::decode(&sig_text)
+        .map_err(|_| "The download's signature is broken.")?;
+    pk.verify(data, &sig, false)
+        .map_err(|_| "The download's signature doesn't match. It wasn't used.".to_string())?;
     if let Some(files) = files {
-        let signed_for = sig.trusted_comment().split('\t').find_map(|p| p.strip_prefix("file:")).unwrap_or("");
+        let signed_for = sig
+            .trusted_comment()
+            .split('\t')
+            .find_map(|p| p.strip_prefix("file:"))
+            .unwrap_or("");
         if !files.iter().any(|f| f.eq_ignore_ascii_case(signed_for)) {
-            return Err(format!("The download was signed for '{signed_for}', not for {}. It wasn't used.", files.join(" or ")));
+            return Err(format!(
+                "The download was signed for '{signed_for}', not for {}. It wasn't used.",
+                files.join(" or ")
+            ));
         }
     }
     Ok(())
@@ -165,8 +218,15 @@ pub fn verify_file(data: &[u8], sig_b64: &str, pubkey_b64: &str, files: Option<&
 /// `signed_as` are the file names the signature may be for.
 fn download_verified(app: &AppHandle, asset: &str, signed_as: &[&str]) -> Result<Vec<u8>, String> {
     let base = release_base(app)?;
-    let data = download(&format!("{base}/releases/latest/download/{asset}"), MAX_DOWNLOAD)?;
-    let sig = String::from_utf8(download(&format!("{base}/releases/latest/download/{asset}.sig"), MAX_SMALL)?).map_err(|_| "The download's signature is broken.")?;
+    let data = download(
+        &format!("{base}/releases/latest/download/{asset}"),
+        MAX_DOWNLOAD,
+    )?;
+    let sig = String::from_utf8(download(
+        &format!("{base}/releases/latest/download/{asset}.sig"),
+        MAX_SMALL,
+    )?)
+    .map_err(|_| "The download's signature is broken.")?;
     verify_file(&data, &sig, &pubkey(app)?, Some(signed_as))?;
     Ok(data)
 }
@@ -174,15 +234,24 @@ fn download_verified(app: &AppHandle, asset: &str, signed_as: &[&str]) -> Result
 /// The newest released version, from the updater's latest.json.
 fn latest_version(app: &AppHandle) -> Result<String, String> {
     let base = release_base(app)?;
-    let json: serde_json::Value = serde_json::from_slice(&download(&format!("{base}/releases/latest/download/latest.json"), MAX_SMALL)?)
-        .map_err(|_| "The release's latest.json couldn't be read.")?;
-    json.get("version").and_then(|v| v.as_str()).map(|v| v.trim_start_matches('v').to_string()).ok_or("latest.json has no version.".into())
+    let json: serde_json::Value = serde_json::from_slice(&download(
+        &format!("{base}/releases/latest/download/latest.json"),
+        MAX_SMALL,
+    )?)
+    .map_err(|_| "The release's latest.json couldn't be read.")?;
+    json.get("version")
+        .and_then(|v| v.as_str())
+        .map(|v| v.trim_start_matches('v').to_string())
+        .ok_or("latest.json has no version.".into())
 }
 
 /// The newest released version if it's newer than this one, for installs the hub doesn't
 /// update itself, like a .deb. The Tauri updater can't tell them: latest.json has no entry for them.
 pub fn newer_release(app: &AppHandle) -> Result<Option<String>, String> {
-    Ok(newer(&latest_version(app)?, &app.package_info().version.to_string()))
+    Ok(newer(
+        &latest_version(app)?,
+        &app.package_info().version.to_string(),
+    ))
 }
 
 fn newer(latest: &str, current: &str) -> Option<String> {
@@ -192,9 +261,16 @@ fn newer(latest: &str, current: &str) -> Option<String> {
 
 /// The FileVersion in a Windows exe's version resource, like "0.2.0".
 fn exe_version(exe: &[u8]) -> Option<String> {
-    let key: Vec<u8> = "FileVersion\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let key: Vec<u8> = "FileVersion\0"
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect();
     let mut from = 0;
-    while let Some(at) = exe.get(from..)?.windows(key.len()).position(|w| w == key.as_slice()) {
+    while let Some(at) = exe
+        .get(from..)?
+        .windows(key.len())
+        .position(|w| w == key.as_slice())
+    {
         let mut i = from + at + key.len();
         from = i;
         // The value comes after zero padding.
@@ -210,7 +286,10 @@ fn exe_version(exe: &[u8]) -> Option<String> {
             value.push(char::from_u32(c.into())?);
             i += 2;
         }
-        if !value.is_empty() && value.chars().all(|c| c.is_ascii_digit() || c == '.') && crate::config::parse_version(&value).is_some() {
+        if !value.is_empty()
+            && value.chars().all(|c| c.is_ascii_digit() || c == '.')
+            && crate::config::parse_version(&value).is_some()
+        {
             return Some(value);
         }
     }
@@ -228,7 +307,8 @@ fn replace_running_exe(new: &[u8]) -> Result<PathBuf, String> {
 fn replace_exe(exe: &Path, new: &[u8]) -> Result<(), String> {
     let exe = exe.to_path_buf();
     let staged = exe.with_file_name("ue-dev-hub.new.exe");
-    std::fs::write(&staged, new).map_err(|e| format!("Couldn't save the update next to the hub: {e}"))?;
+    std::fs::write(&staged, new)
+        .map_err(|e| format!("Couldn't save the update next to the hub: {e}"))?;
     let old = old_exe(&exe);
     let _ = std::fs::remove_file(&old);
     std::fs::rename(&exe, &old).map_err(|e| format!("Couldn't make room for the update: {e}"))?;
@@ -253,9 +333,15 @@ pub fn update_portable(app: &AppHandle) -> Result<Option<String>, String> {
     }
     // If the last start already updated to this version and we're still older, the release's
     // exe reports a wrong version. Don't download and restart on every start because of it.
-    let marker = app.path().app_config_dir().map_err(|e| e.to_string())?.join("portable-update.txt");
+    let marker = app
+        .path()
+        .app_config_dir()
+        .map_err(|e| e.to_string())?
+        .join("portable-update.txt");
     if std::fs::read_to_string(&marker).is_ok_and(|v| v.trim() == latest) {
-        return Err(format!("The hub already updated to {latest} once, but still reports {current}, so the release is probably labelled wrong. Download the hub again from the release page."));
+        return Err(format!(
+            "The hub already updated to {latest} once, but still reports {current}, so the release is probably labelled wrong. Download the hub again from the release page."
+        ));
     }
     crate::jobs::set_flow(Some("Updating the hub".into()))?;
     let result = (|| {
@@ -285,7 +371,9 @@ pub fn update_portable(app: &AppHandle) -> Result<Option<String>, String> {
 /// (`--wait-pid`), so the single-instance check doesn't hand the start back to the closing hub.
 fn restart_later(exe: &Path, args: &[String]) -> Result<(), String> {
     let mut cmd = std::process::Command::new(exe);
-    cmd.args(args).arg(WAIT_PID).arg(std::process::id().to_string());
+    cmd.args(args)
+        .arg(WAIT_PID)
+        .arg(std::process::id().to_string());
     crate::proc::spawn_detached(cmd)
 }
 
@@ -335,11 +423,15 @@ pub fn install(app: &AppHandle, project: Option<&Path>) -> Result<(), String> {
     let versioned = format!("{}_{latest}_x64-setup.exe", app.package_info().name);
     let data = download_verified(app, SETUP_ASSET, &[SETUP_ASSET, &versioned])?;
     // A fresh folder, so nothing else can sit next to the installer or swap it before it runs.
-    let dir = crate::tempdir::TempDir::new("ue-dev-hub-install").map_err(|e| format!("Couldn't prepare the installer: {e}"))?.keep();
+    let dir = crate::tempdir::TempDir::new("ue-dev-hub-install")
+        .map_err(|e| format!("Couldn't prepare the installer: {e}"))?
+        .keep();
     let setup = dir.join("ue-dev-hub-setup.exe");
     std::fs::write(&setup, data).map_err(|e| format!("Couldn't save the installer: {e}"))?;
     // The installer reads everything after /ARGS as the hub's arguments.
-    let project_arg = project.map(|p| format!(" --project \"{}\"", p.display())).unwrap_or_default();
+    let project_arg = project
+        .map(|p| format!(" --project \"{}\"", p.display()))
+        .unwrap_or_default();
     let installer_args = format!("/S /R /ARGS{project_arg}");
     #[cfg(windows)]
     let cmd = {
@@ -363,7 +455,9 @@ pub fn install(app: &AppHandle, project: Option<&Path>) -> Result<(), String> {
 pub fn should_offer_install(app: &AppHandle) -> bool {
     // Dev builds run from target\debug and would ask on every start.
     !cfg!(debug_assertions)
-        && !state().installed && installed_exe().is_none() && !crate::settings::load(app).never_offer_install
+        && !state().installed
+        && installed_exe().is_none()
+        && !crate::settings::load(app).never_offer_install
 }
 
 #[cfg(test)]
@@ -380,8 +474,16 @@ mod tests {
     #[test]
     fn accepts_a_signed_download_and_rejects_a_changed_one() {
         verify(DATA, SIG, PUB).unwrap();
-        assert!(verify(b"hello launcher, tampered
-", SIG, PUB).unwrap_err().contains("doesn't match"));
+        assert!(
+            verify(
+                b"hello launcher, tampered
+",
+                SIG,
+                PUB
+            )
+            .unwrap_err()
+            .contains("doesn't match")
+        );
         assert!(verify(DATA, "%%%", PUB).is_err());
     }
 
@@ -396,7 +498,10 @@ mod tests {
         let _running = std::fs::File::open(&exe).unwrap();
         replace_exe(&exe, b"v2").unwrap();
         assert_eq!(std::fs::read(&exe).unwrap(), b"v2");
-        assert_eq!(std::fs::read(dir.join("ue-dev-hub.old.exe")).unwrap(), b"v1");
+        assert_eq!(
+            std::fs::read(dir.join("ue-dev-hub.old.exe")).unwrap(),
+            b"v1"
+        );
         drop(_running);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -406,7 +511,11 @@ mod tests {
         // The throwaway signature above was made for data.txt.
         verify_file(DATA, SIG, PUB, Some(&["data.txt"])).unwrap();
         verify_file(DATA, SIG, PUB, Some(&["other.txt", "DATA.txt"])).unwrap();
-        assert!(verify_file(DATA, SIG, PUB, Some(&["ue-dev-hub.exe"])).unwrap_err().contains("signed for"));
+        assert!(
+            verify_file(DATA, SIG, PUB, Some(&["ue-dev-hub.exe"]))
+                .unwrap_err()
+                .contains("signed for")
+        );
         // Only the exact name counts, not a name that contains it or is contained in it.
         assert!(verify_file(DATA, SIG, PUB, Some(&["ata.txt"])).is_err());
         assert!(verify_file(DATA, SIG, PUB, Some(&["data.txt.exe"])).is_err());
@@ -414,7 +523,11 @@ mod tests {
 
     #[test]
     fn reads_the_version_inside_an_exe() {
-        let utf16 = |s: &str| s.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<u8>>();
+        let utf16 = |s: &str| {
+            s.encode_utf16()
+                .flat_map(u16::to_le_bytes)
+                .collect::<Vec<u8>>()
+        };
         let mut exe = b"MZ...".to_vec();
         // A string elsewhere that isn't the version, then the real entry.
         exe.extend(utf16("FileVersion\0not a version\0"));
@@ -435,8 +548,21 @@ mod tests {
 
     #[test]
     fn strips_the_wait_argument() {
-        let args = vec!["ue-dev-hub.exe".to_string(), "--project".into(), r"C:\Game".into(), WAIT_PID.into(), "999999".into()];
-        assert_eq!(wait_for_previous(args), vec!["ue-dev-hub.exe".to_string(), "--project".into(), r"C:\Game".into()]);
+        let args = vec![
+            "ue-dev-hub.exe".to_string(),
+            "--project".into(),
+            r"C:\Game".into(),
+            WAIT_PID.into(),
+            "999999".into(),
+        ];
+        assert_eq!(
+            wait_for_previous(args),
+            vec![
+                "ue-dev-hub.exe".to_string(),
+                "--project".into(),
+                r"C:\Game".into()
+            ]
+        );
     }
 
     #[test]
@@ -460,7 +586,11 @@ mod tests {
         std::thread::spawn(move || {
             let (mut s, _) = listener.accept().unwrap();
             let _ = s.read(&mut [0u8; 4096]);
-            let head = if length { format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", body.len()) } else { "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n".to_string() };
+            let head = if length {
+                format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", body.len())
+            } else {
+                "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n".to_string()
+            };
             let _ = s.write_all(head.as_bytes());
             let _ = s.write_all(body);
         });
@@ -470,16 +600,29 @@ mod tests {
     #[test]
     fn refuses_bodies_over_the_limit() {
         let get = |url: &str| reqwest::blocking::get(url).unwrap();
-        assert_eq!(read_capped(get(&serve_once(b"0123456789", true)), 10).unwrap(), b"0123456789");
+        assert_eq!(
+            read_capped(get(&serve_once(b"0123456789", true)), 10).unwrap(),
+            b"0123456789"
+        );
         assert!(read_capped(get(&serve_once(b"0123456789", true)), 9).is_err());
         // Without a Content-Length, reading stops at the limit.
         assert!(read_capped(get(&serve_once(b"0123456789", false)), 9).is_err());
-        assert_eq!(read_capped(get(&serve_once(b"0123456789", false)), 10).unwrap(), b"0123456789");
+        assert_eq!(
+            read_capped(get(&serve_once(b"0123456789", false)), 10).unwrap(),
+            b"0123456789"
+        );
     }
 
     #[test]
     fn release_downloads_refuse_plain_http() {
-        let err = client().unwrap().get(serve_once(b"x", true)).send().unwrap_err();
-        assert!(err.is_builder() || err.to_string().contains("http"), "{err}");
+        let err = client()
+            .unwrap()
+            .get(serve_once(b"x", true))
+            .send()
+            .unwrap_err();
+        assert!(
+            err.is_builder() || err.to_string().contains("http"),
+            "{err}"
+        );
     }
 }

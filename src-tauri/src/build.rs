@@ -22,13 +22,26 @@ pub struct BuildResult {
 pub fn build(log: &Log, project: &Project, engine: &Engine) -> Result<BuildResult, String> {
     if !project.has_source() {
         log.info("This project has no C++ code, so there's nothing to compile.");
-        return Ok(BuildResult { ok: true, skipped: true, errors: vec![], hint: None, log_path: None });
+        return Ok(BuildResult {
+            ok: true,
+            skipped: true,
+            errors: vec![],
+            hint: None,
+            log_path: None,
+        });
     }
 
     let ubt = engine.ubt();
     if !ubt.is_file() {
-        let repair = if cfg!(windows) { "Try verifying the engine in the Epic Games Launcher." } else { "Download the engine again, or run Setup.sh in a source build." };
-        return Err(format!("UnrealBuildTool is missing from the engine install ({}). {repair}", ubt.display()));
+        let repair = if cfg!(windows) {
+            "Try verifying the engine in the Epic Games Launcher."
+        } else {
+            "Download the engine again, or run Setup.sh in a source build."
+        };
+        return Err(format!(
+            "UnrealBuildTool is missing from the engine install ({}). {repair}",
+            ubt.display()
+        ));
     }
 
     if !project.root.join("Binaries").is_dir() || !project.root.join("Intermediate").is_dir() {
@@ -57,25 +70,52 @@ pub fn build(log: &Log, project: &Project, engine: &Engine) -> Result<BuildResul
 
     let errors = extract_errors(&lines);
     let hint = if ok { None } else { hint_for(&lines) };
-    Ok(BuildResult { ok, skipped: false, errors, hint, log_path: Some(log_path) })
+    Ok(BuildResult {
+        ok,
+        skipped: false,
+        errors,
+        hint,
+        log_path: Some(log_path),
+    })
 }
 
 pub fn build_log_path(project: &Project) -> PathBuf {
-    project.logs_dir().join(format!("{}_HubBuild.log", project.name))
+    project
+        .logs_dir()
+        .join(format!("{}_HubBuild.log", project.name))
 }
 
 /// Writes the .sln and IDE files. Needed when an IDE doesn't see new C++ files.
 pub fn generate_project_files(log: &Log, project: &Project, engine: &Engine) -> Result<(), String> {
     let uproject = format!("-Project={}", project.uproject.display());
     log.info("Generating project files ...");
-    let (ok, _) = run_ubt(log, project, engine, &["-projectFiles", &uproject, "-game", "-rocket", "-progress"], None)?;
-    if ok { Ok(()) } else { Err("Couldn't generate the project files. The first error in the output above says why; fix that and try again.".into()) }
+    let (ok, _) = run_ubt(
+        log,
+        project,
+        engine,
+        &["-projectFiles", &uproject, "-game", "-rocket", "-progress"],
+        None,
+    )?;
+    if ok {
+        Ok(())
+    } else {
+        Err("Couldn't generate the project files. The first error in the output above says why; fix that and try again.".into())
+    }
 }
 
 /// Runs UBT, forwarding every line to the UI and optionally to a log file.
-fn run_ubt(log: &Log, project: &Project, engine: &Engine, args: &[&str], log_file: Option<&PathBuf>) -> Result<(bool, Vec<String>), String> {
+fn run_ubt(
+    log: &Log,
+    project: &Project,
+    engine: &Engine,
+    args: &[&str],
+    log_file: Option<&PathBuf>,
+) -> Result<(bool, Vec<String>), String> {
+    // One build per engine at a time: wait for another one (Rider, Live Coding, another
+    // project) instead of failing. -WaitMutex covers one that starts in between.
+    crate::ubtlock::wait_until_free(log, engine)?;
     let mut cmd = proc::command(engine.ubt());
-    cmd.args(args).current_dir(&project.root);
+    cmd.args(args).arg("-WaitMutex").current_dir(&project.root);
     engine.use_bundled_dotnet(&mut cmd);
     proc::stream(log, cmd, log_file.map(|p| p.as_path()), |line| {
         if let Some(progress) = parse_progress(line) {
@@ -104,16 +144,26 @@ pub fn parse_progress(line: &str) -> Option<Progress> {
     let inner = trimmed.strip_prefix('[')?;
     let (counts, label) = inner.split_once(']')?;
     let (done, total) = counts.split_once('/')?;
-    let (done, total) = (done.trim().parse::<f32>().ok()?, total.trim().parse::<f32>().ok()?);
+    let (done, total) = (
+        done.trim().parse::<f32>().ok()?,
+        total.trim().parse::<f32>().ok()?,
+    );
     if total <= 0.0 {
         return None;
     }
-    Some(Progress { percent: Some(done / total * 100.0), label: label.trim().to_string() })
+    Some(Progress {
+        percent: Some(done / total * 100.0),
+        label: label.trim().to_string(),
+    })
 }
 
 fn is_error_line(line: &str) -> bool {
     let l = line.to_ascii_lowercase();
-    l.contains(": error") || l.contains(": fatal error") || l.starts_with("error:") || l.contains(" error lnk") || l.starts_with("error ")
+    l.contains(": error")
+        || l.contains(": fatal error")
+        || l.starts_with("error:")
+        || l.contains(" error lnk")
+        || l.starts_with("error ")
 }
 
 pub fn extract_errors(lines: &[String]) -> Vec<String> {
@@ -131,10 +181,16 @@ pub fn extract_errors(lines: &[String]) -> Vec<String> {
 
 fn hint_for(lines: &[String]) -> Option<String> {
     let has = |needle: &str| lines.iter().any(|l| l.contains(needle));
+    if has("A conflicting instance of UnrealBuildTool") {
+        return Some("Another build was using the engine at the same moment (Rider, Visual Studio, Live Coding or another project). Wait for it to finish, then try again.".into());
+    }
     if has("Live Coding is active") || has("Unable to build while Live Coding") {
         return Some("Unreal Editor is still open. Close it, then try again.".into());
     }
-    if has("Unable to find valid") && has("toolchain") || has("No valid Visual C++") || has("is not a valid platform to build") {
+    if has("Unable to find valid") && has("toolchain")
+        || has("No valid Visual C++")
+        || has("is not a valid platform to build")
+    {
         return Some(compiler_missing().into());
     }
     if cfg!(windows) && has("Windows SDK") && has("not installed") {
@@ -162,7 +218,8 @@ pub fn launch(project: &Project, engine: &Engine) -> Result<(), String> {
     // A plain Command: the editor is a GUI app and should outlive the hub.
     let mut cmd = std::process::Command::new(&editor);
     cmd.arg(&project.uproject).current_dir(&project.root);
-    proc::spawn_detached(cmd).map_err(|e| format!("Couldn't start Unreal Editor ({}): {e}", editor.display()))
+    proc::spawn_detached(cmd)
+        .map_err(|e| format!("Couldn't start Unreal Editor ({}): {e}", editor.display()))
 }
 
 #[cfg(test)]
@@ -211,7 +268,9 @@ mod tests {
 
     #[test]
     fn explains_live_coding() {
-        let lines = vec!["Unable to build while Live Coding is active. Exit the editor and game".to_string()];
+        let lines = vec![
+            "Unable to build while Live Coding is active. Exit the editor and game".to_string(),
+        ];
         assert!(hint_for(&lines).unwrap().contains("Close it"));
     }
 }

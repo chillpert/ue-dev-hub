@@ -24,6 +24,8 @@ export interface ProjectInfo {
   checklistUrl: string | null;
   issueUrl: string | null;
   launchArgs: string;
+  /** The team's launch parameter presets from ue-dev-hub.toml. */
+  launchPresets: { label: string; args: string; note: string | null; group: string | null }[];
   mainLevelSuffix: string;
   lightingQuality: string;
   wwiseVersion: string | null;
@@ -32,6 +34,10 @@ export interface ProjectInfo {
   hasDependencies: boolean;
   uploadConfigured: boolean;
   uploadAfterPackaging: boolean;
+  /** `upload.build_info`: builds get a `<build>.json`, with an optional note for the team. */
+  buildInfo: boolean;
+  /** Each addon's settings from `[addons.<id>]` in ue-dev-hub.toml. */
+  addonSettings: Record<string, unknown>;
 }
 
 export interface NextcloudStatus {
@@ -54,14 +60,22 @@ export interface ProjectEntry {
   selected: boolean;
 }
 
+export type BuildSort = "newest" | "oldest" | "downloaded" | "played";
+
 export interface Prefs {
   widgets: string[] | null;
   ide: string | null;
   terminal: string | null;
   recentMaps: string[];
   lastBuildType: string | null;
+  /** Launch parameters for Play on the Builds page. */
+  buildArgs: string;
+  /** How the Builds page sorts; newest build first when null. */
+  buildSort: BuildSort | null;
   /** Addons turned on (true) or off (false) by hand for this project, by id. */
   addons: Record<string, boolean>;
+  /** Sidebar entries this person hid, by screen id. */
+  hidden: string[];
 }
 
 export type Action =
@@ -191,6 +205,10 @@ export interface HomeStatus {
   incomingTotal: number;
   server: "upToDate" | "ahead" | "behind" | "diverged" | "notOnServer";
   unsavedFiles: number;
+  /** The uncommitted files, at most 200. `kind`: M, A, D, R, or U (new). */
+  changed: { kind: "M" | "A" | "D" | "R" | "U"; path: string }[];
+  /** Your newest commits on this branch that aren't on the base branch, at most 30. */
+  mine: Commit[];
   lastCompile: string | null;
   lastCompileFailed: boolean | null;
   editorRunning: boolean;
@@ -212,6 +230,58 @@ export interface BuildEntry {
   zip: string | null;
   exe: string | null;
   forPlayers: boolean;
+  /** "Development", "Test" or "Shipping", when the game's files say which. */
+  buildType: string | null;
+  /** The note in the build's `<build>.json`. */
+  note: string | null;
+  /** From `<build>.json`: what it was made from, and when (RFC 3339). */
+  branch: string | null;
+  commit: string | null;
+  createdAt: string | null;
+  /** When it was downloaded from Nextcloud (seconds since the epoch), for builds that were. */
+  downloadedAt: number | null;
+  /** When Play last started it. */
+  playedAt: number | null;
+  /** When its folder was made here: unpacked or packaged. */
+  folderCreated: number | null;
+  /** When the game in it was last written; unzipping keeps file times. */
+  exeModified: number | null;
+}
+
+/** A build's `<build>.json`, as uploaded next to its zip. */
+export interface BuildInfoFile {
+  build: string;
+  configuration?: string | null;
+  forPlayers: boolean;
+  branch?: string | null;
+  commit?: string | null;
+  createdAt?: string | null;
+  note?: string | null;
+}
+
+/** A build zip in the team's Nextcloud folder. */
+export interface RemoteBuild {
+  name: string;
+  size: number;
+  /** Seconds since the epoch. */
+  modified: number;
+  /** The zip under the person's Nextcloud files. */
+  remotePath: string;
+  webUrl: string;
+  info: BuildInfoFile | null;
+}
+
+export interface DownloadSnapshot {
+  name: string;
+  /** Bytes; 0 until known. */
+  size: number;
+  got: number;
+  phase: "download" | "unpack" | "failed";
+  /** Bytes per second. */
+  speed: number | null;
+  /** 0-100 while unpacking, when the unzip tool says. */
+  unpacked: number | null;
+  error: string | null;
 }
 
 export interface BuildsInfo {
@@ -230,6 +300,12 @@ export interface PackageInfo {
   buildsDir: string;
   /** What build folder names end in, like "Win64". */
   buildPlatform: string;
+  /** "Development", "Test" and "Shipping". */
+  buildTypes: string[];
+  /** Test builds need an engine built from source. */
+  sourceBuild: boolean;
+  /** The configuration last packaged for internal testing. */
+  lastBuildType: string | null;
 }
 
 export interface MapInfo {
@@ -352,6 +428,10 @@ export interface PackageOptions {
   soundbanks: boolean;
   zip: boolean;
   upload: boolean;
+  /** "Development", "Test" or "Shipping". Builds for players are always Shipping. */
+  buildType: string;
+  /** A note for the team, kept in the build's `<build>.json` when the project has build info on. */
+  note: string | null;
 }
 
 export interface TestRun {
@@ -406,7 +486,9 @@ export const api = {
   selectProject: (path: string) => invoke<ProjectInfo>("select_project", { path }),
   removeProject: (path: string) => invoke<void>("remove_project", { path }),
   getPrefs: () => invoke<Prefs>("get_prefs"),
+  setBuildSort: (sort: BuildSort) => invoke<void>("set_build_sort", { sort }),
   setWidgets: (widgets: string[] | null) => invoke<void>("set_widgets", { widgets }),
+  setHidden: (hidden: string[]) => invoke<void>("set_hidden", { hidden }),
   getAutoLaunch: () => invoke<boolean>("get_auto_launch"),
   setAutoLaunch: (enabled: boolean) => invoke<void>("set_auto_launch", { enabled }),
   getAfterLaunch: () => invoke<AfterLaunch>("get_after_launch"),
@@ -424,7 +506,8 @@ export const api = {
   prepareRepo: () => invoke<void>("prepare_repo"),
   /** Uses the project's Git hooks folder, or stops using it. */
   setGitHooks: (yes: boolean) => invoke<void>("set_git_hooks", { yes }),
-  checkUpdates: () => invoke<UpdateInfo>("check_updates"),
+  /** `addon`: the addon that asks, so the check's lines stay out of Launch's log. */
+  checkUpdates: (addon: string | null = null) => invoke<UpdateInfo>("check_updates", { addon }),
   applyUpdate: (push: boolean) => invoke<UpdateResult>("apply_update", { push }),
   addonsList: () => invoke<AddonsState>("addons_list"),
   addonsAvailable: (fresh: boolean) => invoke<AvailableAddon[]>("addons_available", { fresh }),
@@ -444,12 +527,19 @@ export const api = {
 
   packageInfo: () => invoke<PackageInfo>("package_info"),
   listBuilds: () => invoke<BuildsInfo>("list_builds"),
-  runBuild: (path: string) => invoke<void>("run_build", { path }),
+  /** Deletes a build folder from this computer (never from Nextcloud). Resolves with its name. */
+  deleteBuild: (path: string) => invoke<string>("delete_build", { path }),
+  nextcloudBuilds: () => invoke<RemoteBuild[]>("nextcloud_builds"),
+  startDownload: (name: string, remotePath: string) => invoke<void>("start_download", { name, remotePath }),
+  cancelDownload: (name: string) => invoke<void>("cancel_download", { name }),
+  listDownloads: () => invoke<DownloadSnapshot[]>("list_downloads"),
+  /** `args`: launch parameters, remembered for the project. Left out: none, and the remembered ones stay. */
+  runBuild: (path: string, args?: string) => invoke<void>("run_build", { path, args: args ?? null }),
   nextcloudStatus: (probe: boolean) => invoke<NextcloudStatus>("nextcloud_status", { probe }),
   nextcloudConnect: () => invoke<string>("nextcloud_connect"),
   nextcloudCancelConnect: () => invoke<void>("nextcloud_cancel_connect"),
   nextcloudDisconnect: () => invoke<void>("nextcloud_disconnect"),
-  startUpload: (path: string) => invoke<JobSnapshot>("start_upload", { path }),
+  startUpload: (path: string, note: string | null = null) => invoke<JobSnapshot>("start_upload", { path, note }),
   startPackage: (options: PackageOptions) => invoke<JobSnapshot>("start_package", { options }),
   startBake: (maps: string[], quality: string) => invoke<JobSnapshot>("start_bake", { maps, quality }),
 

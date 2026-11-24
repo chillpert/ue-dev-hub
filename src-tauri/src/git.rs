@@ -9,7 +9,16 @@ use serde::Serialize;
 /// Options for Git commands the hub runs without being asked to, like reading the status
 /// of a project that was just opened: no file monitor and no hooks, which a repository's own
 /// settings could point at any program.
-pub const READ_ONLY: &[&str] = &["-c", "core.fsmonitor=false", "-c", if cfg!(windows) { "core.hooksPath=NUL" } else { "core.hooksPath=/dev/null" }];
+pub const READ_ONLY: &[&str] = &[
+    "-c",
+    "core.fsmonitor=false",
+    "-c",
+    if cfg!(windows) {
+        "core.hooksPath=NUL"
+    } else {
+        "core.hooksPath=/dev/null"
+    },
+];
 
 /// Long enough for a slow fetch or a first sign-in, short enough that nothing hangs forever.
 const GIT_TIMEOUT_SECS: u64 = 600;
@@ -23,9 +32,18 @@ pub(crate) fn git(log: &Log, project: &Project, args: &[&str]) -> Result<proc::O
     Ok(out)
 }
 
-pub(crate) fn git_ok(log: &Log, project: &Project, args: &[&str], error: &str) -> Result<proc::Output, String> {
+pub(crate) fn git_ok(
+    log: &Log,
+    project: &Project,
+    args: &[&str],
+    error: &str,
+) -> Result<proc::Output, String> {
     let out = git(log, project, args)?;
-    if out.ok { Ok(out) } else { Err(format!("{error}\n\n{}", out.message())) }
+    if out.ok {
+        Ok(out)
+    } else {
+        Err(format!("{error}\n\n{}", out.message()))
+    }
 }
 
 /// The project's Git hooks folder (`project.git_hooks_path`) and the hooks folders Git uses now.
@@ -55,31 +73,70 @@ impl Hooks {
 }
 
 fn config_value(project: &Project, scope: &str) -> String {
-    proc::run_timeout("git", &["config", scope, "--get", "core.hooksPath"], Some(&project.root), 30).map(|o| o.stdout).unwrap_or_default()
+    proc::run_timeout(
+        "git",
+        &["config", scope, "--get", "core.hooksPath"],
+        Some(&project.root),
+        30,
+    )
+    .map(|o| o.stdout)
+    .unwrap_or_default()
 }
 
 /// The project's hooks folder and the current settings, if the project names a folder.
 pub fn hooks(project: &Project) -> Option<Hooks> {
-    let folder = project.config.project.git_hooks_path.clone().filter(|h| !h.is_empty())?;
-    let wanted = project.root.join(&folder).to_string_lossy().replace('\\', "/");
-    Some(Hooks { folder, wanted, local: config_value(project, "--local"), global: config_value(project, "--global") })
+    let folder = project
+        .config
+        .project
+        .git_hooks_path
+        .clone()
+        .filter(|h| !h.is_empty())?;
+    let wanted = project
+        .root
+        .join(&folder)
+        .to_string_lossy()
+        .replace('\\', "/");
+    Some(Hooks {
+        folder,
+        wanted,
+        local: config_value(project, "--local"),
+        global: config_value(project, "--global"),
+    })
 }
 
 /// Points this repository's core.hooksPath at the project's hooks folder.
 pub fn use_hooks(log: &Log, project: &Project, hooks: &Hooks) -> Result<(), String> {
-    git_ok(log, project, &["config", "--local", "core.hooksPath", &hooks.wanted], "Couldn't set the Git hooks folder.").map(|_| ())
+    git_ok(
+        log,
+        project,
+        &["config", "--local", "core.hooksPath", &hooks.wanted],
+        "Couldn't set the Git hooks folder.",
+    )
+    .map(|_| ())
 }
 
 /// Removes this repository's core.hooksPath, and gives Git LFS its own hooks again.
 pub fn stop_using_hooks(log: &Log, project: &Project) -> Result<(), String> {
-    git(log, project, &["config", "--local", "--unset", "core.hooksPath"])?;
+    git(
+        log,
+        project,
+        &["config", "--local", "--unset", "core.hooksPath"],
+    )?;
     lfs_hooks(log, project)
 }
 
 /// Without a hooks folder, LFS needs its own hooks. Never overwrites existing ones.
 fn lfs_hooks(log: &Log, project: &Project) -> Result<(), String> {
-    if git(log, project, &["config", "--get", "core.hooksPath"])?.stdout.is_empty() {
-        git_ok(log, project, &["lfs", "install", "--local"], "Couldn't set up Git LFS.")?;
+    if git(log, project, &["config", "--get", "core.hooksPath"])?
+        .stdout
+        .is_empty()
+    {
+        git_ok(
+            log,
+            project,
+            &["lfs", "install", "--local"],
+            "Couldn't set up Git LFS.",
+        )?;
     }
     Ok(())
 }
@@ -87,7 +144,12 @@ fn lfs_hooks(log: &Log, project: &Project) -> Result<(), String> {
 /// Sets up the repository before launching: the team's Git hooks, Git LFS, and submodules.
 /// `use_hooks` is the person's answer about the project's hooks folder, `hub_set` the
 /// core.hooksPath the hub set before. Returns the value it set, if it set one.
-pub fn prepare(log: &Log, project: &Project, use_project_hooks: Option<bool>, hub_set: Option<&str>) -> Result<Option<String>, String> {
+pub fn prepare(
+    log: &Log,
+    project: &Project,
+    use_project_hooks: Option<bool>,
+    hub_set: Option<&str>,
+) -> Result<Option<String>, String> {
     let mut set = None;
     match hooks(project) {
         Some(h) if use_project_hooks == Some(true) => {
@@ -118,7 +180,14 @@ pub fn prepare(log: &Log, project: &Project, use_project_hooks: Option<bool>, hu
 
 /// Merges the server's copy of the branch (if it has commits this one doesn't) and then the
 /// base branch into the current branch. On any failure everything goes back to `backup`.
-fn merge_in(log: &Log, project: &Project, info: &UpdateInfo, target: &str, backup: &str, stashed: bool) -> Result<(), String> {
+fn merge_in(
+    log: &Log,
+    project: &Project,
+    info: &UpdateInfo,
+    target: &str,
+    backup: &str,
+    stashed: bool,
+) -> Result<(), String> {
     let mut sources = vec![];
     if info.server_has_more > 0 {
         sources.push(format!("origin/{}", info.branch));
@@ -138,11 +207,19 @@ fn merge_in(log: &Log, project: &Project, info: &UpdateInfo, target: &str, backu
         if git(log, project, &["rev-parse", "HEAD"])?.stdout != saved {
             git(log, project, &["reset", "--hard", &saved])?;
         }
-        if git(log, project, &["rev-parse", "HEAD"])?.stdout != saved || repo_busy(project).is_some() {
-            return Err(format!("The update failed and couldn't be undone automatically. {}", recovery_hint(backup)));
+        if git(log, project, &["rev-parse", "HEAD"])?.stdout != saved
+            || repo_busy(project).is_some()
+        {
+            return Err(format!(
+                "The update failed and couldn't be undone automatically. {}",
+                recovery_hint(backup)
+            ));
         }
         if stashed && !restore_stash(log, project)? {
-            return Err(format!("The update didn't work, and your uncommitted changes couldn't be put back automatically. {}", recovery_hint(backup)));
+            return Err(format!(
+                "The update didn't work, and your uncommitted changes couldn't be put back automatically. {}",
+                recovery_hint(backup)
+            ));
         }
         return Err(format!(
             "Your changes conflict with the latest changes from the team, so the hub couldn't update automatically. Nothing was changed. Whoever changed the same files has to combine the two versions by hand.\n\nGit said:\n{}",
@@ -159,7 +236,18 @@ pub fn update_submodules(log: &Log, project: &Project) -> Vec<String> {
         return vec![];
     }
     let mut warnings = vec![];
-    let listed = match git(log, project, &["config", "-f", ".gitmodules", "-z", "--get-regexp", r"^submodule\..*\.path$"]) {
+    let listed = match git(
+        log,
+        project,
+        &[
+            "config",
+            "-f",
+            ".gitmodules",
+            "-z",
+            "--get-regexp",
+            r"^submodule\..*\.path$",
+        ],
+    ) {
         Ok(o) if o.ok => o.stdout,
         // Exit code 1 means no submodule has a path.
         Ok(o) if o.stderr.is_empty() => return vec![],
@@ -171,7 +259,14 @@ pub fn update_submodules(log: &Log, project: &Project) -> Vec<String> {
         return vec![];
     }
     // Only paths that are submodules in the current commit; .gitmodules can list old ones.
-    let mut args = vec!["-c", "core.quotePath=false", "ls-files", "-z", "--stage", "--"];
+    let mut args = vec![
+        "-c",
+        "core.quotePath=false",
+        "ls-files",
+        "-z",
+        "--stage",
+        "--",
+    ];
     args.extend(paths.iter().map(String::as_str));
     let registered = match git(log, project, &args) {
         Ok(o) if o.ok => gitlinks(&o.stdout),
@@ -184,9 +279,14 @@ pub fn update_submodules(log: &Log, project: &Project) -> Vec<String> {
         let dir = project.root.join(path);
         // Only an initialized submodule has its own .git; elsewhere `git status` would read the parent.
         if dir.join(".git").exists() {
-            let dirty = proc::run_timeout("git", &["--no-optional-locks", "status", "--porcelain"], Some(&dir), 120)
-                .map(|o| !o.stdout.trim().is_empty())
-                .unwrap_or(false);
+            let dirty = proc::run_timeout(
+                "git",
+                &["--no-optional-locks", "status", "--porcelain"],
+                Some(&dir),
+                120,
+            )
+            .map(|o| !o.stdout.trim().is_empty())
+            .unwrap_or(false);
             if dirty {
                 warnings.push(format!("The submodule {path} has uncommitted changes, so it wasn't updated. Commit or discard them, then launch again."));
                 continue;
@@ -199,7 +299,11 @@ pub fn update_submodules(log: &Log, project: &Project) -> Vec<String> {
         args.extend(clean.iter().map(String::as_str));
         match git(log, project, &args) {
             Ok(o) if o.ok => {}
-            Ok(o) => warnings.push(format!("Couldn't update the submodules ({}): {}", clean.join(", "), o.message())),
+            Ok(o) => warnings.push(format!(
+                "Couldn't update the submodules ({}): {}",
+                clean.join(", "),
+                o.message()
+            )),
             Err(e) => warnings.push(e),
         }
     }
@@ -336,9 +440,32 @@ impl UpdateInfo {
 /// Paths of uncommitted changes (staged, unstaged and untracked), relative to the repo root.
 fn local_changes(log: &Log, project: &Project) -> Result<Vec<String>, String> {
     let error = "Couldn't read your local changes.";
-    let changed = git_ok(log, project, &["-c", "core.quotePath=false", "diff", "--name-only", "HEAD"], error)?.stdout;
-    let untracked = git_ok(log, project, &["-c", "core.quotePath=false", "ls-files", "--others", "--exclude-standard"], error)?.stdout;
-    Ok(changed.lines().chain(untracked.lines()).filter(|l| !l.is_empty()).map(str::to_string).collect())
+    let changed = git_ok(
+        log,
+        project,
+        &["-c", "core.quotePath=false", "diff", "--name-only", "HEAD"],
+        error,
+    )?
+    .stdout;
+    let untracked = git_ok(
+        log,
+        project,
+        &[
+            "-c",
+            "core.quotePath=false",
+            "ls-files",
+            "--others",
+            "--exclude-standard",
+        ],
+        error,
+    )?
+    .stdout;
+    Ok(changed
+        .lines()
+        .chain(untracked.lines())
+        .filter(|l| !l.is_empty())
+        .map(str::to_string)
+        .collect())
 }
 
 fn upstream_target(info: &UpdateInfo) -> String {
@@ -349,16 +476,25 @@ fn upstream_target(info: &UpdateInfo) -> String {
 /// copy of it (which the check fast-forwards). Full ref names, so a local branch that happens to
 /// be called "origin/develop" can't stand in.
 pub(crate) fn update_target(on_base: bool, base: &str) -> String {
-    if on_base { format!("refs/remotes/origin/{base}") } else { format!("refs/heads/{base}") }
+    if on_base {
+        format!("refs/remotes/origin/{base}")
+    } else {
+        format!("refs/heads/{base}")
+    }
 }
 
 /// An unfinished Git operation, or a lock file another program left behind.
 pub(crate) fn repo_busy(project: &Project) -> Option<String> {
-    let git_dir = project.git(&["rev-parse", "--absolute-git-dir"]).map(std::path::PathBuf::from)?;
+    let git_dir = project
+        .git(&["rev-parse", "--absolute-git-dir"])
+        .map(std::path::PathBuf::from)?;
     if git_dir.join("rebase-merge").exists() || git_dir.join("rebase-apply").exists() {
         return Some("A rebase was started earlier and never finished, probably in another Git program. Finish or abort it there, then try again.".into());
     }
-    if git_dir.join("MERGE_HEAD").exists() || git_dir.join("CHERRY_PICK_HEAD").exists() || git_dir.join("REVERT_HEAD").exists() {
+    if git_dir.join("MERGE_HEAD").exists()
+        || git_dir.join("CHERRY_PICK_HEAD").exists()
+        || git_dir.join("REVERT_HEAD").exists()
+    {
         return Some("A merge or cherry-pick was started earlier and never finished, probably in another Git program. Finish or abort it there, then try again.".into());
     }
     if git_dir.join("index.lock").exists() {
@@ -368,7 +504,16 @@ pub(crate) fn repo_busy(project: &Project) -> Option<String> {
 }
 
 pub(crate) fn count(log: &Log, project: &Project, range: &str) -> Result<usize, String> {
-    Ok(git_ok(log, project, &["rev-list", "--count", range], "Couldn't compare branches.")?.stdout.trim().parse().unwrap_or(0))
+    Ok(git_ok(
+        log,
+        project,
+        &["rev-list", "--count", range],
+        "Couldn't compare branches.",
+    )?
+    .stdout
+    .trim()
+    .parse()
+    .unwrap_or(0))
 }
 
 /// Like `check_updates`, for when nothing has been started for it: while a job or step runs it
@@ -386,7 +531,9 @@ pub fn check_updates(log: &Log, project: &Project) -> Result<UpdateInfo, String>
 }
 
 fn check(log: &Log, project: &Project, fetch: bool) -> Result<UpdateInfo, String> {
-    let branch = project.current_branch().ok_or("This folder isn't a Git repository.")?;
+    let branch = project
+        .current_branch()
+        .ok_or("This folder isn't a Git repository.")?;
     if branch == "HEAD" {
         return Err("You're not on a branch right now (detached HEAD), so the hub can't update. Switch to your branch first.".into());
     }
@@ -397,7 +544,14 @@ fn check(log: &Log, project: &Project, fetch: bool) -> Result<UpdateInfo, String
     if !fetch {
         log.info("Something else is running, so this shows what was downloaded last.");
     } else if on_default_branch {
-        git_ok(log, project, &["fetch", "origin", &default_branch], &format!("Couldn't download the latest '{default_branch}'. Check your internet connection."))?;
+        git_ok(
+            log,
+            project,
+            &["fetch", "origin", &default_branch],
+            &format!(
+                "Couldn't download the latest '{default_branch}'. Check your internet connection."
+            ),
+        )?;
     } else {
         // Fast-forward the local default branch without switching to it.
         let refspec = format!("{default_branch}:{default_branch}");
@@ -432,23 +586,61 @@ fn check(log: &Log, project: &Project, fetch: bool) -> Result<UpdateInfo, String
     };
 
     let target = upstream_target(&info);
-    let out = git_ok(log, project, &["log", Commit::FORMAT, &format!("{branch}..{target}")], "Couldn't read the list of changes.")?;
+    let out = git_ok(
+        log,
+        project,
+        &["log", Commit::FORMAT, &format!("{branch}..{target}")],
+        "Couldn't read the list of changes.",
+    )?;
     info.commits = Commit::parse_log(&out.stdout);
     info.my_commits = count(log, project, &format!("{target}..{branch}"))?;
-    info.has_local_changes = !git(log, project, &["--no-optional-locks", "status", "--porcelain", "--untracked-files=no"])?.stdout.is_empty();
+    info.has_local_changes = !git(
+        log,
+        project,
+        &[
+            "--no-optional-locks",
+            "status",
+            "--porcelain",
+            "--untracked-files=no",
+        ],
+    )?
+    .stdout
+    .is_empty();
 
     if !info.commits.is_empty() {
         let local = local_changes(log, project)?;
         if !local.is_empty() {
             let incoming_range = format!("HEAD...{target}");
-            let incoming = git_ok(log, project, &["-c", "core.quotePath=false", "diff", "--name-only", &incoming_range], "Couldn't list the incoming changes.")?.stdout;
-            info.conflicting_files = incoming.lines().filter(|f| local.iter().any(|l| l == f)).map(str::to_string).collect();
+            let incoming = git_ok(
+                log,
+                project,
+                &[
+                    "-c",
+                    "core.quotePath=false",
+                    "diff",
+                    "--name-only",
+                    &incoming_range,
+                ],
+                "Couldn't list the incoming changes.",
+            )?
+            .stdout;
+            info.conflicting_files = incoming
+                .lines()
+                .filter(|f| local.iter().any(|l| l == f))
+                .map(str::to_string)
+                .collect();
         }
     }
 
     if !on_default_branch && remote_branch_exists(log, project, &branch)? {
         info.can_push = true;
-        let sha = git_ok(log, project, &["rev-parse", &format!("refs/remotes/origin/{branch}")], "Couldn't read your branch on the server.")?.stdout;
+        let sha = git_ok(
+            log,
+            project,
+            &["rev-parse", &format!("refs/remotes/origin/{branch}")],
+            "Couldn't read your branch on the server.",
+        )?
+        .stdout;
         info.server_has_more = if info.strategy == UpdateStrategy::Merge {
             count(log, project, &format!("refs/heads/{branch}..{sha}"))?
         } else {
@@ -463,7 +655,16 @@ fn check(log: &Log, project: &Project, fetch: bool) -> Result<UpdateInfo, String
 }
 
 fn stash_count(log: &Log, project: &Project) -> Result<usize, String> {
-    Ok(git_ok(log, project, &["stash", "list"], "Couldn't read the Git stash.")?.stdout.lines().filter(|l| !l.is_empty()).count())
+    Ok(git_ok(
+        log,
+        project,
+        &["stash", "list"],
+        "Couldn't read the Git stash.",
+    )?
+    .stdout
+    .lines()
+    .filter(|l| !l.is_empty())
+    .count())
 }
 
 /// One fetch at a time: the home screen's "Check for changes" and an update can overlap.
@@ -477,13 +678,27 @@ fn backup_dir(branch: &str) -> String {
 /// backups. Commits in a backup were yours before a rebase that wasn't force pushed (unticked, or
 /// the push failed), so they don't count: a force push replaces them with their rebased versions.
 /// `server` is the server's commit as it was read for this check, never re-read later.
-pub(crate) fn foreign_server_commits(log: &Log, project: &Project, branch: &str, server: &str) -> Result<usize, String> {
+pub(crate) fn foreign_server_commits(
+    log: &Log,
+    project: &Project,
+    branch: &str,
+    server: &str,
+) -> Result<usize, String> {
     let glob = format!("--glob={}*", backup_dir(branch));
-    let out = git_ok(log, project, &["rev-list", "--count", server, "--not", "HEAD", &glob], "Couldn't compare your branch with the server.")?;
+    let out = git_ok(
+        log,
+        project,
+        &["rev-list", "--count", server, "--not", "HEAD", &glob],
+        "Couldn't compare your branch with the server.",
+    )?;
     Ok(out.stdout.trim().parse().unwrap_or(0))
 }
 
-pub(crate) fn remote_branch_exists(log: &Log, project: &Project, branch: &str) -> Result<bool, String> {
+pub(crate) fn remote_branch_exists(
+    log: &Log,
+    project: &Project,
+    branch: &str,
+) -> Result<bool, String> {
     let r = format!("refs/remotes/origin/{branch}");
     Ok(git(log, project, &["rev-parse", "--verify", "--quiet", &r])?.ok)
 }
@@ -493,21 +708,53 @@ const KEEP_BACKUPS: usize = 20;
 
 /// Saves HEAD (and the uncommitted changes, if given) under refs/ue-dev-hub/backups, so
 /// nothing can get lost even if every later step fails. Only the newest 20 per branch are kept.
-fn backup(log: &Log, project: &Project, branch: &str, stash: Option<&str>) -> Result<String, String> {
+fn backup(
+    log: &Log,
+    project: &Project,
+    branch: &str,
+    stash: Option<&str>,
+) -> Result<String, String> {
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
     let dir = backup_dir(branch);
     let name = format!("{dir}{stamp}");
-    git_ok(log, project, &["update-ref", &name, "HEAD"], "Couldn't back up your branch, so nothing was changed.")?;
+    git_ok(
+        log,
+        project,
+        &["update-ref", &name, "HEAD"],
+        "Couldn't back up your branch, so nothing was changed.",
+    )?;
     if let Some(sha) = stash {
         let changes = format!("{name}-uncommitted");
-        git_ok(log, project, &["update-ref", &changes, sha], "Couldn't back up your uncommitted changes, so nothing was changed.")?;
+        git_ok(
+            log,
+            project,
+            &["update-ref", &changes, sha],
+            "Couldn't back up your uncommitted changes, so nothing was changed.",
+        )?;
     }
 
-    let refs = git(log, project, &["for-each-ref", "--sort=-refname", "--format=%(refname)", &dir])?.stdout;
-    let snapshots: Vec<&str> = refs.lines().filter(|r| !r.ends_with("-uncommitted")).collect();
+    let refs = git(
+        log,
+        project,
+        &[
+            "for-each-ref",
+            "--sort=-refname",
+            "--format=%(refname)",
+            &dir,
+        ],
+    )?
+    .stdout;
+    let snapshots: Vec<&str> = refs
+        .lines()
+        .filter(|r| !r.ends_with("-uncommitted"))
+        .collect();
     for old in snapshots.iter().skip(KEEP_BACKUPS) {
         let _ = git(log, project, &["update-ref", "-d", old]);
-        let _ = git(log, project, &["update-ref", "-d", &format!("{old}-uncommitted")]);
+        let _ = git(
+            log,
+            project,
+            &["update-ref", "-d", &format!("{old}-uncommitted")],
+        );
     }
     Ok(name)
 }
@@ -516,7 +763,9 @@ fn backup(log: &Log, project: &Project, branch: &str, stash: Option<&str>) -> Re
 /// files match the updated commit, and the stash stays (Git keeps it on a failed pop). The
 /// changes are in the backup too, so they can't get lost.
 fn restore_stash(log: &Log, project: &Project) -> Result<bool, String> {
-    if git(log, project, &["stash", "pop", "--index"])?.ok || git(log, project, &["stash", "pop"])?.ok {
+    if git(log, project, &["stash", "pop", "--index"])?.ok
+        || git(log, project, &["stash", "pop"])?.ok
+    {
         return Ok(true);
     }
     git(log, project, &["reset", "--hard", "HEAD"])?;
@@ -545,7 +794,12 @@ pub fn apply_update(log: &Log, project: &Project, push: bool) -> Result<UpdateRe
     };
     if info.commits.is_empty() {
         log.info("Already up to date.");
-        return Ok(UpdateResult { backup: String::new(), pushed: false, commits: 0, warnings: vec![] });
+        return Ok(UpdateResult {
+            backup: String::new(),
+            pushed: false,
+            commits: 0,
+            warnings: vec![],
+        });
     }
     // Checked again here: the dialog may have been open for minutes.
     if let Some(reason) = info.blocker() {
@@ -557,13 +811,20 @@ pub fn apply_update(log: &Log, project: &Project, push: bool) -> Result<UpdateRe
     let target = upstream_target(&info);
     log.info("Downloading the new art and audio files (Git LFS) ...");
     let mut lfs = proc::command("git");
-    lfs.args(["lfs", "fetch", "origin", &target]).current_dir(&project.root);
+    lfs.args(["lfs", "fetch", "origin", &target])
+        .current_dir(&project.root);
     if merging && info.server_has_more > 0 {
         lfs.arg(format!("origin/{}", info.branch));
     }
     let (lfs_ok, lfs_lines) = proc::stream(log, lfs, None, |_| true)?;
     if !lfs_ok {
-        let tail: Vec<&str> = lfs_lines.iter().rev().take(6).rev().map(String::as_str).collect();
+        let tail: Vec<&str> = lfs_lines
+            .iter()
+            .rev()
+            .take(6)
+            .rev()
+            .map(String::as_str)
+            .collect();
         return Err(format!(
             "Couldn't download the new art and audio files (Git LFS). Check your internet connection and try again. Nothing was changed.\n\nGit said:\n{}",
             tail.join("\n")
@@ -576,10 +837,23 @@ pub fn apply_update(log: &Log, project: &Project, push: bool) -> Result<UpdateRe
     let mut stash_sha = None;
     if info.has_local_changes {
         let before = stash_count(log, project)?;
-        git_ok(log, project, &["stash", "push", "-m", "ue-dev-hub: before update"], "Couldn't set your changes aside before updating. Nothing was changed.")?;
+        git_ok(
+            log,
+            project,
+            &["stash", "push", "-m", "ue-dev-hub: before update"],
+            "Couldn't set your changes aside before updating. Nothing was changed.",
+        )?;
         if stash_count(log, project)? > before {
             stashed = true;
-            stash_sha = Some(git_ok(log, project, &["rev-parse", "stash@{0}"], "Couldn't find the stashed changes.")?.stdout);
+            stash_sha = Some(
+                git_ok(
+                    log,
+                    project,
+                    &["rev-parse", "stash@{0}"],
+                    "Couldn't find the stashed changes.",
+                )?
+                .stdout,
+            );
         }
     }
     let backup = match backup(log, project, &info.branch, stash_sha.as_deref()) {
@@ -596,15 +870,28 @@ pub fn apply_update(log: &Log, project: &Project, push: bool) -> Result<UpdateRe
     // The last moment to back out: the editor may have been started while the dialog was open.
     if proc::editor_running_for(&project.uproject) {
         if stashed && !restore_stash(log, project)? {
-            return Err(format!("Unreal Editor was started, so the update was cancelled. {}", recovery_hint(&backup)));
+            return Err(format!(
+                "Unreal Editor was started, so the update was cancelled. {}",
+                recovery_hint(&backup)
+            ));
         }
-        return Err("Unreal Editor was started, so the update was cancelled. Nothing was changed.".into());
+        return Err(
+            "Unreal Editor was started, so the update was cancelled. Nothing was changed.".into(),
+        );
     }
 
     if merging {
         merge_in(log, project, &info, &target, &backup, stashed)?;
     }
-    let rebase = if merging { None } else { Some(git(log, project, &["-c", "rebase.autoStash=false", "rebase", &target])?) };
+    let rebase = if merging {
+        None
+    } else {
+        Some(git(
+            log,
+            project,
+            &["-c", "rebase.autoStash=false", "rebase", &target],
+        )?)
+    };
     if let Some(rebase) = rebase.filter(|r| !r.ok) {
         // Only abort a rebase that actually started; otherwise there's nothing to undo.
         let started = repo_busy(project).is_some();
@@ -612,15 +899,29 @@ pub fn apply_update(log: &Log, project: &Project, push: bool) -> Result<UpdateRe
         let head = git(log, project, &["rev-parse", "HEAD"])?.stdout;
         let saved = git(log, project, &["rev-parse", &backup])?.stdout;
         if !aborted || head != saved {
-            return Err(format!("The update failed and couldn't be undone automatically. {}", recovery_hint(&backup)));
+            return Err(format!(
+                "The update failed and couldn't be undone automatically. {}",
+                recovery_hint(&backup)
+            ));
         }
         if stashed && !restore_stash(log, project)? {
-            return Err(format!("The update didn't work, and your uncommitted changes couldn't be put back automatically. {}", recovery_hint(&backup)));
+            return Err(format!(
+                "The update didn't work, and your uncommitted changes couldn't be put back automatically. {}",
+                recovery_hint(&backup)
+            ));
         }
         let said = rebase.message();
-        let network = ["smudge", "git-lfs", "Could not resolve host", "unable to access", "timed out", "Connection reset", "Failed to connect"]
-            .iter()
-            .any(|n| said.contains(n));
+        let network = [
+            "smudge",
+            "git-lfs",
+            "Could not resolve host",
+            "unable to access",
+            "timed out",
+            "Connection reset",
+            "Failed to connect",
+        ]
+        .iter()
+        .any(|n| said.contains(n));
         let what = if network {
             "Downloading files for the update failed, probably because of the internet connection. Try again in a moment."
         } else if started {
@@ -634,7 +935,10 @@ pub fn apply_update(log: &Log, project: &Project, push: bool) -> Result<UpdateRe
     let warnings = update_submodules(log, project);
 
     if stashed && !restore_stash(log, project)? {
-        return Err(format!("Updated, but your uncommitted changes couldn't be put back automatically. {}", recovery_hint(&backup)));
+        return Err(format!(
+            "Updated, but your uncommitted changes couldn't be put back automatically. {}",
+            recovery_hint(&backup)
+        ));
     }
 
     let mut pushed = false;
@@ -646,17 +950,24 @@ pub fn apply_update(log: &Log, project: &Project, push: bool) -> Result<UpdateRe
                 log,
                 project,
                 &["push", "origin", &refspec],
-                &format!("Updated your branch here, but couldn't push it to the server. Your work is safe on this computer (backup: {backup}). Check your connection and push again."),
+                &format!(
+                    "Updated your branch here, but couldn't push it to the server. Your work is safe on this computer (backup: {backup}). Check your connection and push again."
+                ),
             )?;
         } else {
             // Only replace the server's branch if it's still what we checked: never someone else's push.
-            let expected = info.server_sha.clone().ok_or("Couldn't read your branch on the server.")?;
+            let expected = info
+                .server_sha
+                .clone()
+                .ok_or("Couldn't read your branch on the server.")?;
             let lease = format!("--force-with-lease=refs/heads/{}:{expected}", info.branch);
             git_ok(
                 log,
                 project,
                 &["push", &lease, "origin", &refspec],
-                &format!("Updated your branch here, but couldn't force push it to the server. Your work is safe on this computer (backup: {backup}). Check your connection and push again."),
+                &format!(
+                    "Updated your branch here, but couldn't force push it to the server. Your work is safe on this computer (backup: {backup}). Check your connection and push again."
+                ),
             )?;
         }
         pushed = true;
@@ -669,7 +980,12 @@ pub fn apply_update(log: &Log, project: &Project, push: bool) -> Result<UpdateRe
         info.branch,
         if pushed { " and pushed it" } else { "" }
     ));
-    Ok(UpdateResult { backup, pushed, commits: info.commits.len(), warnings })
+    Ok(UpdateResult {
+        backup,
+        pushed,
+        commits: info.commits.len(),
+        warnings,
+    })
 }
 
 #[cfg(test)]
@@ -696,17 +1012,35 @@ mod tests {
     /// An origin with `develop` and `feat/x`, a clone of it on `feat/x`, and a teammate's new
     /// commit on `develop` that changes `Map.umap`. Returns the clone's path.
     fn scenario(name: &str) -> PathBuf {
-        let root = std::env::temp_dir().join(format!("ue-dev-hub-test-{name}-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("ue-dev-hub-test-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         let origin = root.join("origin.git");
-        sh(&root, &["init", "--bare", "-b", "develop", origin.to_str().unwrap()]);
+        sh(
+            &root,
+            &["init", "--bare", "-b", "develop", origin.to_str().unwrap()],
+        );
 
         let seed = root.join("seed");
-        sh(&root, &["clone", "-q", "-c", "core.autocrlf=false", origin.to_str().unwrap(), "seed"]);
+        sh(
+            &root,
+            &[
+                "clone",
+                "-q",
+                "-c",
+                "core.autocrlf=false",
+                origin.to_str().unwrap(),
+                "seed",
+            ],
+        );
         configure(&seed);
         write(&seed, "Game.uproject", br#"{"EngineAssociation":"5.8"}"#);
-        write(&seed, "ue-dev-hub.toml", b"[project]\nbase_branch = \"develop\"\n\n[git]\nupdate = \"rebase\"\n");
+        write(
+            &seed,
+            "ue-dev-hub.toml",
+            b"[project]\nbase_branch = \"develop\"\n\n[git]\nupdate = \"rebase\"\n",
+        );
         write(&seed, "Map.umap", &[0, 1, 2, 3, 0xff]);
         write(&seed, "Other.txt", b"v1\n");
         sh(&seed, &["add", "-A"]);
@@ -715,7 +1049,19 @@ mod tests {
         sh(&seed, &["push", "-q", "origin", "HEAD:feat/x"]);
 
         let work = root.join("work");
-        sh(&root, &["clone", "-q", "-c", "core.autocrlf=false", "-b", "feat/x", origin.to_str().unwrap(), "work"]);
+        sh(
+            &root,
+            &[
+                "clone",
+                "-q",
+                "-c",
+                "core.autocrlf=false",
+                "-b",
+                "feat/x",
+                origin.to_str().unwrap(),
+                "work",
+            ],
+        );
         configure(&work);
         // A local commit, so the rebase has something to replay.
         write(&work, "Mine.txt", b"mine\n");
@@ -742,7 +1088,10 @@ mod tests {
     #[test]
     fn reads_submodule_paths_with_spaces() {
         let listed = "submodule.Plugins/My Plugin.path\nPlugins/My Plugin\0submodule.Other.path\nThird Party/Other\0";
-        assert_eq!(submodule_paths(listed), vec!["Plugins/My Plugin", "Third Party/Other"]);
+        assert_eq!(
+            submodule_paths(listed),
+            vec!["Plugins/My Plugin", "Third Party/Other"]
+        );
         let staged = "160000 1234abcd 0\tPlugins/My Plugin\x00100644 5678ef 0\tThird Party/Other\0";
         assert_eq!(gitlinks(staged), vec!["Plugins/My Plugin"]);
     }
@@ -750,11 +1099,21 @@ mod tests {
     #[test]
     fn refuses_to_update_while_the_git_settings_are_broken() {
         let work = scenario("badconfig");
-        write(&work, "ue-dev-hub.local.toml", b"[git]\nupdate = \"squash\"\n");
+        write(
+            &work,
+            "ue-dev-hub.local.toml",
+            b"[git]\nupdate = \"squash\"\n",
+        );
         let log = Log::none();
         let p = project(&work);
         let info = check_updates(&log, &p).unwrap();
-        assert!(info.blocked_reason.as_deref().is_some_and(|r| r.contains("ue-dev-hub.local.toml")), "{:?}", info.blocked_reason);
+        assert!(
+            info.blocked_reason
+                .as_deref()
+                .is_some_and(|r| r.contains("ue-dev-hub.local.toml")),
+            "{:?}",
+            info.blocked_reason
+        );
         let before = sh(&work, &["rev-parse", "HEAD"]);
         let err = apply_update(&log, &p, true).unwrap_err();
         assert!(err.contains("Updating is paused"), "{err}");
@@ -763,15 +1122,28 @@ mod tests {
 
     #[test]
     fn uses_the_projects_hooks_only_when_asked_and_never_overwrites_others() {
-        let root = std::env::temp_dir().join(format!("ue-dev-hub-test-hooks-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("ue-dev-hub-test-hooks-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("Hooks")).unwrap();
         sh(&root, &["init", "-q"]);
         write(&root, "Game.uproject", br#"{"EngineAssociation":"5.8"}"#);
-        write(&root, "ue-dev-hub.toml", b"[project]\ngit_hooks_path = \"Hooks\"\n");
+        write(
+            &root,
+            "ue-dev-hub.toml",
+            b"[project]\ngit_hooks_path = \"Hooks\"\n",
+        );
         let p = project(&root);
         let log = Log::none();
-        let local = || proc::run("git", &["config", "--local", "--get", "core.hooksPath"], Some(&root)).unwrap().stdout;
+        let local = || {
+            proc::run(
+                "git",
+                &["config", "--local", "--get", "core.hooksPath"],
+                Some(&root),
+            )
+            .unwrap()
+            .stdout
+        };
 
         let h = hooks(&p).unwrap();
         assert_eq!(h.folder, "Hooks");
@@ -786,19 +1158,31 @@ mod tests {
         }
 
         // Said yes: set, and reported so the hub remembers it set the value.
-        assert_eq!(prepare(&log, &p, Some(true), None).unwrap(), Some(h.wanted.clone()));
+        assert_eq!(
+            prepare(&log, &p, Some(true), None).unwrap(),
+            Some(h.wanted.clone())
+        );
         assert_eq!(local(), h.wanted);
-        assert_eq!(prepare(&log, &p, Some(true), Some(&h.wanted)).unwrap(), None);
+        assert_eq!(
+            prepare(&log, &p, Some(true), Some(&h.wanted)).unwrap(),
+            None
+        );
 
         // A value someone else set stays, even after a yes.
-        sh(&root, &["config", "--local", "core.hooksPath", "/elsewhere"]);
+        sh(
+            &root,
+            &["config", "--local", "core.hooksPath", "/elsewhere"],
+        );
         let h = hooks(&p).unwrap();
         assert!(!h.hub_may_change(None));
         assert_eq!(prepare(&log, &p, Some(true), None).unwrap(), None);
         assert_eq!(local(), "/elsewhere");
         // One the hub set itself before is updated.
         assert!(h.hub_may_change(Some("/elsewhere")));
-        assert_eq!(prepare(&log, &p, Some(true), Some("/elsewhere")).unwrap(), Some(h.wanted.clone()));
+        assert_eq!(
+            prepare(&log, &p, Some(true), Some("/elsewhere")).unwrap(),
+            Some(h.wanted.clone())
+        );
         assert_eq!(local(), h.wanted);
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -841,10 +1225,19 @@ mod tests {
         // The backup points at the branch as it was before the rebase.
         assert_eq!(sh(&work, &["rev-parse", &result.backup]), before);
         // Rebased onto develop, local edit restored, stash cleaned up, and pushed.
-        assert_eq!(std::fs::read(work.join("Map.umap")).unwrap(), vec![9, 9, 9, 0, 0xfe]);
-        assert_eq!(std::fs::read_to_string(work.join("Other.txt")).unwrap(), "local edit\n");
+        assert_eq!(
+            std::fs::read(work.join("Map.umap")).unwrap(),
+            vec![9, 9, 9, 0, 0xfe]
+        );
+        assert_eq!(
+            std::fs::read_to_string(work.join("Other.txt")).unwrap(),
+            "local edit\n"
+        );
         assert_eq!(stash_count(&work), 0);
-        assert_eq!(sh(&work, &["rev-parse", "HEAD"]), sh(&work, &["rev-parse", "origin/feat/x"]));
+        assert_eq!(
+            sh(&work, &["rev-parse", "HEAD"]),
+            sh(&work, &["rev-parse", "origin/feat/x"])
+        );
         assert_eq!(sh(&work, &["log", "-1", "--format=%s"]), "My commit");
     }
 
@@ -857,7 +1250,10 @@ mod tests {
 
         let result = apply_update(&log, &p, false).unwrap();
         assert!(!result.pushed);
-        assert_eq!(std::fs::read(work.join("Map.umap")).unwrap(), vec![9, 9, 9, 0, 0xfe]);
+        assert_eq!(
+            std::fs::read(work.join("Map.umap")).unwrap(),
+            vec![9, 9, 9, 0, 0xfe]
+        );
         // The server's branch is untouched.
         sh(&work, &["fetch", "-q", "origin"]);
         assert_eq!(sh(&work, &["rev-parse", "origin/feat/x"]), server_before);
@@ -868,11 +1264,27 @@ mod tests {
         let work = scenario("serverahead");
         let root = work.parent().unwrap().to_path_buf();
         // Someone pushes to feat/x from another clone.
-        sh(&root, &["clone", "-q", "-c", "core.autocrlf=false", "-b", "feat/x", root.join("origin.git").to_str().unwrap(), "other"]);
+        sh(
+            &root,
+            &[
+                "clone",
+                "-q",
+                "-c",
+                "core.autocrlf=false",
+                "-b",
+                "feat/x",
+                root.join("origin.git").to_str().unwrap(),
+                "other",
+            ],
+        );
         let other = root.join("other");
         configure(&other);
-        write(&other, "Theirs.txt", b"theirs
-");
+        write(
+            &other,
+            "Theirs.txt",
+            b"theirs
+",
+        );
         sh(&other, &["add", "-A"]);
         sh(&other, &["commit", "-qm", "Their commit"]);
         sh(&other, &["push", "-q"]);
@@ -881,14 +1293,22 @@ mod tests {
         let p = project(&work);
         let info = check_updates(&log, &p).unwrap();
         assert_eq!(info.server_has_more, 1);
-        assert!(info.blocked_reason.as_deref().unwrap().contains("force push"));
+        assert!(
+            info.blocked_reason
+                .as_deref()
+                .unwrap()
+                .contains("force push")
+        );
 
         let before = sh(&work, &["rev-parse", "HEAD"]);
         assert!(apply_update(&log, &p, true).is_err());
         assert_eq!(sh(&work, &["rev-parse", "HEAD"]), before);
         // Their commit is still on the server.
         sh(&work, &["fetch", "-q", "origin"]);
-        assert_eq!(sh(&work, &["log", "-1", "--format=%s", "origin/feat/x"]), "Their commit");
+        assert_eq!(
+            sh(&work, &["log", "-1", "--format=%s", "origin/feat/x"]),
+            "Their commit"
+        );
     }
 
     #[test]
@@ -899,7 +1319,13 @@ mod tests {
         let git_dir = work.join(".git");
 
         std::fs::create_dir_all(git_dir.join("rebase-merge")).unwrap();
-        assert!(check_updates(&log, &p).unwrap().blocked_reason.unwrap().contains("rebase"));
+        assert!(
+            check_updates(&log, &p)
+                .unwrap()
+                .blocked_reason
+                .unwrap()
+                .contains("rebase")
+        );
         std::fs::remove_dir_all(git_dir.join("rebase-merge")).unwrap();
 
         std::fs::write(git_dir.join("index.lock"), b"").unwrap();
@@ -913,18 +1339,30 @@ mod tests {
     fn conflicting_commits_change_nothing_and_keep_uncommitted_work() {
         let work = scenario("conflict");
         // My commit edits Other.txt, and so does a teammate on develop.
-        write(&work, "Other.txt", b"mine
-");
+        write(
+            &work,
+            "Other.txt",
+            b"mine
+",
+        );
         sh(&work, &["commit", "-qam", "My edit"]);
         sh(&work, &["push", "-q"]);
         let seed = work.parent().unwrap().join("seed");
-        write(&seed, "Other.txt", b"theirs
-");
+        write(
+            &seed,
+            "Other.txt",
+            b"theirs
+",
+        );
         sh(&seed, &["commit", "-qam", "Their edit"]);
         sh(&seed, &["push", "-q", "origin", "develop"]);
         // Plus uncommitted work in a file nobody else touched.
-        write(&work, "Mine.txt", b"uncommitted
-");
+        write(
+            &work,
+            "Mine.txt",
+            b"uncommitted
+",
+        );
 
         let log = Log::none();
         let p = project(&work);
@@ -932,10 +1370,16 @@ mod tests {
         let err = apply_update(&log, &p, true).unwrap_err();
         assert!(err.contains("Nothing was changed"), "{err}");
         assert_eq!(sh(&work, &["rev-parse", "HEAD"]), before);
-        assert_eq!(std::fs::read_to_string(work.join("Mine.txt")).unwrap(), "uncommitted
-");
-        assert_eq!(std::fs::read_to_string(work.join("Other.txt")).unwrap(), "mine
-");
+        assert_eq!(
+            std::fs::read_to_string(work.join("Mine.txt")).unwrap(),
+            "uncommitted
+"
+        );
+        assert_eq!(
+            std::fs::read_to_string(work.join("Other.txt")).unwrap(),
+            "mine
+"
+        );
         assert_eq!(stash_count(&work), 0);
         assert!(!work.join(".git/rebase-merge").exists());
     }
@@ -959,7 +1403,10 @@ mod tests {
         assert!(info.blocked_reason.is_none(), "{:?}", info.blocked_reason);
         let r = apply_update(&log, &p, true).unwrap();
         assert!(r.pushed);
-        assert_eq!(sh(&work, &["rev-parse", "HEAD"]), sh(&work, &["rev-parse", "origin/feat/x"]));
+        assert_eq!(
+            sh(&work, &["rev-parse", "HEAD"]),
+            sh(&work, &["rev-parse", "origin/feat/x"])
+        );
     }
 
     #[test]
@@ -973,7 +1420,18 @@ mod tests {
         write(&sub_src, "tool.txt", b"v1\n");
         sh(&sub_src, &["add", "-A"]);
         sh(&sub_src, &["commit", "-qm", "Lib"]);
-        sh(&work, &["-c", "protocol.file.allow=always", "submodule", "add", "-q", sub_src.to_str().unwrap(), "Tools"]);
+        sh(
+            &work,
+            &[
+                "-c",
+                "protocol.file.allow=always",
+                "submodule",
+                "add",
+                "-q",
+                sub_src.to_str().unwrap(),
+                "Tools",
+            ],
+        );
         sh(&work, &["commit", "-qm", "Add Scripts"]);
         sh(&work, &["push", "-q"]);
         write(&work.join("Tools"), "tool.txt", b"my local edit\n");
@@ -983,7 +1441,10 @@ mod tests {
         let warnings = update_submodules(&log, &p);
         assert_eq!(warnings.len(), 1, "{warnings:?}");
         assert!(warnings[0].contains("Tools"));
-        assert_eq!(std::fs::read_to_string(work.join("Tools/tool.txt")).unwrap(), "my local edit\n");
+        assert_eq!(
+            std::fs::read_to_string(work.join("Tools/tool.txt")).unwrap(),
+            "my local edit\n"
+        );
     }
 
     #[test]
@@ -994,35 +1455,67 @@ mod tests {
         sh(&root, &["init", "-q", "-b", "main", "subsrc2"]);
         let sub_src = root.join("subsrc2");
         configure(&sub_src);
-        write(&sub_src, "tool.txt", b"v1
-");
+        write(
+            &sub_src, "tool.txt", b"v1
+",
+        );
         sh(&sub_src, &["add", "-A"]);
         sh(&sub_src, &["commit", "-qm", "Tool"]);
-        sh(&work, &["-c", "protocol.file.allow=always", "submodule", "add", "-q", sub_src.to_str().unwrap(), "Tools"]);
+        sh(
+            &work,
+            &[
+                "-c",
+                "protocol.file.allow=always",
+                "submodule",
+                "add",
+                "-q",
+                sub_src.to_str().unwrap(),
+                "Tools",
+            ],
+        );
         sh(&work, &["commit", "-qm", "Add Tools"]);
         sh(&work, &["push", "-q"]);
         // The person's own older stash, which must stay where it is.
-        write(&work, "Other.txt", b"kept in my stash
-");
+        write(
+            &work,
+            "Other.txt",
+            b"kept in my stash
+",
+        );
         sh(&work, &["stash", "push", "-qm", "my own stash"]);
         // Now only the submodule is dirty.
-        write(&work.join("Tools"), "tool.txt", b"edited
-");
+        write(
+            &work.join("Tools"),
+            "tool.txt",
+            b"edited
+",
+        );
 
         let log = Log::none();
         let p = project(&work);
         assert!(check_updates(&log, &p).unwrap().has_local_changes);
         apply_update(&log, &p, true).unwrap();
         assert_eq!(stash_count(&work), 1, "the older stash is still there");
-        assert_eq!(std::fs::read_to_string(work.join("Other.txt")).unwrap(), "v1
-", "and wasn't applied");
-        assert_eq!(std::fs::read_to_string(work.join("Tools/tool.txt")).unwrap(), "edited
-");
+        assert_eq!(
+            std::fs::read_to_string(work.join("Other.txt")).unwrap(),
+            "v1
+",
+            "and wasn't applied"
+        );
+        assert_eq!(
+            std::fs::read_to_string(work.join("Tools/tool.txt")).unwrap(),
+            "edited
+"
+        );
     }
 
     /// Switches a scenario's clone to merging, through the personal override file.
     fn use_merge(work: &Path) {
-        write(work, "ue-dev-hub.local.toml", b"[git]\nupdate = \"merge\"\n");
+        write(
+            work,
+            "ue-dev-hub.local.toml",
+            b"[git]\nupdate = \"merge\"\n",
+        );
     }
 
     #[test]
@@ -1035,10 +1528,16 @@ mod tests {
         let r = apply_update(&log, &p, true).unwrap();
         assert!(r.pushed);
         // Both the teammate's change and my commit are there, and my old commit is kept as is.
-        assert_eq!(std::fs::read(work.join("Map.umap")).unwrap(), vec![9, 9, 9, 0, 0xfe]);
+        assert_eq!(
+            std::fs::read(work.join("Map.umap")).unwrap(),
+            vec![9, 9, 9, 0, 0xfe]
+        );
         assert!(work.join("Mine.txt").is_file());
         sh(&work, &["merge-base", "--is-ancestor", &before, "HEAD"]);
-        assert_eq!(sh(&work, &["rev-parse", "HEAD"]), sh(&work, &["rev-parse", "origin/feat/x"]));
+        assert_eq!(
+            sh(&work, &["rev-parse", "HEAD"]),
+            sh(&work, &["rev-parse", "origin/feat/x"])
+        );
     }
 
     #[test]
@@ -1046,7 +1545,19 @@ mod tests {
         let work = scenario("mergeserver");
         use_merge(&work);
         let root = work.parent().unwrap().to_path_buf();
-        sh(&root, &["clone", "-q", "-c", "core.autocrlf=false", "-b", "feat/x", root.join("origin.git").to_str().unwrap(), "laptop"]);
+        sh(
+            &root,
+            &[
+                "clone",
+                "-q",
+                "-c",
+                "core.autocrlf=false",
+                "-b",
+                "feat/x",
+                root.join("origin.git").to_str().unwrap(),
+                "laptop",
+            ],
+        );
         let laptop = root.join("laptop");
         configure(&laptop);
         write(&laptop, "FromLaptop.txt", b"laptop\n");
@@ -1058,10 +1569,17 @@ mod tests {
         let p = project(&work);
         let info = check_updates(&log, &p).unwrap();
         assert_eq!(info.server_has_more, 1);
-        assert!(info.blocked_reason.is_none(), "merging isn't blocked by it: {:?}", info.blocked_reason);
+        assert!(
+            info.blocked_reason.is_none(),
+            "merging isn't blocked by it: {:?}",
+            info.blocked_reason
+        );
         apply_update(&log, &p, true).unwrap();
         assert!(work.join("FromLaptop.txt").is_file());
-        assert_eq!(std::fs::read(work.join("Map.umap")).unwrap(), vec![9, 9, 9, 0, 0xfe]);
+        assert_eq!(
+            std::fs::read(work.join("Map.umap")).unwrap(),
+            vec![9, 9, 9, 0, 0xfe]
+        );
     }
 
     #[test]
@@ -1082,13 +1600,20 @@ mod tests {
         assert!(err.contains("Nothing was changed"), "{err}");
         assert_eq!(sh(&work, &["rev-parse", "HEAD"]), before);
         assert!(!work.join(".git/MERGE_HEAD").exists());
-        assert_eq!(std::fs::read_to_string(work.join("Other.txt")).unwrap(), "mine\n");
+        assert_eq!(
+            std::fs::read_to_string(work.join("Other.txt")).unwrap(),
+            "mine\n"
+        );
     }
 
     #[test]
     fn push_never_only_updates_locally() {
         let work = scenario("pushnever");
-        write(&work, "ue-dev-hub.local.toml", b"[git]\nupdate = \"merge\"\npush = \"never\"\n");
+        write(
+            &work,
+            "ue-dev-hub.local.toml",
+            b"[git]\nupdate = \"merge\"\npush = \"never\"\n",
+        );
         let log = Log::none();
         let p = project(&work);
         let server = sh(&work, &["rev-parse", "origin/feat/x"]);

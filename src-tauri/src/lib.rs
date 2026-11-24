@@ -6,7 +6,9 @@ mod avatar;
 mod build;
 mod checks;
 mod config;
+mod deeplink;
 mod deps;
+mod downloads;
 mod engine;
 mod git;
 mod home;
@@ -24,6 +26,8 @@ mod settings;
 mod tempdir;
 mod testmap;
 mod tools;
+mod ubtlock;
+mod webviews;
 mod wwise;
 
 use crate::log::Log;
@@ -35,18 +39,28 @@ use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_opener::OpenerExt;
 
 fn current_project(app: &AppHandle) -> Result<Project, String> {
-    let root = settings::load(app).selected.ok_or("No project selected yet.")?;
+    let root = settings::load(app)
+        .selected
+        .ok_or("No project selected yet.")?;
     Project::load(&root)
 }
 
 fn current_engine(app: &AppHandle, project: &Project) -> Result<engine::Engine, String> {
-    engine::locate(project, &settings::load(app))
-        .ok_or_else(|| format!("Unreal Engine {} wasn't found. Check the Setup screen.", project.engine_version))
+    engine::locate(project, &settings::load(app)).ok_or_else(|| {
+        format!(
+            "Unreal Engine {} wasn't found. Check the Setup screen.",
+            project.engine_version
+        )
+    })
 }
 
 /// Runs blocking work off the main thread so the window stays responsive.
-async fn blocking<T: Send + 'static, E: From<String> + Send + 'static>(f: impl FnOnce() -> Result<T, E> + Send + 'static) -> Result<T, E> {
-    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| E::from(e.to_string()))?
+async fn blocking<T: Send + 'static, E: From<String> + Send + 'static>(
+    f: impl FnOnce() -> Result<T, E> + Send + 'static,
+) -> Result<T, E> {
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|e| E::from(e.to_string()))?
 }
 
 // ---------- Projects ----------
@@ -71,7 +85,10 @@ async fn list_projects(app: AppHandle) -> Result<Vec<ProjectEntry>, String> {
         Ok(s.projects
             .iter()
             .map(|root| {
-                let selected = s.selected.as_deref().is_some_and(|sel| settings::same_path(sel, root));
+                let selected = s
+                    .selected
+                    .as_deref()
+                    .is_some_and(|sel| settings::same_path(sel, root));
                 match Project::load(root) {
                     Ok(p) => ProjectEntry {
                         root: root.clone(),
@@ -84,7 +101,10 @@ async fn list_projects(app: AppHandle) -> Result<Vec<ProjectEntry>, String> {
                     },
                     Err(_) => ProjectEntry {
                         root: root.clone(),
-                        display_name: root.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
+                        display_name: root
+                            .file_name()
+                            .map(|n| n.to_string_lossy().to_string())
+                            .unwrap_or_default(),
                         color: None,
                         branch: None,
                         engine_version: None,
@@ -113,10 +133,13 @@ async fn get_project(app: AppHandle) -> Result<Option<ProjectInfo>, String> {
 #[tauri::command]
 async fn add_project(app: AppHandle, path: PathBuf) -> Result<ProjectInfo, String> {
     if let Some(what) = jobs::busy_with() {
-        return Err(format!("{what} is still running. Wait for it to finish before adding a project."));
+        return Err(format!(
+            "{what} is still running. Wait for it to finish before adding a project."
+        ));
     }
     blocking(move || {
-        let root = project::find_root(&path).ok_or("This folder isn't inside an Unreal project (no .uproject file found).")?;
+        let root = project::find_root(&path)
+            .ok_or("This folder isn't inside an Unreal project (no .uproject file found).")?;
         let p = Project::load(&root)?;
         settings::update(&app, |s| s.open(p.root.clone()))?;
         Ok(p.info())
@@ -127,7 +150,9 @@ async fn add_project(app: AppHandle, path: PathBuf) -> Result<ProjectInfo, Strin
 #[tauri::command]
 async fn select_project(app: AppHandle, path: PathBuf) -> Result<ProjectInfo, String> {
     if let Some(what) = jobs::busy_with() {
-        return Err(format!("{what} is still running. Wait for it to finish before switching projects."));
+        return Err(format!(
+            "{what} is still running. Wait for it to finish before switching projects."
+        ));
     }
     add_project(app, path).await
 }
@@ -137,7 +162,10 @@ async fn remove_project(app: AppHandle, path: PathBuf) -> Result<(), String> {
     blocking(move || {
         settings::update(&app, |s| {
             s.projects.retain(|p| !settings::same_path(p, &path));
-            if s.selected.as_deref().is_some_and(|sel| settings::same_path(sel, &path)) {
+            if s.selected
+                .as_deref()
+                .is_some_and(|sel| settings::same_path(sel, &path))
+            {
                 s.selected = s.projects.first().cloned();
             }
         })
@@ -154,11 +182,48 @@ async fn get_prefs(app: AppHandle) -> Result<Prefs, String> {
     .await
 }
 
+/// Screen ids the sidebar may hide: built-in screens and addon pages, never Setup or Settings.
+fn hideable(id: &str) -> bool {
+    let builtin = ["launch", "package", "builds", "test", "report", "tools"].contains(&id);
+    let addon = id
+        .strip_prefix("addon:")
+        .and_then(|rest| rest.split_once(':'))
+        .is_some_and(|(a, p)| {
+            addons::is_id(a)
+                && !p.is_empty()
+                && p.len() <= 64
+                && p.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        });
+    builtin || addon
+}
+
+/// The sidebar entries this person hides for the current project.
+#[tauri::command]
+async fn set_hidden(app: AppHandle, hidden: Vec<String>) -> Result<(), String> {
+    blocking(move || {
+        let p = current_project(&app)?;
+        let mut hidden: Vec<String> = hidden
+            .into_iter()
+            .filter(|h| hideable(h))
+            .take(200)
+            .collect();
+        hidden.sort();
+        hidden.dedup();
+        settings::update(&app, |s| s.prefs_mut(&p.root).hidden = hidden)
+    })
+    .await
+}
+
 #[tauri::command]
 async fn set_widgets(app: AppHandle, widgets: Option<Vec<String>>) -> Result<(), String> {
     blocking(move || {
         let p = current_project(&app)?;
-        let widgets = widgets.map(|w| w.into_iter().filter(|x| config::WIDGETS.contains(&x.as_str())).collect());
+        let widgets = widgets.map(|w| {
+            w.into_iter()
+                .filter(|x| config::WIDGETS.contains(&x.as_str()))
+                .collect()
+        });
         settings::update(&app, |s| s.prefs_mut(&p.root).widgets = widgets)
     })
     .await
@@ -176,7 +241,9 @@ async fn set_auto_launch(app: AppHandle, enabled: bool) -> Result<(), String> {
 
 #[tauri::command]
 fn get_after_launch(app: AppHandle) -> String {
-    settings::load(&app).after_launch.unwrap_or_else(|| "keep".into())
+    settings::load(&app)
+        .after_launch
+        .unwrap_or_else(|| "keep".into())
 }
 
 #[tauri::command]
@@ -200,7 +267,8 @@ fn editor_started(app: AppHandle) {
                 let _ = w.minimize();
             }
         }
-        Some("close") => app.exit(0),
+        // Downloads would stop, so the hub stays open while they run.
+        Some("close") if downloads::active() == 0 => app.exit(0),
         _ => {}
     }
 }
@@ -253,7 +321,11 @@ async fn create_config(app: AppHandle) -> Result<PathBuf, String> {
         if path.exists() {
             return Err(format!("{} already exists.", config::FILE_NAME));
         }
-        std::fs::write(&path, config::template(&project.name, &project.default_branch())).map_err(|e| e.to_string())?;
+        std::fs::write(
+            &path,
+            config::template(&project.name, &project.default_branch()),
+        )
+        .map_err(|e| e.to_string())?;
         let _ = open_external(&app, &path.to_string_lossy());
         Ok(path)
     })
@@ -270,7 +342,9 @@ fn open_config(app: AppHandle) -> Result<(), String> {
 // ---------- Launch ----------
 
 #[tauri::command]
-async fn avatars(emails: Vec<String>) -> Result<std::collections::HashMap<String, Option<String>>, String> {
+async fn avatars(
+    emails: Vec<String>,
+) -> Result<std::collections::HashMap<String, Option<String>>, String> {
     blocking(move || Ok(avatar::avatars(emails))).await
 }
 
@@ -309,7 +383,10 @@ async fn set_git_hooks(app: AppHandle, yes: bool) -> Result<(), String> {
         let hub_set = settings::load(&app).prefs(&p.root).git_hooks_set;
         let log = Log::new(&app);
         if !h.hub_may_change(hub_set.as_deref()) {
-            return Err(format!("This copy already uses Git hooks from {}. The hub leaves that alone.", h.local));
+            return Err(format!(
+                "This copy already uses Git hooks from {}. The hub leaves that alone.",
+                h.local
+            ));
         }
         let set = if yes {
             if !h.in_use() {
@@ -331,9 +408,21 @@ async fn set_git_hooks(app: AppHandle, yes: bool) -> Result<(), String> {
     .await
 }
 
+/// `addon`: the addon that asked. Its lines then go to the hub log tagged with it, not into
+/// Launch's log, which shows whatever untagged lines arrive.
 #[tauri::command]
-async fn check_updates(app: AppHandle) -> Result<git::UpdateInfo, String> {
-    blocking(move || git::check_updates_if_idle(&Log::new(&app), &current_project(&app)?)).await
+async fn check_updates(app: AppHandle, addon: Option<String>) -> Result<git::UpdateInfo, String> {
+    blocking(move || {
+        let log = match addon {
+            Some(id) => Log {
+                addon: Some(id),
+                ..Log::default()
+            },
+            None => Log::new(&app),
+        };
+        git::check_updates_if_idle(&log, &current_project(&app)?)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -358,14 +447,20 @@ struct AddonsState {
 async fn addons_list(app: AppHandle) -> Result<AddonsState, String> {
     blocking(move || {
         let project = current_project(&app).ok();
-        Ok(AddonsState { installed: addons::infos(&app, project.as_ref())?, platform: addons::platform() })
+        Ok(AddonsState {
+            installed: addons::infos(&app, project.as_ref())?,
+            platform: addons::platform(),
+        })
     })
     .await
 }
 
 /// The official addons. Fails while the addons repository is private or there's no internet.
 #[tauri::command]
-async fn addons_available(app: AppHandle, fresh: bool) -> Result<Vec<addon_index::Available>, String> {
+async fn addons_available(
+    app: AppHandle,
+    fresh: bool,
+) -> Result<Vec<addon_index::Available>, String> {
     blocking(move || addon_index::available(&app, fresh)).await
 }
 
@@ -376,37 +471,53 @@ async fn addon_set_enabled(app: AppHandle, id: String, enabled: bool) -> Result<
         let project = current_project(&app)?;
         let addon = addons::find(&app, &id)?;
         // Stops the helper first, so turning it off can't cut a step off halfway.
-        let _stopped = if enabled { None } else { Some(addon_host::stop_when_idle(&addon.manifest.name, &id)?) };
+        let _stopped = if enabled {
+            None
+        } else {
+            Some(addon_host::stop_when_idle(&addon.manifest.name, &id)?)
+        };
         settings::update(&app, |s| {
-            s.prefs_mut(&project.root).addons.insert(id.clone(), enabled);
+            s.prefs_mut(&project.root)
+                .addons
+                .insert(id.clone(), enabled);
         })
     })
     .await
 }
 
 #[tauri::command]
-async fn addon_install(app: AppHandle, id: String, downgrade: Option<bool>) -> Result<addons::Manifest, addons::InstallError> {
-    blocking(move || {
-        addon_index::install(&app, &id, downgrade.unwrap_or(false))
-    })
-    .await
+async fn addon_install(
+    app: AppHandle,
+    id: String,
+    downgrade: Option<bool>,
+) -> Result<addons::Manifest, addons::InstallError> {
+    blocking(move || addon_index::install(&app, &id, downgrade.unwrap_or(false))).await
 }
 
 /// `downgrade` allows replacing a newer installed version.
 #[tauri::command]
-async fn addon_install_from_disk(app: AppHandle, path: PathBuf, downgrade: Option<bool>) -> Result<addons::Manifest, addons::InstallError> {
+async fn addon_install_from_disk(
+    app: AppHandle,
+    path: PathBuf,
+    downgrade: Option<bool>,
+) -> Result<addons::Manifest, addons::InstallError> {
     blocking(move || {
-        addons::install(&app, &path, addons::Source::Disk, addons::Expect { downgrade: downgrade.unwrap_or(false), ..Default::default() })
+        addons::install(
+            &app,
+            &path,
+            addons::Source::Disk,
+            addons::Expect {
+                downgrade: downgrade.unwrap_or(false),
+                ..Default::default()
+            },
+        )
     })
     .await
 }
 
 #[tauri::command]
 async fn addon_uninstall(app: AppHandle, id: String) -> Result<(), String> {
-    blocking(move || {
-        addons::uninstall(&app, &id)
-    })
-    .await
+    blocking(move || addons::uninstall(&app, &id)).await
 }
 
 /// The current project's default addons that aren't installed yet, to ask the person about.
@@ -424,33 +535,65 @@ async fn addon_default_offers(app: AppHandle) -> Result<addon_index::DefaultsOff
 
 /// Installs the default addons the person said yes to (`install`), or remembers the no.
 #[tauri::command]
-async fn addon_install_defaults(app: AppHandle, ids: Vec<String>, install: bool) -> Result<addon_index::DefaultsResult, String> {
-    blocking(move || addon_index::answer_defaults(&app, &current_project(&app)?, &ids, install)).await
+async fn addon_install_defaults(
+    app: AppHandle,
+    ids: Vec<String>,
+    install: bool,
+) -> Result<addon_index::DefaultsResult, String> {
+    blocking(move || addon_index::answer_defaults(&app, &current_project(&app)?, &ids, install))
+        .await
 }
 
 /// A call from an addon's page to its helper. With `step`, it runs as a step that may change
 /// the project: never alongside a job, Update & Launch or another step, and named by `step`.
 #[tauri::command]
-async fn addon_call(app: AppHandle, id: String, method: String, params: serde_json::Value, step: Option<String>) -> Result<serde_json::Value, String> {
+async fn addon_call(
+    app: AppHandle,
+    id: String,
+    method: String,
+    params: serde_json::Value,
+    step: Option<String>,
+) -> Result<serde_json::Value, String> {
     blocking(move || {
         let addon = addons::find(&app, &id)?;
         let project = current_project(&app).ok();
         if !addons::enabled_for(&settings::load(&app), project.as_ref(), &id) {
-            return Err(format!("{} is turned off for this project.", addon.manifest.name));
+            return Err(format!(
+                "{} is turned off for this project.",
+                addon.manifest.name
+            ));
         }
-        if let Some(problem) = addon.manifest.problem(&app.package_info().version.to_string()) {
+        if let Some(problem) = addon
+            .manifest
+            .problem(&app.package_info().version.to_string())
+        {
             return Err(problem);
         }
-        let helper = addon.manifest.helper_path().ok_or_else(|| format!("{} has no helper program.", addon.manifest.name))?;
+        let helper = addon
+            .manifest
+            .helper_path()
+            .ok_or_else(|| format!("{} has no helper program.", addon.manifest.name))?;
         let _busy = match &step {
             Some(what) => Some(jobs::begin(what, false)?),
             None => None,
         };
         // Lines from calls that aren't steps only go to the hub log, still tagged with the addon.
-        let log = if step.is_some() { Log::for_addon(&app, &id) } else { Log { addon: Some(id.clone()), ..Log::default() } };
+        let log = if step.is_some() {
+            Log::for_addon(&app, &id)
+        } else {
+            Log {
+                addon: Some(id.clone()),
+                ..Log::default()
+            }
+        };
         let is_step = step.is_some();
         let exe = addon.dir.join(helper);
-        let target = addon_host::Target { name: &addon.manifest.name, id: &id, exe: &exe, dir: &addon.dir };
+        let target = addon_host::Target {
+            name: &addon.manifest.name,
+            id: &id,
+            exe: &exe,
+            dir: &addon.dir,
+        };
         addon_host::call(
             &target,
             &method,
@@ -478,9 +621,11 @@ async fn build_project(app: AppHandle) -> Result<build::BuildResult, String> {
 /// Whether an Unreal Editor has the open project open, like `editorRunning` in the screens' info.
 #[tauri::command]
 async fn editor_running(app: AppHandle) -> bool {
-    tauri::async_runtime::spawn_blocking(move || current_project(&app).is_ok_and(|p| proc::editor_running_for(&p.uproject)))
-        .await
-        .unwrap_or(false)
+    tauri::async_runtime::spawn_blocking(move || {
+        current_project(&app).is_ok_and(|p| proc::editor_running_for(&p.uproject))
+    })
+    .await
+    .unwrap_or(false)
 }
 
 #[tauri::command]
@@ -488,7 +633,9 @@ async fn launch_editor(app: AppHandle) -> Result<(), String> {
     blocking(move || {
         // A Git step (switching branches, an update) may be rewriting the files right now.
         if let Some(step) = jobs::step_running() {
-            return Err(format!("{step} is still running. Wait for it to finish before you open Unreal Editor."));
+            return Err(format!(
+                "{step} is still running. Wait for it to finish before you open Unreal Editor."
+            ));
         }
         let project = current_project(&app)?;
         let engine = current_engine(&app, &project)?;
@@ -512,6 +659,12 @@ struct PackageInfo {
     builds_dir: PathBuf,
     /// What build folder names end in, like "Win64".
     build_platform: &'static str,
+    /// "Development", "Test" and "Shipping".
+    build_types: Vec<String>,
+    /// Test builds need an engine built from source.
+    source_build: bool,
+    /// The configuration last packaged for internal testing.
+    last_build_type: Option<String>,
 }
 
 #[tauri::command]
@@ -520,13 +673,19 @@ async fn package_info(app: AppHandle) -> Result<PackageInfo, String> {
         let p = current_project(&app)?;
         Ok(PackageInfo {
             maps: lighting::statuses(&p),
-            qualities: config::LIGHTING_QUALITIES.iter().map(|q| q.to_string()).collect(),
+            qualities: config::LIGHTING_QUALITIES
+                .iter()
+                .map(|q| q.to_string())
+                .collect(),
             wwise_found: wwise::console(&p).is_some(),
             wwise_unsupported: wwise::UNSUPPORTED,
             seven_zip: proc::seven_zip().is_some(),
             editor_running: proc::editor_running_for(&p.uproject),
             builds_dir: p.builds_dir(),
             build_platform: engine::platform(),
+            build_types: testmap::BUILD_TYPES.iter().map(|t| t.to_string()).collect(),
+            source_build: current_engine(&app, &p).is_ok_and(|e| e.is_source_build()),
+            last_build_type: settings::load(&app).prefs(&p.root).package_build_type,
         })
     })
     .await
@@ -543,28 +702,69 @@ struct BuildsInfo {
 async fn list_builds(app: AppHandle) -> Result<BuildsInfo, String> {
     blocking(move || {
         let p = current_project(&app)?;
-        Ok(BuildsInfo { builds: package::builds(&p), builds_dir: p.builds_dir() })
+        let prefs = settings::load(&app).prefs(&p.root);
+        let mut builds = package::builds(&p);
+        for b in &mut builds {
+            if let Some(&t) = prefs.downloaded.get(&b.name) {
+                b.downloaded_at = Some(t);
+            }
+            b.played_at = prefs.played.get(&b.name).copied();
+        }
+        Ok(BuildsInfo {
+            builds,
+            builds_dir: p.builds_dir(),
+        })
     })
     .await
 }
 
 #[tauri::command]
-async fn run_build(app: AppHandle, path: PathBuf) -> Result<(), String> {
-    blocking(move || package::run_build(&current_project(&app)?, &path)).await
+async fn run_build(app: AppHandle, path: PathBuf, args: Option<String>) -> Result<(), String> {
+    blocking(move || {
+        let p = current_project(&app)?;
+        package::run_build(&p, &path, args.as_deref().unwrap_or(""))?;
+        // Parameters typed on the Builds page are remembered for the next Play, also after a
+        // restart, and so is when each build was last played.
+        let name = path.file_name().map(|n| n.to_string_lossy().to_string());
+        settings::update(&app, |s| {
+            let prefs = s.prefs_mut(&p.root);
+            if let Some(args) = args {
+                prefs.build_args = args;
+            }
+            if let Some(name) = name {
+                prefs.played.insert(name, chrono::Utc::now().timestamp());
+            }
+        })?;
+        Ok(())
+    })
+    .await
 }
 
 #[tauri::command]
-async fn start_package(app: AppHandle, options: package::Options) -> Result<jobs::Snapshot, String> {
+async fn start_package(
+    app: AppHandle,
+    options: package::Options,
+) -> Result<jobs::Snapshot, String> {
     blocking(move || {
         let p = current_project(&app)?;
         let e = current_engine(&app, &p)?;
+        if !options.for_players {
+            let build_type = options.build_type().to_string();
+            settings::update(&app, |s| {
+                s.prefs_mut(&p.root).package_build_type = Some(build_type)
+            })?;
+        }
         package::start(&app, p, e, options)
     })
     .await
 }
 
 #[tauri::command]
-async fn start_bake(app: AppHandle, maps: Vec<String>, quality: String) -> Result<jobs::Snapshot, String> {
+async fn start_bake(
+    app: AppHandle,
+    maps: Vec<String>,
+    quality: String,
+) -> Result<jobs::Snapshot, String> {
     blocking(move || {
         let p = current_project(&app)?;
         let e = current_engine(&app, &p)?;
@@ -627,7 +827,10 @@ async fn test_map_info(app: AppHandle) -> Result<TestMapInfo, String> {
             },
             runs: testmap::list_runs(&p),
             last_build_type: prefs.last_build_type,
-            qualities: config::LIGHTING_QUALITIES.iter().map(|q| q.to_string()).collect(),
+            qualities: config::LIGHTING_QUALITIES
+                .iter()
+                .map(|q| q.to_string())
+                .collect(),
             editor_running: proc::editor_running_for(&p.uproject),
         })
     })
@@ -660,7 +863,10 @@ async fn map_lighting(app: AppHandle, map: String) -> Result<lighting::MapStatus
 }
 
 #[tauri::command]
-async fn start_test_map(app: AppHandle, options: testmap::Options) -> Result<jobs::Snapshot, String> {
+async fn start_test_map(
+    app: AppHandle,
+    options: testmap::Options,
+) -> Result<jobs::Snapshot, String> {
     blocking(move || {
         let p = current_project(&app)?;
         let e = current_engine(&app, &p)?;
@@ -709,7 +915,10 @@ async fn report_pick_media(app: AppHandle) -> Result<Vec<PathBuf>, String> {
             .add_filter("Images and videos", report::MEDIA_EXTENSIONS)
             .blocking_pick_files()
             .unwrap_or_default();
-        let files: Vec<PathBuf> = picked.into_iter().filter_map(|f| f.into_path().ok()).collect();
+        let files: Vec<PathBuf> = picked
+            .into_iter()
+            .filter_map(|f| f.into_path().ok())
+            .collect();
         report::remember_picked(&files);
         Ok(files)
     })
@@ -728,7 +937,9 @@ async fn report_markdown(app: AppHandle, input: report::ReportInput) -> Result<S
 // ---------- Nextcloud ----------
 
 fn uploads_state_dir(app: &AppHandle) -> PathBuf {
-    app.path().app_config_dir().unwrap_or_else(|_| std::env::temp_dir())
+    app.path()
+        .app_config_dir()
+        .unwrap_or_else(|_| std::env::temp_dir())
 }
 
 #[tauri::command]
@@ -756,32 +967,124 @@ async fn nextcloud_disconnect(app: AppHandle) -> Result<(), String> {
     blocking(move || nextcloud::disconnect(&current_project(&app)?)).await
 }
 
-/// Uploads a packaged build to Nextcloud as a job. `path` is a build folder in the builds folder.
+/// Deletes a build folder from this computer only. Never touches Nextcloud.
 #[tauri::command]
-async fn start_upload(app: AppHandle, path: PathBuf) -> Result<jobs::Snapshot, String> {
+async fn delete_build(app: AppHandle, path: PathBuf) -> Result<String, String> {
     blocking(move || {
         let p = current_project(&app)?;
-        let build = package::builds(&p).into_iter().find(|b| settings::same_path(&b.path, &path)).ok_or("That build isn't in the project's builds folder.")?;
+        if path
+            .file_name()
+            .is_some_and(|n| downloads::is_active(&n.to_string_lossy()))
+        {
+            return Err("This build is still downloading.".into());
+        }
+        let name = package::delete_build(&p, &path)?;
+        let _ = settings::update(&app, |s| {
+            let prefs = s.prefs_mut(&p.root);
+            prefs.downloaded.remove(&name);
+            prefs.played.remove(&name);
+        });
+        Ok(name)
+    })
+    .await
+}
+
+/// How the Builds page sorts, remembered for this project.
+#[tauri::command]
+async fn set_build_sort(app: AppHandle, sort: String) -> Result<(), String> {
+    blocking(move || {
+        let p = current_project(&app)?;
+        let sort = ["newest", "oldest", "downloaded", "played"]
+            .contains(&sort.as_str())
+            .then_some(sort);
+        settings::update(&app, |s| s.prefs_mut(&p.root).build_sort = sort)
+    })
+    .await
+}
+
+/// The build zips in the project's Nextcloud folder.
+#[tauri::command]
+async fn nextcloud_builds(app: AppHandle) -> Result<Vec<nextcloud::RemoteBuild>, String> {
+    blocking(move || nextcloud::remote_builds(&current_project(&app)?)).await
+}
+
+/// Starts downloading a build from Nextcloud into the builds folder. Progress comes as
+/// `downloads` events, and `build-downloaded` once it's ready to play.
+#[tauri::command]
+async fn start_download(app: AppHandle, name: String, remote_path: String) -> Result<(), String> {
+    blocking(move || {
+        let p = current_project(&app)?;
+        downloads::start(app, p, name, remote_path)
+    })
+    .await
+}
+
+#[tauri::command]
+fn cancel_download(app: AppHandle, name: String) {
+    downloads::cancel(&app, &name);
+}
+
+#[tauri::command]
+fn list_downloads() -> Vec<downloads::Snapshot> {
+    downloads::list()
+}
+
+/// Uploads a packaged build to Nextcloud as a job. `path` is a build folder in the builds folder.
+#[tauri::command]
+async fn start_upload(
+    app: AppHandle,
+    path: PathBuf,
+    note: Option<String>,
+) -> Result<jobs::Snapshot, String> {
+    blocking(move || {
+        let p = current_project(&app)?;
+        let build = package::builds(&p)
+            .into_iter()
+            .find(|b| settings::same_path(&b.path, &path))
+            .ok_or("That build isn't in the project's builds folder.")?;
         let state_dir = uploads_state_dir(&app);
         let name = build.name.clone();
-        jobs::start(&app, jobs::JobKind::Upload, "Uploading to Nextcloud".into(), name.clone(), vec!["Zip the build".into(), "Upload".into()], move |job| {
-            let zip = match build.zip.clone() {
-                Some(z) => {
-                    job.skipped(0, "Already zipped");
-                    z
+        jobs::start(
+            &app,
+            jobs::JobKind::Upload,
+            "Uploading to Nextcloud".into(),
+            name.clone(),
+            vec!["Zip the build".into(), "Upload".into()],
+            move |job| {
+                let zip = match build.zip.clone() {
+                    Some(z) => {
+                        job.skipped(0, "Already zipped");
+                        z
+                    }
+                    None => {
+                        job.running(0, "");
+                        let z = package::zip_build(&job.log, &build.path, &name)?;
+                        job.done(0, "");
+                        z
+                    }
+                };
+                job.running(1, "");
+                if p.config.upload.build_info {
+                    match package::write_build_info(
+                        &p,
+                        &build.path,
+                        build.build_type,
+                        build.for_players,
+                        note.as_deref(),
+                        false,
+                    ) {
+                        Ok(info) => package::upload_build_info(&job.log, &p, &info, &state_dir),
+                        Err(e) => job.log.info(format!("{e} Uploading the build without it.")),
+                    }
                 }
-                None => {
-                    job.running(0, "");
-                    let z = package::zip_build(&job.log, &build.path, &name)?;
-                    job.done(0, "");
-                    z
-                }
-            };
-            job.running(1, "");
-            let up = nextcloud::upload(&job.log, &p, &zip, "", &state_dir)?;
-            job.done(1, up.note());
-            Ok(format!("Uploaded to Nextcloud: {} ({})", up.path, up.summary))
-        })
+                let up = nextcloud::upload(&job.log, &p, &zip, "", &state_dir)?;
+                job.done(1, up.note());
+                Ok(format!(
+                    "Uploaded to Nextcloud: {} ({})",
+                    up.path, up.summary
+                ))
+            },
+        )
     })
     .await
 }
@@ -812,7 +1115,10 @@ async fn tools_info(app: AppHandle) -> Result<ToolsInfo, String> {
             terminal: prefs.terminal,
             ide: prefs.ide,
             dependencies: deps::status(&p),
-            changed_maps: lighting::statuses(&p).iter().filter(|m| m.kind == "changed" || m.kind == "never").count(),
+            changed_maps: lighting::statuses(&p)
+                .iter()
+                .filter(|m| m.kind == "changed" || m.kind == "never")
+                .count(),
             wwise_found: wwise::console(&p).is_some(),
             wwise_unsupported: wwise::UNSUPPORTED,
         })
@@ -833,8 +1139,14 @@ async fn ide_choices(app: AppHandle) -> Result<IdeChoices, String> {
     blocking(move || {
         let p = current_project(&app)?;
         let ides = tools::ides();
-        let chosen = settings::load(&app).prefs(&p.root).ide.filter(|id| ides.iter().any(|i| &i.id == id));
-        Ok(IdeChoices { ide: chosen.or_else(|| ides.first().map(|i| i.id.clone())), ides })
+        let chosen = settings::load(&app)
+            .prefs(&p.root)
+            .ide
+            .filter(|id| ides.iter().any(|i| &i.id == id));
+        Ok(IdeChoices {
+            ide: chosen.or_else(|| ides.first().map(|i| i.id.clone())),
+            ides,
+        })
     })
     .await
 }
@@ -866,42 +1178,81 @@ fn set_flow(name: Option<String>) -> Result<(), String> {
 
 /// Starts one of the simple tool jobs: regenerate, repairGit, soundbanks, dependencies.
 #[tauri::command]
-async fn start_tool(app: AppHandle, tool: String, force: Option<bool>) -> Result<jobs::Snapshot, String> {
+async fn start_tool(
+    app: AppHandle,
+    tool: String,
+    force: Option<bool>,
+) -> Result<jobs::Snapshot, String> {
     blocking(move || {
         let p = current_project(&app)?;
         match tool.as_str() {
             "regenerate" => {
                 let e = current_engine(&app, &p)?;
-                jobs::start(&app, jobs::JobKind::Regenerate, "Regenerating project files".into(), String::new(), vec!["Generate project files".into()], move |job| {
-                    job.running(0, "");
-                    build::generate_project_files(&job.log, &p, &e)?;
-                    job.done(0, "");
-                    Ok("Project files are up to date. Reload the project in your IDE.".into())
-                })
+                jobs::start(
+                    &app,
+                    jobs::JobKind::Regenerate,
+                    "Regenerating project files".into(),
+                    String::new(),
+                    vec!["Generate project files".into()],
+                    move |job| {
+                        job.running(0, "");
+                        build::generate_project_files(&job.log, &p, &e)?;
+                        job.done(0, "");
+                        Ok("Project files are up to date. Reload the project in your IDE.".into())
+                    },
+                )
             }
             "repairGit" => {
                 let handle = app.clone();
-                jobs::start(&app, jobs::JobKind::RepairGit, "Repairing Git setup".into(), String::new(), vec!["Hooks, LFS and submodules".into()], move |job| {
-                    job.running(0, "");
-                    prepare(&handle, &job.log, &p)?;
-                    job.done(0, "");
-                    Ok("Git is set up.".into())
-                })
+                jobs::start(
+                    &app,
+                    jobs::JobKind::RepairGit,
+                    "Repairing Git setup".into(),
+                    String::new(),
+                    vec!["Hooks, LFS and submodules".into()],
+                    move |job| {
+                        job.running(0, "");
+                        prepare(&handle, &job.log, &p)?;
+                        job.done(0, "");
+                        Ok("Git is set up.".into())
+                    },
+                )
             }
-            "soundbanks" => jobs::start(&app, jobs::JobKind::Soundbanks, "Generating soundbanks".into(), "For Windows".into(), vec!["Generate Wwise soundbanks".into()], move |job| {
-                job.running(0, "");
-                wwise::generate(&job.log, &p)?;
-                job.done(0, "");
-                Ok("Soundbanks are generated.".into())
-            }),
+            "soundbanks" => jobs::start(
+                &app,
+                jobs::JobKind::Soundbanks,
+                "Generating soundbanks".into(),
+                "For Windows".into(),
+                vec!["Generate Wwise soundbanks".into()],
+                move |job| {
+                    job.running(0, "");
+                    wwise::generate(&job.log, &p)?;
+                    job.done(0, "");
+                    Ok("Soundbanks are generated.".into())
+                },
+            ),
             "dependencies" => {
                 let force = force.unwrap_or(false);
-                jobs::start(&app, jobs::JobKind::Dependencies, "Downloading dependencies".into(), String::new(), vec!["Download and extract".into()], move |job| {
-                    job.running(0, "");
-                    let n = deps::download(&job.log, &p, force)?;
-                    job.done(0, "");
-                    Ok(if n == 0 { "Everything was up to date.".into() } else { format!("Downloaded {n} dependenc{}.", if n == 1 { "y" } else { "ies" }) })
-                })
+                jobs::start(
+                    &app,
+                    jobs::JobKind::Dependencies,
+                    "Downloading dependencies".into(),
+                    String::new(),
+                    vec!["Download and extract".into()],
+                    move |job| {
+                        job.running(0, "");
+                        let n = deps::download(&job.log, &p, force)?;
+                        job.done(0, "");
+                        Ok(if n == 0 {
+                            "Everything was up to date.".into()
+                        } else {
+                            format!(
+                                "Downloaded {n} dependenc{}.",
+                                if n == 1 { "y" } else { "ies" }
+                            )
+                        })
+                    },
+                )
             }
             other => Err(format!("Unknown tool {other}.")),
         }
@@ -944,7 +1295,10 @@ fn dismiss_job() {
 #[tauri::command]
 fn open_url(app: AppHandle, url: String) -> Result<(), String> {
     let lower = url.to_ascii_lowercase();
-    if !["https://", "http://", "com.epicgames.launcher://"].iter().any(|p| lower.starts_with(p)) {
+    if !["https://", "http://", "com.epicgames.launcher://"]
+        .iter()
+        .any(|p| lower.starts_with(p))
+    {
         return Err(format!("The hub only opens web addresses, not {url}."));
     }
     open_external(&app, &url)
@@ -961,9 +1315,13 @@ fn open_external(app: &AppHandle, target: &str) -> Result<(), String> {
         return proc::spawn_detached(cmd);
     }
     if target.contains("://") {
-        app.opener().open_url(target, None::<&str>).map_err(|e| e.to_string())
+        app.opener()
+            .open_url(target, None::<&str>)
+            .map_err(|e| e.to_string())
     } else {
-        app.opener().open_path(target, None::<&str>).map_err(|e| e.to_string())
+        app.opener()
+            .open_path(target, None::<&str>)
+            .map_err(|e| e.to_string())
     }
 }
 
@@ -978,18 +1336,30 @@ fn allowed_path(app: &AppHandle, path: &Path) -> Result<PathBuf, String> {
     if let Ok(d) = app.path().app_config_dir() {
         roots.push(d);
     }
-    inside_any(path, &roots).ok_or_else(|| "The hub only opens files of the current project.".into())
+    inside_any(path, &roots)
+        .ok_or_else(|| "The hub only opens files of the current project.".into())
 }
 
 /// The top folder of the project's Git repository, which may be above the .uproject folder.
 /// Asked once per project.
 fn git_top_level(project: &project::Project) -> Option<PathBuf> {
-    static CACHE: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<PathBuf, Option<PathBuf>>>> = std::sync::LazyLock::new(Default::default);
-    if let Some(top) = CACHE.lock().unwrap_or_else(|e| e.into_inner()).get(&project.root) {
+    static CACHE: std::sync::LazyLock<
+        std::sync::Mutex<std::collections::HashMap<PathBuf, Option<PathBuf>>>,
+    > = std::sync::LazyLock::new(Default::default);
+    if let Some(top) = CACHE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&project.root)
+    {
         return top.clone();
     }
-    let top = project.git(&["rev-parse", "--show-toplevel"]).and_then(|t| repo_root_for(&project.root, Path::new(t.trim())));
-    CACHE.lock().unwrap_or_else(|e| e.into_inner()).insert(project.root.clone(), top.clone());
+    let top = project
+        .git(&["rev-parse", "--show-toplevel"])
+        .and_then(|t| repo_root_for(&project.root, Path::new(t.trim())));
+    CACHE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(project.root.clone(), top.clone());
     top
 }
 
@@ -1003,7 +1373,10 @@ fn repo_root_for(project_root: &Path, top: &Path) -> Option<PathBuf> {
 /// `path` with links resolved, if it's in one of `roots` (also with links resolved).
 pub(crate) fn inside_any(path: &Path, roots: &[PathBuf]) -> Option<PathBuf> {
     let path = path.canonicalize().ok()?;
-    let inside = roots.iter().filter_map(|r| r.canonicalize().ok()).any(|r| path_starts_with(&path, &r));
+    let inside = roots
+        .iter()
+        .filter_map(|r| r.canonicalize().ok())
+        .any(|r| path_starts_with(&path, &r));
     inside.then(|| without_verbatim_prefix(path))
 }
 
@@ -1020,7 +1393,11 @@ fn without_verbatim_prefix(path: PathBuf) -> PathBuf {
 /// ignores case in paths; Linux doesn't.
 fn path_starts_with(path: &Path, root: &Path) -> bool {
     if cfg!(windows) {
-        let lower = |p: &Path| -> PathBuf { p.components().map(|c| c.as_os_str().to_string_lossy().to_lowercase()).collect() };
+        let lower = |p: &Path| -> PathBuf {
+            p.components()
+                .map(|c| c.as_os_str().to_string_lossy().to_lowercase())
+                .collect()
+        };
         lower(path).starts_with(lower(root))
     } else {
         path.starts_with(root)
@@ -1030,16 +1407,21 @@ fn path_starts_with(path: &Path, root: &Path) -> bool {
 /// Files that run code when opened: programs, scripts and shortcuts to them.
 fn runs_code(path: &Path) -> bool {
     const RUNNABLE: &[&str] = &[
-        "exe", "bat", "cmd", "com", "lnk", "ps1", "psm1", "sh", "bash", "msi", "msix", "appx", "scr", "pif", "cpl", "vbs", "vbe", "js", "jse", "wsf", "wsh",
-        "hta", "reg", "url", "jar", "py", "pyw", "appimage", "desktop", "run", "bin",
+        "exe", "bat", "cmd", "com", "lnk", "ps1", "psm1", "sh", "bash", "msi", "msix", "appx",
+        "scr", "pif", "cpl", "vbs", "vbe", "js", "jse", "wsf", "wsh", "hta", "reg", "url", "jar",
+        "py", "pyw", "appimage", "desktop", "run", "bin",
     ];
-    if path.extension().is_some_and(|e| RUNNABLE.contains(&e.to_string_lossy().to_lowercase().as_str())) {
+    if path
+        .extension()
+        .is_some_and(|e| RUNNABLE.contains(&e.to_string_lossy().to_lowercase().as_str()))
+    {
         return true;
     }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        if std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0) {
+        if std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        {
             return true;
         }
     }
@@ -1049,7 +1431,9 @@ fn runs_code(path: &Path) -> bool {
 #[tauri::command]
 fn reveal_path(app: AppHandle, path: PathBuf) -> Result<(), String> {
     let path = allowed_path(&app, &path)?;
-    app.opener().reveal_item_in_dir(path).map_err(|e| e.to_string())
+    app.opener()
+        .reveal_item_in_dir(path)
+        .map_err(|e| e.to_string())
 }
 
 /// Opens a file or folder with its usual app. Programs and scripts are only shown in the file
@@ -1058,7 +1442,10 @@ fn reveal_path(app: AppHandle, path: PathBuf) -> Result<(), String> {
 fn open_path(app: AppHandle, path: PathBuf) -> Result<(), String> {
     let path = allowed_path(&app, &path)?;
     if runs_code(&path) {
-        return app.opener().reveal_item_in_dir(path).map_err(|e| e.to_string());
+        return app
+            .opener()
+            .reveal_item_in_dir(path)
+            .map_err(|e| e.to_string());
     }
     open_external(&app, &path.to_string_lossy())
 }
@@ -1100,6 +1487,9 @@ async fn install_hub(app: AppHandle) -> Result<(), String> {
     if let Some(what) = jobs::busy_with() {
         return Err(format!("{what} is still running. Install when it's done."));
     }
+    if downloads::active() > 0 {
+        return Err("Builds are still downloading. Install when they're done.".into());
+    }
     blocking(move || {
         let project = settings::load(&app).selected;
         selfupdate::install(&app, project.as_deref())
@@ -1131,7 +1521,11 @@ fn project_arg(args: &[String], cwd: &Path) -> Option<PathBuf> {
         }
     }
     let path = PathBuf::from(found?.trim_end_matches(['\\', '"']).to_string());
-    let path = if path.is_absolute() { path } else { cwd.join(path) };
+    let path = if path.is_absolute() {
+        path
+    } else {
+        cwd.join(path)
+    };
     // Paths like "C:\\Repo\\." lose their "." parts when the components are collected.
     let path: PathBuf = path.components().collect();
     project::find_root(&path)
@@ -1160,7 +1554,8 @@ const QUIT_PATIENCE: std::time::Duration = std::time::Duration::from_secs(60);
 /// When Quit was first chosen, while the hub waits for running work to stop.
 static QUIT_STARTED: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
 /// Set once the person was told that quitting again stops the addon step it waits for.
-static QUIT_FORCE_OFFERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static QUIT_FORCE_OFFERED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 fn notify(app: &AppHandle, title: &str, body: &str) {
     use tauri_plugin_notification::NotificationExt;
@@ -1173,16 +1568,46 @@ fn notify(app: &AppHandle, title: &str, body: &str) {
 fn quit_when_safe(app: &AppHandle) {
     use std::sync::atomic::Ordering;
     let Some(what) = jobs::busy_with() else {
+        // Downloads stop when the hub quits; their files stay, and Get continues them later. The
+        // first Quit says so, and a second one within a while quits.
+        let n = downloads::active();
+        let mut asked = QUIT_DOWNLOADS_ASKED
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if n > 0 && asked.is_none_or(|t| t.elapsed() > std::time::Duration::from_secs(20)) {
+            *asked = Some(std::time::Instant::now());
+            notify(
+                app,
+                "Downloads are running",
+                &format!(
+                    "Quitting stops {}. Get continues where it stopped next time. Choose Quit again to quit now.",
+                    if n == 1 {
+                        "the build download".to_string()
+                    } else {
+                        format!("{n} build downloads")
+                    }
+                ),
+            );
+            return;
+        }
         app.exit(0);
         return;
     };
     let mut started = QUIT_STARTED.lock().unwrap_or_else(|e| e.into_inner());
     if started.is_some() {
         if QUIT_FORCE_OFFERED.load(Ordering::SeqCst) && addon_host::step_running() {
-            notify(app, "Stopping", &format!("Stopping \"{what}\" now. UE Dev Hub closes once it has stopped."));
+            notify(
+                app,
+                "Stopping",
+                &format!("Stopping \"{what}\" now. UE Dev Hub closes once it has stopped."),
+            );
             std::thread::spawn(addon_host::cancel_steps);
         } else {
-            notify(app, "Closing soon", &format!("UE Dev Hub closes as soon as \"{what}\" has stopped safely."));
+            notify(
+                app,
+                "Closing soon",
+                &format!("UE Dev Hub closes as soon as \"{what}\" has stopped safely."),
+            );
         }
         return;
     }
@@ -1190,19 +1615,34 @@ fn quit_when_safe(app: &AppHandle) {
     *started = Some(since);
     drop(started);
     jobs::begin_quit();
-    notify(app, "Closing soon", &format!("UE Dev Hub closes as soon as \"{what}\" has stopped safely."));
+    notify(
+        app,
+        "Closing soon",
+        &format!("UE Dev Hub closes as soon as \"{what}\" has stopped safely."),
+    );
     let app = app.clone();
     std::thread::spawn(move || {
         while let Some(what) = jobs::busy_with() {
-            if !QUIT_FORCE_OFFERED.load(Ordering::SeqCst) && since.elapsed() > QUIT_PATIENCE && addon_host::step_running() {
+            if !QUIT_FORCE_OFFERED.load(Ordering::SeqCst)
+                && since.elapsed() > QUIT_PATIENCE
+                && addon_host::step_running()
+            {
                 QUIT_FORCE_OFFERED.store(true, Ordering::SeqCst);
-                notify(&app, "Still waiting", &format!("\"{what}\" hasn't finished yet. Quit again to stop it now."));
+                notify(
+                    &app,
+                    "Still waiting",
+                    &format!("\"{what}\" hasn't finished yet. Quit again to stop it now."),
+                );
             }
             std::thread::sleep(std::time::Duration::from_millis(300));
         }
         app.exit(0);
     });
 }
+
+/// When Quit was chosen while builds were downloading, so the second Quit quits.
+static QUIT_DOWNLOADS_ASKED: std::sync::Mutex<Option<std::time::Instant>> =
+    std::sync::Mutex::new(None);
 
 /// Whether the tray icon is there to bring the window back.
 static TRAY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -1214,10 +1654,15 @@ static TRAY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(
 #[cfg(target_os = "linux")]
 fn tray_library_available() -> bool {
     // The names libappindicator-sys tries, in its order.
-    ["libayatana-appindicator3.so.1", "libappindicator3.so.1", "libayatana-appindicator3.so", "libappindicator3.so"]
-        .iter()
-        // SAFETY: these libraries only register GObject types when loaded; Tauri loads the same one.
-        .any(|name| unsafe { libloading::Library::new(name) }.is_ok())
+    [
+        "libayatana-appindicator3.so.1",
+        "libappindicator3.so.1",
+        "libayatana-appindicator3.so",
+        "libappindicator3.so",
+    ]
+    .iter()
+    // SAFETY: these libraries only register GObject types when loaded; Tauri loads the same one.
+    .any(|name| unsafe { libloading::Library::new(name) }.is_ok())
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -1228,7 +1673,10 @@ fn tray_library_available() -> bool {
 /// Adds the tray icon if this system can show one. The hub works without it.
 fn try_setup_tray(app: &AppHandle) {
     if !tray_library_available() {
-        crate::log::write_file("info", "No tray icon: libayatana-appindicator3 isn't installed.");
+        crate::log::write_file(
+            "info",
+            "No tray icon: libayatana-appindicator3 isn't installed.",
+        );
         return;
     }
     match setup_tray(app) {
@@ -1266,7 +1714,11 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
             _ => {}
         })
         .on_tray_icon_event(|tray, e| {
-            if let TrayIconEvent::Click { button: MouseButton::Left, .. } = e {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                ..
+            } = e
+            {
                 show_window(tray.app_handle());
             }
         })
@@ -1285,9 +1737,14 @@ pub fn run() {
     tauri::Builder::default()
         // Must be first: a second launch (Launch.sh in another repo) hands its project to this one.
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
-            open_from_args(app, &selfupdate::split_wait_pid(args).0, Path::new(&cwd));
+            let args = selfupdate::split_wait_pid(args).0;
+            match deeplink::from_args(&args) {
+                Some(link) => deeplink::accept(app, &link),
+                None => open_from_args(app, &args, Path::new(&cwd)),
+            }
             show_window(app);
         }))
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
@@ -1303,10 +1760,13 @@ pub fn run() {
             }
             crate::log::write_file("info", &format!("UE Dev Hub {} started on {}", app.package_info().version, std::env::consts::OS));
             selfupdate::cleanup_after_update();
-            let _ = settings::update(app.handle(), addons::migrate);
             let args = start_args.clone();
             let cwd = std::env::current_dir().unwrap_or_default();
-            open_from_args(app.handle(), &args, &cwd);
+            match deeplink::from_args(&args) {
+                Some(link) => deeplink::accept(app.handle(), &link),
+                None => open_from_args(app.handle(), &args, &cwd),
+            }
+            deeplink::register(app.handle());
             try_setup_tray(app.handle());
             Ok(())
         })
@@ -1315,7 +1775,7 @@ pub fn run() {
             // cut off halfway. It goes to the tray where there is one. Linux desktops often have
             // no tray area (GNOME) or don't pass clicks on to it, so there it's only minimized.
             if let tauri::WindowEvent::CloseRequested { api, .. } = event
-                && jobs::busy_with().is_some()
+                && (jobs::busy_with().is_some() || downloads::active() > 0)
             {
                 api.prevent_close();
                 let to_tray = !cfg!(target_os = "linux") && TRAY.load(std::sync::atomic::Ordering::Relaxed);
@@ -1331,12 +1791,23 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            deeplink::take_deep_links,
+            set_hidden,
+            webviews::web_show,
+            webviews::web_user_agent,
+            webviews::web_hide_all,
+            webviews::web_close,
+            webviews::web_action,
+            webviews::web_url,
+            webviews::web_preload,
+            webviews::web_sign_out_all,
             list_projects,
             get_project,
             add_project,
             select_project,
             remove_project,
             get_prefs,
+            set_build_sort,
             set_widgets,
             set_app_choice,
             get_auto_launch,
@@ -1375,6 +1846,11 @@ pub fn run() {
             nextcloud_cancel_connect,
             nextcloud_disconnect,
             start_upload,
+            nextcloud_builds,
+            delete_build,
+            start_download,
+            cancel_download,
+            list_downloads,
             start_bake,
             test_map_info,
             start_test_map,
@@ -1417,6 +1893,29 @@ pub fn run() {
 
 #[cfg(test)]
 mod path_tests {
+    #[test]
+    fn only_hides_pages_not_setup_or_settings() {
+        for ok in [
+            "launch",
+            "builds",
+            "addon:git:git",
+            "addon:webviews:lfs-locker",
+        ] {
+            assert!(super::hideable(ok), "{ok}");
+        }
+        for no in [
+            "setup",
+            "settings",
+            "addon:git",
+            "addon::x",
+            "addon:Bad Id:x",
+            "addon:git:a/b",
+            "whatever",
+        ] {
+            assert!(!super::hideable(no), "{no}");
+        }
+    }
+
     use super::*;
 
     #[test]
@@ -1436,9 +1935,16 @@ mod path_tests {
         assert!(inside_any(&base.join("GameTools/x.exe"), &roots).is_none());
         assert!(inside_any(&game.join("../GameTools/x.exe"), &roots).is_none());
         assert!(inside_any(&game.join("missing.txt"), &roots).is_none());
-        assert!(!inside_any(&game, &roots).unwrap().to_string_lossy().starts_with(r"\\?\"));
+        assert!(
+            !inside_any(&game, &roots)
+                .unwrap()
+                .to_string_lossy()
+                .starts_with(r"\\?\")
+        );
         if cfg!(windows) {
-            let upper = PathBuf::from(game.to_string_lossy().to_uppercase()).join("Saved").join("A.LOG");
+            let upper = PathBuf::from(game.to_string_lossy().to_uppercase())
+                .join("Saved")
+                .join("A.LOG");
             assert!(inside_any(&upper, &roots).is_some());
         }
         #[cfg(unix)]
@@ -1469,7 +1975,16 @@ mod path_tests {
 
     #[test]
     fn knows_files_that_run_code() {
-        for f in ["Game.exe", "a.BAT", "x.cmd", "x.lnk", "x.ps1", "Start.sh", "x.js", "x.AppImage"] {
+        for f in [
+            "Game.exe",
+            "a.BAT",
+            "x.cmd",
+            "x.lnk",
+            "x.ps1",
+            "Start.sh",
+            "x.js",
+            "x.AppImage",
+        ] {
             assert!(runs_code(Path::new(f)), "{f}");
         }
         for f in ["Game.log", "notes.txt", "shot.png", "ue-dev-hub.toml"] {

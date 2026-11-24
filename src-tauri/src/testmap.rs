@@ -61,8 +61,17 @@ pub const BUILD_TYPES: &[&str] = &["Development", "Test", "Shipping"];
 
 /// The game inside a staged build folder. If it's missing, where it was expected.
 fn staged_exe(project: &Project, staging_dir: &Path, build_type: &str) -> PathBuf {
-    let candidates = package::game_candidates(&staging_dir.join(package::platform_folder()), &project.name, build_type, cfg!(windows));
-    candidates.iter().find(|p| p.is_file()).unwrap_or(&candidates[0]).clone()
+    let candidates = package::game_candidates(
+        &staging_dir.join(package::platform_folder()),
+        &project.name,
+        build_type,
+        cfg!(windows),
+    );
+    candidates
+        .iter()
+        .find(|p| p.is_file())
+        .unwrap_or(&candidates[0])
+        .clone()
 }
 
 // ---------- Saved runs ----------
@@ -94,14 +103,20 @@ const RUN_FILE: &str = "run.json";
 
 /// The folder of run `id`. Ids are made by the hub; anything else could point outside.
 fn run_dir(project: &Project, id: &str) -> Result<PathBuf, String> {
-    if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+    if id.is_empty()
+        || !id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
         return Err("That test run doesn't exist.".into());
     }
     Ok(runs_dir(project).join(id))
 }
 
 fn dir_size(dir: &Path) -> u64 {
-    let Ok(entries) = std::fs::read_dir(dir) else { return 0 };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
     entries
         .flatten()
         .map(|e| match e.file_type() {
@@ -118,7 +133,9 @@ fn read_run(dir: &Path) -> Option<Run> {
 
 /// Every saved run, newest first.
 pub fn list_runs(project: &Project) -> Vec<Run> {
-    let Ok(entries) = std::fs::read_dir(runs_dir(project)) else { return vec![] };
+    let Ok(entries) = std::fs::read_dir(runs_dir(project)) else {
+        return vec![];
+    };
     let mut runs: Vec<Run> = entries
         .flatten()
         .filter_map(|e| {
@@ -138,7 +155,9 @@ fn launch(project: &Project, dir: &Path, run: &Run) -> Result<(), String> {
     }
     package::refuse_if_tracked(project, dir)?;
     let mut cmd = package::game_command(&exe);
-    cmd.arg(&run.map).args(split_args(&run.launch_args)).current_dir(exe.parent().unwrap());
+    cmd.arg(&run.map)
+        .args(split_args(&run.launch_args))
+        .current_dir(exe.parent().unwrap());
     proc::spawn_detached(cmd)
 }
 
@@ -168,7 +187,9 @@ fn remove(dir: &Path) -> Result<(), String> {
     match std::fs::remove_dir_all(dir) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(format!("Couldn't delete it completely: {e}. Close the game if it's still running, then try again.")),
+        Err(e) => Err(format!(
+            "Couldn't delete it completely: {e}. Close the game if it's still running, then try again."
+        )),
     }
 }
 
@@ -178,10 +199,15 @@ pub fn delete_run(project: &Project, id: &str) -> Result<(), String> {
 
 /// Deletes every saved run, and leftovers of runs that never finished unless one is being made.
 pub fn delete_all_runs(project: &Project) -> Result<usize, String> {
-    let Ok(entries) = std::fs::read_dir(runs_dir(project)) else { return Ok(0) };
+    let Ok(entries) = std::fs::read_dir(runs_dir(project)) else {
+        return Ok(0);
+    };
     let making = jobs::is_running();
     let mut deleted = 0;
-    for e in entries.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())) {
+    for e in entries
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+    {
         let complete = read_run(&e.path()).is_some();
         if complete || !making {
             remove(&e.path())?;
@@ -191,7 +217,12 @@ pub fn delete_all_runs(project: &Project) -> Result<usize, String> {
     Ok(deleted)
 }
 
-pub fn start(app: &AppHandle, project: Project, engine: Engine, opts: Options) -> Result<Snapshot, String> {
+pub fn start(
+    app: &AppHandle,
+    project: Project,
+    engine: Engine,
+    opts: Options,
+) -> Result<Snapshot, String> {
     if !BUILD_TYPES.contains(&opts.build_type.as_str()) {
         return Err(format!("Unknown build type {}.", opts.build_type));
     }
@@ -205,7 +236,9 @@ pub fn start(app: &AppHandle, project: Project, engine: Engine, opts: Options) -
     }
     maps::check_map_name(&opts.map)?;
     if opts.bake_quality.is_some() && proc::editor_running_for(&project.uproject) {
-        return Err("Unreal Editor is open. Close it first, the bake needs the map's files.".into());
+        return Err(
+            "Unreal Editor is open. Close it first, the bake needs the map's files.".into(),
+        );
     }
     let name = maps::short_name(&opts.map);
     let id = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
@@ -217,7 +250,11 @@ pub fn start(app: &AppHandle, project: Project, engine: Engine, opts: Options) -
         id,
         name: match opts.name.trim() {
             "" => {
-                let bake = opts.bake_quality.as_deref().map(|q| format!(", {q} bake")).unwrap_or_default();
+                let bake = opts
+                    .bake_quality
+                    .as_deref()
+                    .map(|q| format!(", {q} bake"))
+                    .unwrap_or_default();
                 format!("{name}, {}{bake}", opts.build_type)
             }
             n => n.chars().take(120).collect(),
@@ -227,7 +264,11 @@ pub fn start(app: &AppHandle, project: Project, engine: Engine, opts: Options) -
         bake_quality: opts.bake_quality.clone(),
         launch_args: opts.launch_args.clone(),
         created_ms: jobs::now_ms(),
-        commit: project.git(&["rev-parse", "--short", "HEAD"]).unwrap_or_default().trim().to_string(),
+        commit: project
+            .git(&["rev-parse", "--short", "HEAD"])
+            .unwrap_or_default()
+            .trim()
+            .to_string(),
         branch: project.current_branch().unwrap_or_default(),
         size: 0,
     };
@@ -239,23 +280,43 @@ pub fn start(app: &AppHandle, project: Project, engine: Engine, opts: Options) -
     steps.push(format!("Cook {name}"));
     steps.push("Start the game".to_string());
 
-    jobs::start(app, jobs::JobKind::TestMap, format!("Testing {name}"), run.name.clone(), steps, move |job| {
-        let result = make_run(job, &project, &engine, &opts, &run, &dir);
-        if result.is_err() {
-            // Half a build can't be played; don't leave gigabytes of it behind.
-            let _ = std::fs::remove_dir_all(&dir);
-        }
-        result
-    })
+    jobs::start(
+        app,
+        jobs::JobKind::TestMap,
+        format!("Testing {name}"),
+        run.name.clone(),
+        steps,
+        move |job| {
+            let result = make_run(job, &project, &engine, &opts, &run, &dir);
+            if result.is_err() {
+                // Half a build can't be played; don't leave gigabytes of it behind.
+                let _ = std::fs::remove_dir_all(&dir);
+            }
+            result
+        },
+    )
 }
 
-fn make_run(job: &jobs::Job, project: &Project, engine: &Engine, opts: &Options, run: &Run, dir: &Path) -> Result<String, String> {
+fn make_run(
+    job: &jobs::Job,
+    project: &Project,
+    engine: &Engine,
+    opts: &Options,
+    run: &Run,
+    dir: &Path,
+) -> Result<String, String> {
     job.running(0, "");
     package::compile(job, project, engine, 0)?;
     let mut c = 1;
     if let Some(q) = opts.bake_quality.as_deref() {
         job.running(1, format!("{q} quality"));
-        crate::lighting::bake(&job.log, project, engine, std::slice::from_ref(&opts.map), q)?;
+        crate::lighting::bake(
+            &job.log,
+            project,
+            engine,
+            std::slice::from_ref(&opts.map),
+            q,
+        )?;
         job.done(1, format!("{q} quality"));
         c = 2;
     }
@@ -279,9 +340,14 @@ fn make_run(job: &jobs::Job, project: &Project, engine: &Engine, opts: &Options,
         // Each run gets its own copy, so earlier runs can still be played.
         format!("-stagingdirectory={}", dir.display()),
     ];
-    let log_file = project.logs_dir().join(format!("{}_TestMap.log", project.name));
+    let log_file = project
+        .logs_dir()
+        .join(format!("{}_TestMap.log", project.name));
     if !package::run_uat(job, project, engine, &args, &log_file, c)? {
-        return Err(format!("Cooking failed. The output above and {} say why.", log_file.display()));
+        return Err(format!(
+            "Cooking failed. The output above and {} say why.",
+            log_file.display()
+        ));
     }
     job.done(c, "Done");
 
@@ -289,7 +355,10 @@ fn make_run(job: &jobs::Job, project: &Project, engine: &Engine, opts: &Options,
     write_run(dir, run)?;
     launch(project, dir, run)?;
     job.done(c + 1, "The game window opens in a moment");
-    Ok(format!("{} is starting. The build is kept under Your test runs, to play again later.", maps::short_name(&opts.map)))
+    Ok(format!(
+        "{} is starting. The build is kept under Your test runs, to play again later.",
+        maps::short_name(&opts.map)
+    ))
 }
 
 #[cfg(test)]
@@ -300,7 +369,11 @@ mod tests {
     fn keeps_quoted_launch_options_together() {
         assert_eq!(
             split_args(r#"-trace=default -ExecCmds="stat fps, stat unit"  -nosound"#),
-            vec!["-trace=default", "-ExecCmds=stat fps, stat unit", "-nosound"]
+            vec![
+                "-trace=default",
+                "-ExecCmds=stat fps, stat unit",
+                "-nosound"
+            ]
         );
         assert!(split_args("   ").is_empty());
     }

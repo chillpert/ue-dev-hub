@@ -2,6 +2,7 @@
 import { api } from "./api";
 import { current, rerender, store } from "./store";
 import { errorText, h, icon, isWindows, toast } from "./ui";
+import { openLinkOr } from "./links";
 
 export async function loadNextcloud(probe = false) {
   if (!store.project?.uploadConfigured) {
@@ -75,7 +76,7 @@ export function nextcloudCard() {
             `This server is behind Cloudflare Access. Install cloudflared first: ${isWindows() ? "run winget install Cloudflare.cloudflared" : "get it from your package manager or Cloudflare's website"}, then connect.`,
           ),
       ),
-      nc?.loginName && nc.webFolderUrl && h("button", { class: "btn", onclick: () => api.openUrl(nc.webFolderUrl!).catch((e) => toast(errorText(e), "error")) }, icon("external", 14), "Open folder"),
+      nc?.loginName && nc.webFolderUrl && h("button", { class: "btn", onclick: () => openLinkOr(nc.webFolderUrl!) }, icon("external", 14), "Open folder"),
       store.connecting && h("button", { class: "btn", onclick: () => api.nextcloudCancelConnect() }, "Cancel"),
       nc?.loginName
         ? h("button", { class: "btn", onclick: disconnect }, "Disconnect")

@@ -92,11 +92,62 @@ The whole API is in [addon-api/index.d.ts](../addon-api/index.d.ts). In short:
   step. Calls without a step are reads and run in parallel.
 - `hub.onLog((level, text) => ...)` gets the log lines of this addon's steps, so the page can
   show its own output. They don't show anywhere else. It returns a function that stops listening.
-- `hub.ui`: `h`, `icon`, `registerIcon`, `toast`, `modal`, `confirmDialog`, `errorText`, `plural`.
+- `hub.ui`: `h`, `icon`, `registerIcon`, `toast`, `modal`, `confirmDialog`, `errorText`, `plural`, `dialogOpen()` (whether any dialog is open, so you can wait before opening your own), and `contextMenu(event, entries)`, which shows the hub's right-click menu. The browser's own menu only shows in text fields and over selected text.
 - `hub.avatars`: GitHub avatars by email.
 - `hub.app`: `busy`, `busyLabel`, `rerender`, `project`, `setBranch`, `activePage`, `go`,
-  `revealPath`, `checkUpdates`. `busy()` is also true while one of this addon's own steps runs.
+  `cover(el)` (covers your pages, not the sidebar, like while a step runs; `cover(null)` ends it), `revealPath`, `openUrl`, `checkUpdates`. `busy()` is also true while one of this addon's own steps runs.
   `project()` returns a frozen copy.
+- `hub.storage`: `get(key)` and `set(key, value)` keep small values on this computer, like the
+  addon's settings.
+- `hub.app.settings()`: the addon's table in the project's ue-dev-hub.toml,
+  `[addons.<id>]`, or null. `projectChanged` in what `activate` returns runs when another project
+  opens or the file is read again.
+- `hub.app.setPages(pages)`: sidebar pages besides the ones in addon.toml, for pages
+  that come from the project's settings. Put each in the `pages` object `activate` returned.
+- `hub.web`: web pages inside the hub. `slot(key, url, { allow })` is the element the
+  page shows in; `back`, `forward`, `reload`, `home`, `openInBrowser` and `close` act on it.
+  Pages are https only and can't call the hub, except to show notifications while on their own site. Links to hosts other than the page's own and
+  `allow` open in the browser, and downloads go to the Downloads folder. The page draws above
+  the hub, so the hub hides it while a dialog, menu or overlay is open, and moves toasts over
+  the sidebar.
+  `onNavigate(key, fn)` reports each address the page finishes loading, and `url(key)` the one
+  it's at now. A slot can also sit in a dialog, where it shows above the page under it.
+- `hub.links.register({ matches(url), open(url) })`: open some links yourself, like in one of
+  your web pages. Every link the hub opens, and every `hub.app.openUrl`, goes to the first
+  handler whose `matches` says yes; without one, or when `open` fails, it opens in the browser.
+  The hub never checks which addons are installed, so this is how an addon takes over links.
+  Links from outside the hub (`uedevhub://open?url=...`) also go to these handlers, but never
+  back to the browser they came from.
+- `hub.links.route((path, params) => ...)`: your own `uedevhub://addon/<id>/<path>?<params>`
+  links, which open the hub from a browser or a chat. Return false for a path you don't know;
+  a link no route takes opens your first page. Anyone can post a link, so only show things.
+- `hub.app.sidebarItems()` and `hub.app.setHidden(screens)`: which sidebar entries
+  this person sees for the project. Setup and Settings always show, and people can change it
+  in Settings > Home screen > Sidebar.
+
+### Settings
+
+An addon with settings of its own returns `settings` next to `pages`. The hub then shows a cog
+next to the addon in Settings > Addons, which opens them in a dialog. Without `settings` there's
+no cog. `render` gets a `redraw` function to call after a change, and a `close` function that
+closes the dialog, for a button that goes on somewhere else:
+
+```ts
+return {
+  pages: { /* ... */ },
+  settings: {
+    render: (redraw) =>
+      h("label", { class: "option" },
+        h("input", {
+          type: "checkbox",
+          checked: hub.storage.get("drafts") === true,
+          onchange: () => { hub.storage.set("drafts", hub.storage.get("drafts") !== true); redraw(); },
+        }),
+        h("span", {}, "Open pull requests as drafts"),
+      ),
+  },
+};
+```
 
 ### Types
 
@@ -134,6 +185,27 @@ is using:
   itself keeps its scroll position.
 - Long lists are slow to rebuild every frame. Build the element once and return the same one from
   `render()` until its data changes.
+
+### Styles
+
+Build pages from the hub's own classes, so they look like the rest of the hub and follow its
+light and dark themes. These classes and variables are part of the API; everything else in the
+hub's stylesheet can change, so give your own classes a prefix, like `git-`.
+
+- **Layout:** `main` (the page; add `web-page` for one that is mostly a web page), `row`, `col`,
+  `grow`, `gap`, `gap-s`, `gap-xs`, `wrap`, `between`, `min0`, `nowrap`, `actions` (a row of
+  buttons, with `end` or `between`).
+- **Text:** `muted`, `small`, `strong`, `mono`, `ellipsis`, `pre`, `break`, `error-text`,
+  `section-label`.
+- **Controls:** `btn` with `primary`, `danger`, `small` or `block`; `icon-btn`, `link-btn`,
+  `segmented` with `seg` buttons (`on` for the chosen one), `select`, `field`, `search`, `option`
+  (a label with a checkbox).
+- **Boxes:** `card` (add `wide` for a wider dialog), `banner` with `ok`, `warn` or `error`,
+  `pill`, `chip`, `dot`, `list` with `list-row` items, `spinner`.
+- **Variables:** `--text`, `--text-2`, `--muted`, `--faint`, `--link`, `--link-hover`, `--accent-soft`,
+  `--accent-line`, `--surface`, `--surface-2`, `--surface-3`, `--sunken`, `--border`,
+  `--border-soft`, `--border-strong`, `--mono`, `--ok`, `--ok-bg`, `--ok-pill`, `--ok-pill-text`,
+  `--warn`, `--warn-pill`, `--warn-pill-text`, `--error`, `--error-bg`, `--neutral-pill`.
 
 ### Other files
 
@@ -194,7 +266,7 @@ shows its last lines if the helper crashes.
 
 ```jsonc
 // hub → helper
-{"type":"call","id":7,"method":"overview","params":{},"project":{"root":"…","uproject":"…","name":"…","baseBranch":"develop","gitUpdate":"rebase","gitPush":"ask","branchPrefixes":["feat","fix"]},"step":false}
+{"type":"call","id":7,"method":"overview","params":{},"project":{"root":"…","uproject":"…","name":"…","baseBranch":"develop","gitUpdate":"rebase","gitPush":"ask"},"step":false}
 {"type":"hostResult","id":7,"value":null}            // or "error": "…"
 // helper → hub
 {"type":"log","id":7,"level":"info","text":"> git status"}

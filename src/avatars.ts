@@ -1,4 +1,4 @@
-// GitHub pictures for commit authors, shared by the home screen and the Git page.
+// GitHub pictures for commit authors, shared by the home screen and addon pages.
 import { api } from "./api";
 import { rerender } from "./store";
 import { h, hue, initials } from "./ui";

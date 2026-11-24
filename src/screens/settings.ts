@@ -1,11 +1,53 @@
 // Settings: personal choices and the project list.
 import { api, type AfterLaunch } from "../api";
 import { rerender, store } from "../store";
-import { errorText, h, icon, toast } from "../ui";
-import { customizeHome, setAutoLaunch, widgets, WIDGETS } from "./launch";
+import { errorText, h, icon, modal, toast } from "../ui";
+import { setAutoLaunch } from "./launch";
 import { checkForHubUpdate, installHub } from "../updater";
 import { loadNextcloud, nextcloudCard } from "../nextcloud";
 import { addonsCard, loadAddonsCard } from "./addons-card";
+import { addonSettingsCards } from "../addons";
+import { setHidden, sidebarEntries } from "../nav";
+
+/// Lets the person pick which sidebar entries show for this project.
+async function chooseSidebar() {
+  const entries = sidebarEntries();
+  const shown = new Set(entries.filter((e) => !e.hidden).map((e) => e.screen as string));
+  const ok = await modal<boolean>(
+    (close) =>
+      h(
+        "div",
+        { class: "card col gap" },
+        h("h2", {}, "Sidebar"),
+        h("p", { class: "muted" }, "Pick what shows in the sidebar for this project. Setup and Settings always show."),
+        h(
+          "div",
+          { class: "col gap-2" },
+          ...entries.map((e) =>
+            h(
+              "label",
+              { class: "row gap" },
+              h("input", {
+                type: "checkbox",
+                checked: shown.has(e.screen),
+                onchange: (ev: Event) => ((ev.target as HTMLInputElement).checked ? shown.add(e.screen) : shown.delete(e.screen)),
+              }),
+              icon(e.icon, 16),
+              h("span", {}, e.label),
+            ),
+          ),
+        ),
+        h("div", { class: "actions end" }, h("button", { class: "btn", onclick: () => close(false) }, "Cancel"), h("button", { class: "btn primary", onclick: () => close(true) }, "Save")),
+      ),
+    false,
+  );
+  if (!ok) return;
+  try {
+    await setHidden(entries.filter((e) => !shown.has(e.screen)).map((e) => e.screen));
+  } catch (e) {
+    toast(errorText(e), "error");
+  }
+}
 
 async function setAfterLaunch(action: AfterLaunch) {
   store.afterLaunch = action;
@@ -69,6 +111,7 @@ export function settingsScreen() {
         ),
       ),
     ),
+    ...addonSettingsCards(),
     addonsCard(),
     nextcloudCard(),
     h(
@@ -79,8 +122,16 @@ export function settingsScreen() {
         "div",
         { class: "tool-row" },
         h("span", { class: "accent-icon" }, icon("layout", 20)),
-        h("div", { class: "col grow" }, h("span", { class: "strong" }, "Widgets"), h("span", { class: "muted small" }, widgets().map((w) => WIDGETS[w]?.title ?? w).join(", ") || "Only Launch")),
-        h("button", { class: "btn", onclick: customizeHome }, "Customize"),
+        h(
+          "div",
+          { class: "col grow" },
+          h("span", { class: "strong" }, "Sidebar"),
+          h("span", { class: "muted small" }, (() => {
+            const n = sidebarEntries().filter((e) => e.hidden).length;
+            return n === 0 ? "Everything shows." : `${n} hidden for this project.`;
+          })()),
+        ),
+        h("button", { class: "btn", onclick: chooseSidebar }, "Choose"),
       ),
     ),
     h(

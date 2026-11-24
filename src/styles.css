@@ -190,6 +190,19 @@ a:hover {
   overflow-y: auto;
 }
 
+/* An addon page with its cover (hub.app.cover) over it; the sidebar stays usable. */
+.page-area {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  position: relative;
+}
+.page-cover {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+}
+
 .main {
   flex: 1;
   min-width: 0;
@@ -1512,4 +1525,1103 @@ input.invalid,
 textarea.invalid {
   border-color: var(--error);
   box-shadow: 0 0 0 1px var(--error);
+}
+
+/* ---------- Launch parameter presets ---------- */
+
+.presets {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: 16px;
+  row-gap: 10px;
+  align-items: start;
+  padding: 12px 0 4px;
+  border-top: 1px solid var(--border-soft, var(--border));
+}
+.preset-other {
+  line-height: 28px;
+  overflow-wrap: anywhere;
+}
+.preset-label {
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 28px;
+  min-width: 72px;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.chip:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+.chip.on {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--text);
+}
+.chip:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.chip-mark {
+  font-size: 11px;
+  color: var(--link);
+}
+
+/* Right-click menus (menu.ts). */
+.ctx-menu {
+  position: fixed;
+  z-index: 1000;
+  min-width: 200px;
+  max-width: 340px;
+  padding: 5px;
+  background: var(--surface-3);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  outline: none;
+  animation: ctx-in 90ms ease-out;
+}
+@keyframes ctx-in {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+.ctx-item {
+  display: block;
+  width: 100%;
+  padding: 7px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.ctx-item:focus-visible,
+.ctx-item:focus,
+.ctx-item:hover {
+  background: var(--accent-soft);
+  outline: none;
+}
+.ctx-item.danger {
+  color: var(--error);
+}
+.ctx-item:disabled {
+  color: var(--faint);
+  opacity: 0.6;
+  background: transparent;
+  cursor: default;
+}
+.ctx-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--border);
+}
+.ctx-heading {
+  padding: 7px 12px 3px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+.ctx-item.checkable {
+  position: relative;
+  padding-left: 30px;
+}
+.ctx-item.checked::before {
+  content: "";
+  position: absolute;
+  left: 11px;
+  top: 50%;
+  width: 9px;
+  height: 5px;
+  border-left: 2px solid var(--accent);
+  border-bottom: 2px solid var(--accent);
+  transform: translateY(-70%) rotate(-45deg);
+}
+
+/* Builds: on a wide window the launch parameters sit beside the list, and stay in view while
+   it scrolls. Narrower windows keep them above the list. */
+.builds-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+.builds-side {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  min-width: 0;
+}
+
+/* ---------- Builds: local and on Nextcloud ---------- */
+
+.builds-page .row.space-between {
+  justify-content: space-between;
+  align-items: center;
+}
+.builds-page .tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.builds-page .cloud-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--muted);
+}
+.builds-page .cloud-line .dot {
+  width: 8px;
+  height: 8px;
+}
+.builds-page .cloud-line {
+  gap: 8px;
+}
+.builds-page .icon-btn.mini {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+}
+.builds-page .icon-btn.mini:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.builds-page .spin-icon svg {
+  animation: spin 0.9s linear infinite;
+}
+.builds-page .sort-btn {
+  gap: 6px;
+  flex-shrink: 0;
+}
+.builds-page .sort-btn svg:last-child {
+  color: var(--faint);
+  margin-left: -1px;
+}
+.builds-page .when-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-2);
+}
+.builds-page .inline-hint {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-size: 13px;
+  color: var(--muted);
+  padding: 10px 12px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 10px;
+}
+
+.builds-page .builds-main {
+  gap: 0;
+}
+.builds-page .builds-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-bottom: 6px;
+}
+.builds-page .builds-toolbar .search {
+  min-width: 180px;
+}
+.builds-page .builds-none {
+  padding: 16px 0 4px;
+}
+
+.builds-page .list.builds .group-label {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--faint);
+  padding: 14px 0 6px;
+}
+.builds-page .build-row {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: start;
+  padding: 12px 0;
+  border-top: 1px solid var(--border-soft);
+}
+.builds-page .group-label + .build-row {
+  border-top: 0;
+}
+/* The build a uedevhub:// link pointed at. */
+.builds-page .build-row.focused {
+  margin: 0 -12px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+  transition: background 0.6s, box-shadow 0.6s;
+}
+.builds-page .build-row .act .btn {
+  width: 100%;
+  justify-content: center;
+}
+.builds-page .build-text {
+  gap: 4px;
+}
+.builds-page .build-row .name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.builds-page .build-row.remote .name {
+  color: var(--text-2);
+}
+.builds-page .build-row .meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.builds-page .build-row .tools {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding-top: 2px;
+}
+.builds-page .where {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--faint);
+}
+.builds-page .where.both {
+  color: var(--ok-pill-text);
+}
+.builds-page .where.cloud {
+  color: var(--link);
+}
+.builds-page .mono-tag {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--accent-soft);
+  color: var(--link);
+}
+.builds-page .branch-tag {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--text-2);
+}
+
+/* The note: two lines at a glance, the rest on click. */
+.builds-page .build-row .note {
+  margin-top: 6px;
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text-2);
+  background: var(--sunken);
+  border: 1px solid var(--border-soft);
+  border-left: 3px solid var(--accent-line);
+  border-radius: 0 8px 8px 0;
+  padding: 7px 10px;
+  cursor: default;
+}
+.builds-page .build-row .note[aria-expanded] {
+  cursor: pointer;
+}
+.builds-page .build-row .note[aria-expanded]:hover {
+  border-color: var(--border-strong);
+  border-left-color: var(--accent-line);
+}
+.builds-page .build-row .note .txt {
+  flex: 1;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.builds-page .build-row .note.open .txt {
+  -webkit-line-clamp: unset;
+}
+.builds-page .build-row .note .more {
+  color: var(--link);
+  font-size: 12px;
+  white-space: nowrap;
+  align-self: flex-end;
+}
+
+/* Downloads: a ring in the button, a bar in the side card. */
+.builds-page .ring {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  transform: rotate(-90deg);
+}
+.builds-page .ring .track {
+  stroke: var(--border-strong);
+}
+.builds-page .ring .bar {
+  stroke: var(--accent-line);
+  transition: stroke-dashoffset 0.25s linear;
+}
+.builds-page .ring.spin {
+  animation: builds-ring-spin 1s linear infinite;
+}
+@keyframes builds-ring-spin {
+  to {
+    transform: rotate(270deg);
+  }
+}
+.builds-page .btn.dl-busy {
+  background: var(--accent-soft);
+  border-color: #2c3c66;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  gap: 7px;
+}
+.builds-page .btn.dl-busy .cancel {
+  display: none;
+}
+.builds-page .btn.dl-busy:hover .pct {
+  display: none;
+}
+.builds-page .btn.dl-busy:hover .cancel {
+  display: inline;
+}
+.builds-page .btn.dl-busy:hover {
+  border-color: var(--error);
+}
+.builds-page .dl-sub {
+  font-size: 11.5px;
+  color: var(--faint);
+  text-align: center;
+  margin-top: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.builds-page .dl-sub.error-text {
+  color: var(--error);
+}
+.builds-page .dl-card .dl-item {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  padding: 6px 0;
+}
+.builds-page .dl-card .dl-item + .dl-item {
+  border-top: 1px solid var(--border-soft);
+}
+.builds-page .dl-card .bar-line {
+  height: 4px;
+  border-radius: 4px;
+  background: var(--neutral-pill);
+  overflow: hidden;
+  margin: 4px 0 3px;
+}
+.builds-page .dl-card .bar-line > i {
+  display: block;
+  height: 100%;
+  background: var(--accent-line);
+  transition: width 0.25s linear;
+}
+.builds-page .dl-card .bar-line.indet > i {
+  width: 30% !important;
+  animation: builds-bar-slide 1.1s ease-in-out infinite;
+}
+@keyframes builds-bar-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(340%);
+  }
+}
+.builds-page .builds-filter .seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12.5px;
+}
+.builds-page .seg-n {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (min-width: 1400px) {
+  /* The whole window: the list and the parameters both grow, so nothing sits empty. */
+  .main.narrow > .builds-layout,
+  .main.narrow:has(> .builds-layout) > .page-head,
+  .main.narrow:has(> .builds-layout) > .banner {
+    max-width: none;
+  }
+  .builds-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(400px, 34%);
+    align-items: start;
+  }
+  .builds-layout > .builds-main {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .builds-layout > .builds-side {
+    grid-column: 2;
+    grid-row: 1;
+    position: sticky;
+    top: 0;
+    max-height: calc(100vh - 64px);
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  .builds-side .presets {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 6px;
+  }
+  .builds-side .preset-label {
+    line-height: 1.4;
+    margin-top: 6px;
+  }
+}
+
+/* ---------- Web pages inside the hub ---------- */
+
+/* A page that's mostly a web page: no padding, and the web page fills what's left. */
+.main.web-page {
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
+
+.web-slot {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  background: var(--sunken);
+}
+
+.web-error {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  padding: 32px;
+}
+
+/* A web page draws above the hub's own page, so toasts move over the sidebar meanwhile. */
+.web-open .toast {
+  left: 16px;
+  transform: none;
+  max-width: 216px;
+}
+
+/* ---------- Collapsed sidebar: icons only ---------- */
+
+.sidebar-toggle {
+  width: 100%;
+  background: none;
+  border: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  color: var(--faint);
+}
+
+.sidebar.collapsed {
+  width: 64px;
+  padding: 16px 10px;
+  align-items: stretch;
+}
+
+.sidebar.collapsed .nav-label {
+  display: none;
+}
+
+.sidebar.collapsed .nav {
+  justify-content: center;
+  padding-left: 0;
+  padding-right: 0;
+  position: relative;
+}
+
+/* A running job's spinner sits on the corner of its icon. */
+.sidebar.collapsed .nav > .spinner {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+}
+
+.sidebar.collapsed .swapper {
+  justify-content: center;
+  padding: 6px 0;
+}
+
+/* The sidebar is too narrow for the project list, so it opens beside it. */
+.sidebar.collapsed .swapper-menu {
+  position: fixed;
+  top: 16px;
+  left: 70px;
+  right: auto;
+  width: 280px;
+}
+
+/* Report a problem: on a big enough window the form fills it, and the three boxes share the
+   height instead of leaving it empty below. */
+@media (min-height: 700px) and (min-width: 1000px) {
+  .report-main > .split {
+    flex: 1 1 auto;
+    align-items: stretch;
+  }
+  .report-main > .split > .card.sticky {
+    align-self: flex-start;
+  }
+  .report-main > .split > form .field.grows {
+    flex: var(--grow, 3) 1 0;
+    min-height: 96px;
+  }
+  .report-main > .split > form .field.grows textarea {
+    flex: 1;
+    resize: none;
+  }
+}
+
+/* Screens made of cards (Settings, Setup, Tools): on a wide window the cards flow into two
+   columns instead of one long, narrow one. Builds has its own layout. */
+@media (min-width: 1600px) {
+  .main.narrow:not(:has(> .builds-layout)) {
+    display: block;
+    column-count: 2;
+    column-gap: 22px;
+  }
+  .main.narrow:not(:has(> .builds-layout)) > * {
+    max-width: none;
+    break-inside: avoid;
+    margin-bottom: 22px;
+  }
+  .main.narrow:not(:has(> .builds-layout)) > :is(.page-head, .banner, header) {
+    column-span: all;
+  }
+}
+
+/* ---------- Home: Launch on the left with your branch below it, what's new on the right ---------- */
+
+.home-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+.home-col {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  min-width: 0;
+  min-height: 0;
+}
+.home-card-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+.home-card-head h2 {
+  flex-shrink: 0;
+}
+.home-card-head > :last-child:not(h2) {
+  margin-left: auto;
+  min-width: 0;
+}
+.home-list {
+  list-style: none;
+  margin: 0 -22px -20px;
+  padding: 0 22px 12px;
+  max-height: 420px;
+  overflow-y: auto;
+}
+.commit-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border-soft);
+  font-size: 13.5px;
+}
+.commit-row .col {
+  gap: 1px;
+}
+.home-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 20px;
+  font-size: 13.5px;
+}
+.home-sub {
+  margin-top: 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+.file-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border-soft);
+  font-size: 13px;
+}
+.file-line .dir {
+  max-width: 45%;
+  direction: rtl;
+  text-align: left;
+}
+.file-line .kind {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: var(--warn-pill);
+  color: var(--warn-pill-text);
+}
+.file-line .kind.U,
+.file-line .kind.A {
+  background: var(--ok-pill);
+  color: var(--ok-pill-text);
+}
+.file-line .kind.D {
+  background: var(--error-bg);
+  color: var(--error);
+}
+.home-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 90px;
+  color: var(--muted);
+  text-align: center;
+}
+
+/* The steps of Update & Launch, one line each, with room for what each will do. */
+.checks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.check-row {
+  display: grid;
+  grid-template-columns: 22px minmax(110px, 140px) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border-soft);
+  font-size: 13.5px;
+}
+.check-row:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.check-note {
+  color: var(--text-2);
+  min-width: 0;
+}
+.link-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--link);
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.link-btn:hover {
+  color: var(--link-hover);
+  text-decoration: underline;
+}
+
+/* The four ways to start: Update & Launch and Launch without updating on top, Update & compile
+   and the IDE below, all large. Without an IDE, Update & compile takes the whole row. */
+.home-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 12px;
+}
+.home-actions > .btn {
+  width: 100%;
+  min-width: 0;
+  gap: 10px;
+  justify-content: center;
+}
+.home-actions > .btn.hero-2 {
+  flex: none;
+}
+.home-actions .btn.action-low {
+  height: 50px;
+  font-size: 14px;
+}
+.home-actions > .btn.action-low:last-child {
+  grid-column: 1 / -1;
+}
+.ide-split {
+  display: flex;
+  min-width: 0;
+}
+.ide-split .btn.ide-open {
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 10px;
+  justify-content: center;
+}
+.ide-split:has(.ide-pick) .btn.ide-open {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.ide-split .btn.ide-pick {
+  flex: 0 0 44px;
+  padding: 0;
+  justify-content: center;
+  border-left-width: 0;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.home-log[open] {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* A big window: two columns that both reach the bottom of the window; long lists scroll
+   inside their card. Smaller windows stack the cards and the page scrolls. */
+@media (min-width: 1330px) and (min-height: 700px) {
+  .home-main {
+    overflow: hidden;
+  }
+  .home-grid {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(380px, 2fr);
+  }
+  .home-fill {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+  .home-fill .home-list {
+    flex: 1 1 auto;
+    max-height: none;
+    min-height: 0;
+  }
+  .card.launch.home-fill .home-log[open] {
+    flex: 1 1 0;
+  }
+  .card.launch.home-fill .home-log[open] .output {
+    flex: 1;
+    min-height: 0;
+    max-height: none;
+    overflow-y: auto;
+  }
+}
+
+/* Your branch: three facts as tiles, then your uncommitted files and your own commits as two
+   panels side by side (stacked when the card is narrow). In a big window the panels reach the
+   bottom of the card and scroll inside. */
+.branch-card {
+  gap: 16px;
+}
+.branch-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 50%;
+  padding: 3px 10px 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-family: var(--mono);
+  font-size: 12px;
+  align-self: center;
+}
+.branch-chip svg {
+  flex-shrink: 0;
+  color: var(--link);
+}
+.branch-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+}
+.branch-stat {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.branch-stat-ico {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--link);
+}
+.branch-stat.ok .branch-stat-ico {
+  background: var(--ok-pill);
+  color: var(--ok);
+}
+.branch-stat.warn .branch-stat-ico {
+  background: var(--warn-pill);
+  color: var(--warn);
+}
+.branch-stat.bad .branch-stat-ico {
+  background: var(--error-bg);
+  color: var(--error);
+}
+.branch-lists {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 14px;
+  min-height: 0;
+}
+.branch-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--border-soft);
+  border-radius: 12px;
+  background: var(--sunken);
+}
+.branch-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border-soft);
+  background: var(--surface-2);
+}
+.branch-panel-head h3 {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.branch-count {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--neutral-pill);
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.branch-count.warn {
+  background: var(--warn-pill);
+  color: var(--warn-pill-text);
+}
+.branch-scroll {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0;
+  max-height: 340px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+.branch-scroll:hover {
+  scrollbar-color: #343b49 transparent;
+}
+.branch-scroll::-webkit-scrollbar {
+  width: 10px;
+}
+.branch-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.branch-scroll::-webkit-scrollbar-button {
+  display: none;
+  height: 0;
+}
+.branch-scroll::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  background-clip: padding-box;
+}
+.branch-scroll:hover::-webkit-scrollbar-thumb {
+  background-color: #343b49;
+}
+.branch-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: #4a5366;
+}
+.change-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 14px;
+  font-size: 13px;
+}
+.change-row + .change-row {
+  box-shadow: inset 0 1px 0 var(--border-soft);
+}
+.change-row:hover {
+  background: var(--surface-2);
+}
+.change-row:hover,
+.change-row:hover + .change-row {
+  box-shadow: none;
+}
+.change-row .col {
+  gap: 1px;
+}
+.change-ico {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  background: var(--surface-3);
+  color: var(--text-2);
+}
+.change-kind {
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--warn-pill);
+  color: var(--warn-pill-text);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.change-kind.U,
+.change-kind.A {
+  background: var(--ok-pill);
+  color: var(--ok-pill-text);
+}
+.change-kind.D {
+  background: var(--error-bg);
+  color: var(--error);
+}
+.branch-hash {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--accent-soft);
+  color: var(--link);
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+.branch-when {
+  flex-shrink: 0;
+  color: var(--faint);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.branch-day {
+  position: sticky;
+  top: -4px;
+  z-index: 1;
+  padding: 10px 14px 4px;
+  background: var(--sunken);
+  color: var(--faint);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.branch-more {
+  padding: 10px 14px;
+  color: var(--faint);
+  font-size: 12.5px;
+  text-align: center;
+}
+.branch-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 110px;
+  padding: 20px;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+.branch-empty-ico {
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--ok-pill);
+  color: var(--ok);
+}
+@media (min-width: 1330px) and (min-height: 700px) {
+  .home-fill .branch-lists {
+    flex: 1 1 0;
+  }
+  .home-fill .branch-scroll {
+    flex: 1 1 0;
+    max-height: none;
+    min-height: 0;
+  }
 }

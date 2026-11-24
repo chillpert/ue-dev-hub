@@ -51,25 +51,53 @@ pub fn terminals() -> Vec<App> {
             ("xterm", "xterm"),
         ]
         .iter()
-        .filter_map(|(bin, name)| proc::which(bin).map(|exe| App { id: bin.to_string(), name: name.to_string(), exe }))
+        .filter_map(|(bin, name)| {
+            proc::which(bin).map(|exe| App {
+                id: bin.to_string(),
+                name: name.to_string(),
+                exe,
+            })
+        })
         .collect();
     }
     let mut out = vec![];
     if let Some(p) = git_bash() {
-        out.push(App { id: "gitBash".into(), name: "Git Bash".into(), exe: p });
+        out.push(App {
+            id: "gitBash".into(),
+            name: "Git Bash".into(),
+            exe: p,
+        });
     }
-    if let Some(p) = env_path("LOCALAPPDATA").map(|p| p.join(r"Microsoft\WindowsApps\wt.exe")).filter(|p| p.is_file()) {
-        out.push(App { id: "windowsTerminal".into(), name: "Windows Terminal".into(), exe: p });
+    if let Some(p) = env_path("LOCALAPPDATA")
+        .map(|p| p.join(r"Microsoft\WindowsApps\wt.exe"))
+        .filter(|p| p.is_file())
+    {
+        out.push(App {
+            id: "windowsTerminal".into(),
+            name: "Windows Terminal".into(),
+            exe: p,
+        });
     }
-    out.push(App { id: "powershell".into(), name: "PowerShell".into(), exe: "powershell.exe".into() });
-    out.push(App { id: "cmd".into(), name: "Command Prompt".into(), exe: "cmd.exe".into() });
+    out.push(App {
+        id: "powershell".into(),
+        name: "PowerShell".into(),
+        exe: "powershell.exe".into(),
+    });
+    out.push(App {
+        id: "cmd".into(),
+        name: "Command Prompt".into(),
+        exe: "cmd.exe".into(),
+    });
     out
 }
 
 /// Opens a terminal window in `dir`.
 pub fn open_terminal(id: Option<&str>, dir: &Path) -> Result<(), String> {
     let all = terminals();
-    let app = id.and_then(|id| all.iter().find(|a| a.id == id)).or(all.first()).ok_or("No terminal was found.")?;
+    let app = id
+        .and_then(|id| all.iter().find(|a| a.id == id))
+        .or(all.first())
+        .ok_or("No terminal was found.")?;
     let mut cmd = Command::new(&app.exe);
     match app.id.as_str() {
         "gnome-terminal" | "alacritty" => {
@@ -109,14 +137,22 @@ fn rider() -> Option<PathBuf> {
         candidates.push(local.join(r"JetBrains\Toolbox\scripts\rider.cmd"));
         candidates.push(local.join(r"Programs\Rider\bin\rider64.exe"));
         if let Ok(dirs) = std::fs::read_dir(local.join("Programs")) {
-            candidates.extend(dirs.flatten().filter(|d| d.file_name().to_string_lossy().contains("Rider")).map(|d| d.path().join(r"bin\rider64.exe")));
+            candidates.extend(
+                dirs.flatten()
+                    .filter(|d| d.file_name().to_string_lossy().contains("Rider"))
+                    .map(|d| d.path().join(r"bin\rider64.exe")),
+            );
         }
     }
     for var in ["ProgramFiles", "ProgramW6432"] {
         if let Some(pf) = env_path(var)
             && let Ok(dirs) = std::fs::read_dir(pf.join("JetBrains"))
         {
-            let mut found: Vec<PathBuf> = dirs.flatten().filter(|d| d.file_name().to_string_lossy().contains("Rider")).map(|d| d.path().join(r"bin\rider64.exe")).collect();
+            let mut found: Vec<PathBuf> = dirs
+                .flatten()
+                .filter(|d| d.file_name().to_string_lossy().contains("Rider"))
+                .map(|d| d.path().join(r"bin\rider64.exe"))
+                .collect();
             // Newest version last, so put it first.
             found.sort();
             found.reverse();
@@ -127,8 +163,14 @@ fn rider() -> Option<PathBuf> {
 }
 
 fn visual_studio() -> Option<PathBuf> {
-    let vswhere = env_path("ProgramFiles(x86)")?.join(r"Microsoft Visual Studio\Installer\vswhere.exe");
-    let out = proc::run(&vswhere.to_string_lossy(), &["-latest", "-prerelease", "-property", "productPath"], None).ok()?;
+    let vswhere =
+        env_path("ProgramFiles(x86)")?.join(r"Microsoft Visual Studio\Installer\vswhere.exe");
+    let out = proc::run(
+        &vswhere.to_string_lossy(),
+        &["-latest", "-prerelease", "-property", "productPath"],
+        None,
+    )
+    .ok()?;
     Some(PathBuf::from(out.stdout.lines().next()?.trim())).filter(|p| p.is_file())
 }
 
@@ -151,38 +193,75 @@ fn zed() -> Option<PathBuf> {
     if let Some(p) = env_path("ProgramFiles") {
         c.push(p.join(r"Zed\Zed.exe"));
     }
-    c.into_iter().find(|p| p.is_file()).or_else(|| proc::which("zed"))
+    c.into_iter()
+        .find(|p| p.is_file())
+        .or_else(|| proc::which("zed"))
 }
 
 pub fn ides() -> Vec<App> {
     if !cfg!(windows) {
         let mut out = vec![];
-        let toolbox = env_path("HOME").map(|h| h.join(".local/share/JetBrains/Toolbox/scripts/rider")).filter(|p| p.is_file());
+        let toolbox = env_path("HOME")
+            .map(|h| h.join(".local/share/JetBrains/Toolbox/scripts/rider"))
+            .filter(|p| p.is_file());
         if let Some(p) = proc::which("rider").or(toolbox) {
-            out.push(App { id: "rider".into(), name: "Rider".into(), exe: p });
+            out.push(App {
+                id: "rider".into(),
+                name: "Rider".into(),
+                exe: p,
+            });
         }
         if let Some(p) = proc::which("code") {
-            out.push(App { id: "vscode".into(), name: "VS Code".into(), exe: p });
+            out.push(App {
+                id: "vscode".into(),
+                name: "VS Code".into(),
+                exe: p,
+            });
         }
         // Some distributions name the binary zeditor.
-        let local = env_path("HOME").map(|h| h.join(".local/bin/zed")).filter(|p| p.is_file());
-        if let Some(p) = proc::which("zed").or_else(|| proc::which("zeditor")).or(local) {
-            out.push(App { id: "zed".into(), name: "Zed".into(), exe: p });
+        let local = env_path("HOME")
+            .map(|h| h.join(".local/bin/zed"))
+            .filter(|p| p.is_file());
+        if let Some(p) = proc::which("zed")
+            .or_else(|| proc::which("zeditor"))
+            .or(local)
+        {
+            out.push(App {
+                id: "zed".into(),
+                name: "Zed".into(),
+                exe: p,
+            });
         }
         return out;
     }
     let mut out = vec![];
     if let Some(p) = rider() {
-        out.push(App { id: "rider".into(), name: "Rider".into(), exe: p });
+        out.push(App {
+            id: "rider".into(),
+            name: "Rider".into(),
+            exe: p,
+        });
     }
     if let Some(p) = visual_studio() {
-        out.push(App { id: "visualStudio".into(), name: "Visual Studio".into(), exe: p });
+        out.push(App {
+            id: "visualStudio".into(),
+            name: "Visual Studio".into(),
+            exe: p,
+        });
     }
     if let Some(p) = vscode() {
-        out.push(App { id: "vscode".into(), name: "VS Code".into(), exe: p });
+        out.push(App {
+            id: "vscode".into(),
+            name: "VS Code".into(),
+            exe: p,
+        });
     }
     if let Some(p) = zed() {
-        out.push(App { id: "zed".into(), name: "Zed".into(), exe: p });
+        out.push(App {
+            id: "zed".into(),
+            name: "Zed".into(),
+            exe: p,
+        });
     }
     out
 }
@@ -198,11 +277,16 @@ pub fn solution(project: &Project) -> Option<PathBuf> {
 /// Opens the project in an IDE. Visual Studio needs the .sln, which the caller generates first.
 pub fn open_ide(id: Option<&str>, project: &Project) -> Result<(), String> {
     let all = ides();
-    let app = id.and_then(|id| all.iter().find(|a| a.id == id)).or(all.first()).ok_or("No IDE was found. Install Rider, Visual Studio, VS Code or Zed.")?;
+    let app = id
+        .and_then(|id| all.iter().find(|a| a.id == id))
+        .or(all.first())
+        .ok_or("No IDE was found. Install Rider, Visual Studio, VS Code or Zed.")?;
     let target = match app.id.as_str() {
         // Rider opens .uproject files directly.
         "rider" => project.uproject.clone(),
-        "visualStudio" => solution(project).ok_or("There's no .sln yet. Use Regenerate project files first.")?,
+        "visualStudio" => {
+            solution(project).ok_or("There's no .sln yet. Use Regenerate project files first.")?
+        }
         _ => project.root.clone(),
     };
     let mut cmd = if is_batch(&app.exe) {
@@ -210,7 +294,11 @@ pub fn open_ide(id: Option<&str>, project: &Project) -> Result<(), String> {
         // so never hand it to `cmd /c` as text: a name like "Game&calc.uproject" would run calc.
         // Rust starts batch files itself and quotes the arguments safely, or refuses to.
         if !batch_safe(&target) {
-            return Err(format!("{} can't be opened with {}, because its name has characters like & or % in it. Rename it, or pick another IDE.", file_name(&target), app.name));
+            return Err(format!(
+                "{} can't be opened with {}, because its name has characters like & or % in it. Rename it, or pick another IDE.",
+                file_name(&target),
+                app.name
+            ));
         }
         proc::command(&app.exe)
     } else {
@@ -221,25 +309,37 @@ pub fn open_ide(id: Option<&str>, project: &Project) -> Result<(), String> {
 }
 
 fn is_batch(exe: &Path) -> bool {
-    exe.extension().is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat"))
+    exe.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat"))
 }
 
 /// Whether `arg` has none of the characters cmd.exe treats specially, even inside quotes.
 fn batch_safe(arg: &Path) -> bool {
-    !arg.to_string_lossy().chars().any(|c| "&|<>^%!\"\r\n".contains(c))
+    !arg.to_string_lossy()
+        .chars()
+        .any(|c| "&|<>^%!\"\r\n".contains(c))
 }
 
 fn file_name(p: &Path) -> String {
-    p.file_name().unwrap_or(p.as_os_str()).to_string_lossy().to_string()
+    p.file_name()
+        .unwrap_or(p.as_os_str())
+        .to_string_lossy()
+        .to_string()
 }
 
 /// Plugin folders under Plugins/ that are compiled from their own source, so their Binaries can
 /// be rebuilt. Plugins without Source ship prebuilt binaries, which must never be deleted.
 pub fn source_plugins(project: &Project) -> Vec<PathBuf> {
     fn walk(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
-        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
         let entries: Vec<_> = entries.flatten().collect();
-        if entries.iter().any(|e| e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("uplugin"))) {
+        if entries.iter().any(|e| {
+            e.path()
+                .extension()
+                .is_some_and(|x| x.eq_ignore_ascii_case("uplugin"))
+        }) {
             if dir.join("Source").is_dir() {
                 out.push(dir.to_path_buf());
             }
@@ -249,7 +349,9 @@ pub fn source_plugins(project: &Project) -> Vec<PathBuf> {
             return;
         }
         for e in entries {
-            if e.file_type().is_ok_and(|t| t.is_dir()) && !e.file_name().to_string_lossy().starts_with('.') {
+            if e.file_type().is_ok_and(|t| t.is_dir())
+                && !e.file_name().to_string_lossy().starts_with('.')
+            {
                 walk(&e.path(), depth - 1, out);
             }
         }
@@ -266,7 +368,10 @@ pub fn clean(project: &Project) -> Result<Vec<String>, String> {
         return Err("Unreal Editor is open. Close it first, it holds these files open.".into());
     }
     let mut removed = vec![];
-    let mut dirs: Vec<PathBuf> = vec![project.root.join("Binaries"), project.root.join("Intermediate")];
+    let mut dirs: Vec<PathBuf> = vec![
+        project.root.join("Binaries"),
+        project.root.join("Intermediate"),
+    ];
     for plugin in source_plugins(project) {
         dirs.push(plugin.join("Binaries"));
         dirs.push(plugin.join("Intermediate"));
@@ -276,10 +381,17 @@ pub fn clean(project: &Project) -> Result<Vec<String>, String> {
     let in_git = project.root.ancestors().any(|d| d.join(".git").exists());
     for p in dirs {
         if p.is_dir() {
-            let rel = p.strip_prefix(&project.root).unwrap_or(&p).display().to_string();
+            let rel = p
+                .strip_prefix(&project.root)
+                .unwrap_or(&p)
+                .display()
+                .to_string();
             // Some teams commit plugin binaries. Never delete files that are in Git.
             let rel_git = rel.replace('\\', "/");
-            let tracked = in_git && project.git(&["ls-files", "--", &rel_git]).is_none_or(|o| !o.trim().is_empty());
+            let tracked = in_git
+                && project
+                    .git(&["ls-files", "--", &rel_git])
+                    .is_none_or(|o| !o.trim().is_empty());
             if tracked {
                 continue;
             }
@@ -289,7 +401,12 @@ pub fn clean(project: &Project) -> Result<Vec<String>, String> {
     }
     if let Some(sln) = solution(project) {
         std::fs::remove_file(&sln).map_err(|e| e.to_string())?;
-        removed.push(sln.file_name().unwrap_or_default().to_string_lossy().to_string());
+        removed.push(
+            sln.file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_string(),
+        );
     }
     Ok(removed)
 }
@@ -299,7 +416,8 @@ mod tests {
     use super::*;
 
     fn project(name: &str) -> Project {
-        let dir = std::env::temp_dir().join(format!("ue-dev-hub-clean-{name}-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("ue-dev-hub-clean-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("Binaries")).unwrap();
         std::fs::write(dir.join("Game.uproject"), br#"{"EngineAssociation":"5.8"}"#).unwrap();
@@ -325,10 +443,19 @@ mod tests {
 
     #[test]
     fn refuses_names_cmd_would_run() {
-        assert!(is_batch(Path::new(r"C:\Toolbox\scripts\rider.cmd")) && is_batch(Path::new("x.BAT")));
+        assert!(
+            is_batch(Path::new(r"C:\Toolbox\scripts\rider.cmd")) && is_batch(Path::new("x.BAT"))
+        );
         assert!(!is_batch(Path::new("rider64.exe")));
         assert!(batch_safe(Path::new(r"C:\Repos\My Game\Game (1).uproject")));
-        for bad in [r"C:\Repos\Game&calc.uproject", "Game|x.uproject", "Game%PATH%.uproject", "Game^.uproject", "Game!x!.uproject", "Ga\"me.uproject"] {
+        for bad in [
+            r"C:\Repos\Game&calc.uproject",
+            "Game|x.uproject",
+            "Game%PATH%.uproject",
+            "Game^.uproject",
+            "Game!x!.uproject",
+            "Ga\"me.uproject",
+        ] {
             assert!(!batch_safe(Path::new(bad)), "{bad}");
         }
     }

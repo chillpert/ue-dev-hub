@@ -25,7 +25,10 @@ static LOG_DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
 /// The previous log next to `path`, like hub.old.log.
 fn old_path(path: &Path) -> PathBuf {
     let stem = path.file_stem().unwrap_or_default().to_string_lossy();
-    let ext = path.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    let ext = path
+        .extension()
+        .map(|e| format!(".{}", e.to_string_lossy()))
+        .unwrap_or_default();
     path.with_file_name(format!("{stem}.old{ext}"))
 }
 
@@ -44,7 +47,14 @@ pub fn init_file_log(dir: &Path) {
     *LOG_DIR.lock().unwrap_or_else(|e| e.into_inner()) = Some(dir.to_path_buf());
     let _ = std::fs::create_dir_all(dir);
     let path = dir.join("hub.log");
-    let Ok(file) = start_file(&path).or_else(|_| std::fs::OpenOptions::new().create(true).append(true).open(&path)) else { return };
+    let Ok(file) = start_file(&path).or_else(|_| {
+        std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+    }) else {
+        return;
+    };
     let size = file.metadata().map(|m| m.len()).unwrap_or(0);
     *FILE_LOG.lock().unwrap_or_else(|e| e.into_inner()) = Some(FileLog { path, file, size });
 }
@@ -86,7 +96,10 @@ pub fn install_panic_hook() {
     let default = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let backtrace = std::backtrace::Backtrace::force_capture();
-        let thread = std::thread::current().name().unwrap_or("unnamed").to_string();
+        let thread = std::thread::current()
+            .name()
+            .unwrap_or("unnamed")
+            .to_string();
         let report = format!(
             "{} UE Dev Hub {} panicked on thread '{thread}': {info}\n{backtrace}\n",
             chrono::Local::now().format("%Y-%m-%d %H:%M:%S"),
@@ -94,7 +107,11 @@ pub fn install_panic_hook() {
         );
         let dir = log_dir().unwrap_or_else(std::env::temp_dir);
         let _ = std::fs::create_dir_all(&dir);
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("crash.log")) {
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(dir.join("crash.log"))
+        {
             let _ = f.write_all(report.as_bytes());
         }
         // A panic while the log is being written must not deadlock here.
@@ -129,15 +146,17 @@ const SEND_EVERY: Duration = Duration::from_millis(50);
 fn queue(app: &AppHandle, line: OutLine) {
     SENDER.get_or_init(|| {
         let app = app.clone();
-        std::thread::spawn(move || loop {
-            {
-                let mut q = OUTBOX.lock().unwrap_or_else(|e| e.into_inner());
-                while q.is_empty() {
-                    q = OUTBOX_FILLED.wait(q).unwrap_or_else(|e| e.into_inner());
+        std::thread::spawn(move || {
+            loop {
+                {
+                    let mut q = OUTBOX.lock().unwrap_or_else(|e| e.into_inner());
+                    while q.is_empty() {
+                        q = OUTBOX_FILLED.wait(q).unwrap_or_else(|e| e.into_inner());
+                    }
                 }
+                std::thread::sleep(SEND_EVERY);
+                send_lines(&app);
             }
-            std::thread::sleep(SEND_EVERY);
-            send_lines(&app);
         });
     });
     OUTBOX.lock().unwrap_or_else(|e| e.into_inner()).push(line);
@@ -171,12 +190,20 @@ pub struct Log {
 
 impl Log {
     pub fn new(app: &AppHandle) -> Self {
-        Self { app: Some(app.clone()), job: None, addon: None }
+        Self {
+            app: Some(app.clone()),
+            job: None,
+            addon: None,
+        }
     }
 
     /// Log for a step of the addon `id`.
     pub fn for_addon(app: &AppHandle, id: &str) -> Self {
-        Self { app: Some(app.clone()), job: None, addon: Some(id.to_string()) }
+        Self {
+            app: Some(app.clone()),
+            job: None,
+            addon: Some(id.to_string()),
+        }
     }
 
     #[cfg(test)]
@@ -194,7 +221,14 @@ impl Log {
             job.push_line(level, &text);
         }
         if let Some(app) = &self.app {
-            queue(app, OutLine { id: self.addon.clone(), level, text });
+            queue(
+                app,
+                OutLine {
+                    id: self.addon.clone(),
+                    level,
+                    text,
+                },
+            );
         }
     }
 
@@ -223,7 +257,11 @@ impl Log {
 
     /// Errors with "Cancelled." once the user cancelled the running job.
     pub fn check_cancel(&self) -> Result<(), String> {
-        if self.cancelled() { Err(crate::jobs::CANCELLED.into()) } else { Ok(()) }
+        if self.cancelled() {
+            Err(crate::jobs::CANCELLED.into())
+        } else {
+            Ok(())
+        }
     }
 
     pub fn track_pid(&self, pid: u32) {
@@ -250,15 +288,29 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("hub.log");
         std::fs::write(&path, "last run\n").unwrap();
-        let mut log = FileLog { file: start_file(&path).unwrap(), path: path.clone(), size: 0 };
-        assert_eq!(std::fs::read_to_string(dir.join("hub.old.log")).unwrap(), "last run\n");
+        let mut log = FileLog {
+            file: start_file(&path).unwrap(),
+            path: path.clone(),
+            size: 0,
+        };
+        assert_eq!(
+            std::fs::read_to_string(dir.join("hub.old.log")).unwrap(),
+            "last run\n"
+        );
         write_line(&mut log, "info", "first");
         log.size = MAX_LOG_BYTES + 1;
         write_line(&mut log, "info", "second");
         drop(log);
-        assert!(std::fs::read_to_string(dir.join("hub.old.log")).unwrap().contains("[info] first"));
+        assert!(
+            std::fs::read_to_string(dir.join("hub.old.log"))
+                .unwrap()
+                .contains("[info] first")
+        );
         let now = std::fs::read_to_string(&path).unwrap();
-        assert!(now.contains("[info] second") && !now.contains("first"), "{now}");
+        assert!(
+            now.contains("[info] second") && !now.contains("first"),
+            "{now}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

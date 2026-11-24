@@ -3,20 +3,25 @@ import { api, type PackageInfo } from "../api";
 import { jobView, startJob } from "../job";
 import { busy, busyLabel, current, rerender, store } from "../store";
 import { onEditorChange } from "./launch";
-import { errorText, h, icon, isWindows, plural, toast } from "../ui";
+import { errorText, h, icon, isWindows, plural } from "../ui";
 import { go } from "../nav";
 import { nextcloudConnected } from "../nextcloud";
 import { bakeMapPicker, changedMaps } from "./bake-maps";
+import { openLinkOr } from "../links";
 
 const form = {
   info: null as PackageInfo | null,
   error: null as string | null,
   forPlayers: false,
+  /// The configuration of an internal build. Builds for players are always Shipping.
+  buildType: "Shipping",
   selected: new Set<string>(),
   quality: "Medium",
   soundbanks: true,
   zip: true,
   upload: false,
+  /// A note for the team, kept with the build and sent with the upload (build info only).
+  note: "",
   initialized: "",
 };
 
@@ -39,6 +44,8 @@ export async function loadPackage() {
     if (form.initialized !== p.root) {
       form.initialized = p.root;
       form.selected = changedMaps(form.info.maps);
+      const last = info.lastBuildType ?? "Shipping";
+      form.buildType = info.buildTypes.includes(last) && (last !== "Test" || info.sourceBuild) ? last : "Shipping";
       form.quality = p.lightingQuality;
       form.soundbanks = p.soundbanks;
       form.zip = p.zip;
@@ -62,7 +69,7 @@ function plan() {
   const steps: { title: string; note: string }[] = [{ title: "Compile the editor", note: "So the cook matches your C++" }];
   if (form.soundbanks && p.wwiseVersion && form.info?.wwiseFound) steps.push({ title: "Generate Wwise soundbanks", note: "For Windows" });
   steps.push(n > 0 ? { title: "Bake lighting", note: `${plural(n, "map")} at ${form.quality} quality` } : { title: "Skip lighting", note: "Uses the lighting already in the maps" });
-  steps.push({ title: "Cook and package", note: form.forPlayers ? "Optimized, ready to share" : "Optimized, with debug info" });
+  steps.push({ title: "Cook and package", note: form.forPlayers ? "Shipping, ready to share" : `${form.buildType}, with debug info` });
   if (form.zip) steps.push({ title: "Zip it", note: zipTool() });
   if (uploading()) steps.push({ title: "Upload to Nextcloud", note: store.nextcloud?.folder ?? "" });
   return steps;
@@ -108,6 +115,49 @@ function kindCard(players: boolean, title: string, text: string) {
   );
 }
 
+const BUILD_TYPE_NOTES: Record<string, string> = {
+  Development: "Console, logging and tracing work. Slower than what players get. Use it to profile or track down a bug.",
+  Test: "As fast as Shipping, with the console, stats and tracing still there. Best for measuring performance.",
+  Shipping: "What players get: fastest, without console or tracing.",
+};
+
+/// The build's configuration. Only internal builds get the choice.
+function buildTypeSection() {
+  const info = form.info!;
+  const current = form.forPlayers ? "Shipping" : form.buildType;
+  return h(
+    "section",
+    { class: "card", "aria-labelledby": "config" },
+    h(
+      "div",
+      { class: "row between wrap gap-s" },
+      h("div", { class: "col gap-xs" }, h("h2", { id: "config" }, "Build configuration"), h("span", { class: "muted small" }, form.forPlayers ? "Public builds are always Shipping." : BUILD_TYPE_NOTES[current])),
+      h(
+        "div",
+        { class: "segmented", role: "radiogroup", "aria-labelledby": "config" },
+        ...info.buildTypes.map((t) => {
+          const needsSource = t === "Test" && !info.sourceBuild;
+          return h(
+            "button",
+            {
+              class: `seg ${t === current ? "on" : ""}`,
+              role: "radio",
+              "aria-checked": t === current ? "true" : "false",
+              disabled: needsSource || (form.forPlayers && t !== "Shipping"),
+              title: needsSource ? "Test builds need an engine built from source" : undefined,
+              onclick: () => {
+                form.buildType = t;
+                rerender();
+              },
+            },
+            t,
+          );
+        }),
+      ),
+    ),
+  );
+}
+
 function mapsSection() {
   const info = form.info!;
   const select = (pred: (kind: string) => boolean) => {
@@ -141,6 +191,21 @@ function optionsSection() {
     "section",
     { class: "card", "aria-labelledby": "extra" },
     h("h2", { id: "extra" }, "More options"),
+    p.buildInfo &&
+      h(
+        "label",
+        { class: "field" },
+        h("span", { class: "small" }, "Note for the team ", h("span", { class: "muted" }, "(optional)")),
+        h("textarea", {
+          rows: 2,
+          name: "build-note",
+          maxlength: 1000,
+          placeholder: "Who it's for or what changed, like: For Friday's playtest, with the new boss arena",
+          value: form.note,
+          oninput: (e: Event) => (form.note = (e.target as HTMLTextAreaElement).value),
+        }),
+        h("span", { class: "muted small" }, "Saved with the build and uploaded with it, for the team's build announcements."),
+      ),
     p.wwiseVersion &&
       h(
         "label",
@@ -220,6 +285,8 @@ function planAside() {
               soundbanks: form.soundbanks,
               zip: form.zip,
               upload: uploading(),
+              buildType: form.forPlayers ? "Shipping" : form.buildType,
+              note: store.project?.buildInfo ? form.note.trim() || null : null,
             }),
           ),
       },
@@ -259,7 +326,7 @@ export function packageScreen() {
         "div",
         { class: "row gap-s wrap" },
         info && h("span", { class: `status-pill ${info.editorRunning ? "error" : "ok"}` }, h("span", { class: `dot ${info.editorRunning ? "error" : "ok"}` }), info.editorRunning ? "Unreal Editor is open" : "Unreal Editor is closed"),
-        p.checklistUrl && h("a", { href: p.checklistUrl, class: "row gap-xs", onclick: (e: Event) => (e.preventDefault(), api.openUrl(p.checklistUrl!).catch((err) => toast(errorText(err), "error"))) }, icon("docs", 16), "Read the packaging checklist first"),
+        p.checklistUrl && h("a", { href: p.checklistUrl, class: "row gap-xs", onclick: (e: Event) => (e.preventDefault(), openLinkOr(p.checklistUrl!)) }, icon("docs", 16), "Read the packaging checklist first"),
       ),
     ),
     form.error && h("div", { class: "banner error" }, form.error),
@@ -282,6 +349,7 @@ export function packageScreen() {
                 kindCard(true, "Public build", "Release build for distribution. No debug info, ready to upload."),
               ),
             ),
+            buildTypeSection(),
             mapsSection(),
             optionsSection(),
           ),

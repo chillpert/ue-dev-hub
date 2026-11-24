@@ -3,6 +3,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { api, type Check, type Fix } from "../api";
 import { blockingCount, current, rerender, store } from "../store";
 import { errorText, h, icon, plural, toast } from "../ui";
+import { openLink } from "../links";
 
 export async function runChecks(): Promise<Check[]> {
   const gen = store.gen;
@@ -30,7 +31,7 @@ export function setReloadProject(fn: () => Promise<void>) {
 async function applyFix(fix: Fix) {
   try {
     if (fix.kind === "openUrl") {
-      await api.openUrl(fix.url);
+      await openLink(fix.url);
       return;
     }
     if (fix.kind === "browseEngine") {

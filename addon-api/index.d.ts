@@ -20,13 +20,45 @@ export interface AddonPage {
   reset?(): void;
 }
 
+export interface AddonSettings {
+  /**
+   * Builds the addon's settings, shown in a dialog from the cog next to the addon in
+   * Settings > Addons. Call `redraw` after a change to build them again, and `close` to close the dialog, like
+   * before opening a dialog of your own.
+   */
+  render(redraw: () => void, close: () => void): HTMLElement;
+}
+
+export interface AddonSettingsCard {
+  /** The card's heading, like "Onboarding". */
+  title: string;
+  /** Builds the card's content. Call `redraw` after a change to build it again. */
+  render(redraw: () => void): HTMLElement;
+}
+
 export interface AddonUi {
+  /**
+   * The pages, by id. Pages added with `hub.app.setPages` are looked up here too, so an addon
+   * that adds pages later adds them to this same object.
+   */
   pages: Record<string, AddonPage>;
+  /** The addon's own settings. Without it, the addon gets no cog. */
+  settings?: AddonSettings;
+  /**
+   * A card on the hub's Settings page, for things everyone may want to find there, like running
+   * a flow again.
+   */
+  settingsCard?: AddonSettingsCard;
   /**
    * The addon was turned off, updated or removed: stop timers, remove listeners. If it's turned on
    * again, `activate` runs again, in the same module (its top-level state stays).
    */
   deactivate?(): void;
+  /**
+   * Another project was opened, or its ue-dev-hub.toml was read again: read `hub.app.settings()`
+   * again.
+   */
+  projectChanged?(): void;
 }
 
 export type Activate = (hub: Hub) => AddonUi;
@@ -60,9 +92,94 @@ export interface Hub {
     toast(text: string, kind?: "ok" | "error"): void;
     /** Shows a dialog. `build` gets a close function; the promise resolves with what it's given, or `onDismiss`. */
     modal<T>(build: (close: (value: T) => void) => HTMLElement, onDismiss: T): Promise<T>;
+    /** A dialog is open, the hub's or an addon's, like a question at startup. */
+    dialogOpen(): boolean;
     confirmDialog(title: string, message: string, ok: string, danger?: boolean): Promise<boolean>;
     errorText(e: unknown): string;
     plural(n: number, one: string, many?: string): string;
+    /**
+     * Shows the hub's right-click menu with these entries where the mouse is. Call it from a
+     * `contextmenu` listener; it stops the event. Elsewhere the hub shows no menu, except in
+     * text fields and over selected text.
+     */
+    contextMenu(event: MouseEvent, entries: MenuEntry[]): void;
+  };
+  /**
+   * Small values this addon keeps on this computer, like its settings.
+   */
+  storage: {
+    /** The value saved under `key`, or null. */
+    get<T>(key: string): T | null;
+    /** Saves a value that JSON can hold. `null` forgets it. */
+    set(key: string, value: unknown): void;
+  };
+  /**
+   * Web pages shown inside the hub, in place of an element on the addon's page. Each `key` is
+   * one page that stays loaded while the person looks at other pages, until `close`. Pages are
+   * https only (or http on this computer). Links to other sites, and to sites not in `allow`,
+   * open in the person's browser; downloads go to their Downloads folder. A page can't call the
+   * hub, except to show notifications while it's on its own site. All pages share one set of cookies, so a login in one counts in the others. A slot can
+   * also be in a dialog (`ui.modal`); it then shows above the page under it. Call
+   * `app.rerender()` after changing what's in a dialog, so the page is placed again.
+   */
+  web: {
+    /**
+     * The element where the page goes; it shows the page wherever it's laid out. Give it room
+     * with CSS (like `flex: 1` in a `<main class="main web-page">`). `allow`: other hosts the
+     * page may go to without leaving the hub, like its login server; `*.example.com` allows
+     * every subdomain. `hidden`: the page loads but doesn't show, e.g. to check with
+     * `onNavigate` where it lands before showing it. Draw the slot again without it to show it.
+     */
+    slot(key: string, url: string, options?: { allow?: string[]; hidden?: boolean }): HTMLElement;
+    /**
+     * Signs out of every web page in the hub, of all addons: deletes the sites' cookies and
+     * closes the pages, so they load fresh. The hub's own settings stay.
+     */
+    signOutAll(): Promise<void>;
+    /**
+     * Loads a page out of sight, so it's ready, and can show notifications, before anyone opens
+     * it. Its slot shows it later, without loading it again. A page that's already open stays as
+     * it is.
+     */
+    preload(key: string, url: string, options?: { allow?: string[] }): Promise<void>;
+    back(key: string): Promise<void>;
+    forward(key: string): Promise<void>;
+    /** Loads the page again, and tries again if it couldn't be opened. */
+    reload(key: string): Promise<void>;
+    /** Goes to `url`, like the page's start address. */
+    home(key: string, url: string): Promise<void>;
+    /** Opens the address the page is at in the person's browser. */
+    openInBrowser(key: string): Promise<void>;
+    /** Closes one page, or all of this addon's. They also close when the addon is turned off. */
+    close(key?: string): Promise<void>;
+    /**
+     * Calls `fn` with the address each time the page finishes loading one, redirects included
+     * once they land. Web apps can also move without a load: check `url` for those. Returns a
+     * function that stops listening; closing the page stops it too.
+     */
+    onNavigate(key: string, fn: (url: string) => void): () => void;
+    /** The address the page is at now, or null when it isn't open. */
+    url(key: string): Promise<string | null>;
+  };
+  /**
+   * Opening links. Links the hub or an addon opens (with `app.openUrl`) go to the first handler
+   * whose `matches` says yes, and otherwise to the person's browser.
+   */
+  links: {
+    /**
+     * Adds a handler, for links this addon can open itself, like in one of its web pages. Returns
+     * a function that removes it; it also goes when the addon is turned off. If `open` throws or
+     * rejects, the link opens in the browser.
+     */
+    register(handler: LinkHandler): () => void;
+    /**
+     * Takes this addon's own `uedevhub://addon/<id>/<path>?<params>` links, which open the hub
+     * from a browser or a chat. `path` is what follows the id, without leading or trailing
+     * slashes. Return false for a path you don't know. A link no route takes opens the addon's
+     * first page. Links come from anyone who can post one: only show things, never start work.
+     * Returns a function that removes the route; it also goes when the addon is turned off.
+     */
+    route(route: (path: string, params: URLSearchParams) => boolean | void): () => void;
   };
   avatars: {
     /** Loads GitHub avatars for these emails, then repaints. */
@@ -85,10 +202,51 @@ export interface Hub {
     activePage(): string | null;
     /** Opens one of this addon's pages. */
     go(page: string): void;
+    /**
+     * Covers this addon's pages with `el` (not the sidebar), like while a step runs, until
+     * `cover(null)`. The same element stays across repaints, so change its content instead of
+     * passing a new one. It only shows while one of this addon's pages is open.
+     */
+    cover(el: HTMLElement | null): void;
+    /**
+     * This addon's settings for the open project: the `[addons.<id>]` table of ue-dev-hub.toml,
+     * or null.
+     */
+    settings<T>(): T | null;
+    /**
+     * Adds sidebar pages besides the ones in addon.toml, replacing the ones added before. Put
+     * each page in the `pages` object `activate` returned. Throws for a bad or taken id.
+     */
+    setPages(pages: { id: string; label: string; icon?: string }[]): void;
+    /**
+     * The sidebar entries a person can hide, in order: built-in screens ("launch", "package",
+     * "builds", "test", "report", "tools") and addon pages ("addon:<id>:<page>"). Setup and
+     * Settings always show and aren't listed.
+     */
+    sidebarItems(): { screen: string; label: string; hidden: boolean }[];
+    /**
+     * Hides these sidebar entries for this person and project, and shows all others. They can
+     * change it later in Settings > Home screen > Sidebar.
+     */
+    setHidden(screens: string[]): Promise<void>;
     revealPath(path: string): Promise<void>;
+    /**
+     * Opens a web page (http or https): with a link handler that wants it (see `links`), otherwise
+     * in the person's browser.
+     */
+    openUrl(url: string): Promise<void>;
     /** The hub's update check for the current branch. */
     checkUpdates(): Promise<UpdateInfo>;
   };
+}
+
+/** An entry of a right-click menu, or a line between groups of entries. */
+export type MenuEntry = { label: string; onClick: () => void; disabled?: boolean; /** Shown in red, for entries that delete or discard. */ danger?: boolean } | "separator";
+
+export interface LinkHandler {
+  /** Whether this handler opens `url` (http or https). Called for every link: keep it quick. */
+  matches(url: string): boolean;
+  open(url: string): void | Promise<void>;
 }
 
 export interface ProjectInfo {

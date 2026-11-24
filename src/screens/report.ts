@@ -2,6 +2,7 @@
 import { api, type ReportContext, type ReportInput } from "../api";
 import { current, rerender, store } from "../store";
 import { errorBanner, errorText, h, icon, isWindows, toast } from "../ui";
+import { openLinkOr } from "../links";
 
 const r = {
   ctx: null as ReportContext | null,
@@ -143,7 +144,8 @@ function field(label: string, key: "title" | "steps" | "happened" | "expected", 
   const el = rows === 1 ? h("input", { type: "text", ...attrs }) : h("textarea", { rows, ...attrs });
   return h(
     "label",
-    { class: "field" },
+    // Boxes grow with the window (see .report-main); steps get a bit more room than the others.
+    { class: rows === 1 ? "field" : "field grows", style: rows > 1 ? `--grow: ${rows}` : undefined },
     h("span", { class: "strong small" }, label, required && h("span", { class: "required", "aria-hidden": "true" }, "*")),
     el,
     invalid && hint,
@@ -177,7 +179,7 @@ export function reportScreen() {
       : "Compiled without errors, so it's off by default";
   return h(
     "main",
-    { class: "main" },
+    { class: "main report-main" },
     h(
       "header",
       { class: "page-head" },
@@ -249,7 +251,7 @@ export function reportScreen() {
                 ),
             r.sentNote && h("p", { class: "warn-text small" }, r.sentNote),
             h("button", { class: c.hasWebhook ? "btn block" : "btn primary block", onclick: copyMarkdown }, icon("copy", 16), "Copy as text"),
-            p.issueUrl && h("a", { href: p.issueUrl, class: "row gap-xs", onclick: (e: Event) => (e.preventDefault(), api.openUrl(p.issueUrl!).catch((err) => toast(errorText(err), "error"))) }, icon("external", 14), "Open the task tracker"),
+            p.issueUrl && h("a", { href: p.issueUrl, class: "row gap-xs", onclick: (e: Event) => (e.preventDefault(), openLinkOr(p.issueUrl!)) }, icon("external", 14), "Open the task tracker"),
           ),
         ),
   );

@@ -56,7 +56,9 @@ pub struct Step {
 }
 
 pub fn now_ms() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
 }
 
 #[derive(Serialize, Clone, Debug, Default)]
@@ -200,7 +202,12 @@ impl State {
     }
 }
 
-static STATE: Mutex<State> = Mutex::new(State { current: None, busy: None, step_ctl: None, flow: None });
+static STATE: Mutex<State> = Mutex::new(State {
+    current: None,
+    busy: None,
+    step_ctl: None,
+    flow: None,
+});
 static QUITTING: AtomicBool = AtomicBool::new(false);
 
 fn state() -> MutexGuard<'static, State> {
@@ -231,7 +238,11 @@ pub fn busy_except_flow() -> Option<String> {
 }
 
 fn refuse_if_quitting() -> Result<(), String> {
-    if QUITTING.load(Ordering::SeqCst) { Err("The hub is closing.".into()) } else { Ok(()) }
+    if QUITTING.load(Ordering::SeqCst) {
+        Err("The hub is closing.".into())
+    } else {
+        Ok(())
+    }
 }
 
 /// The step that's changing the repo right now, if any. Unlike `busy_with`, the running
@@ -246,13 +257,19 @@ pub fn begin(what: &str, in_flow: bool) -> Result<BusyGuard, String> {
     refuse_if_quitting()?;
     let mut st = state();
     if let Some(job) = st.running_job() {
-        return Err(format!("{job} is still running. Wait for it to finish first."));
+        return Err(format!(
+            "{job} is still running. Wait for it to finish first."
+        ));
     }
     if !in_flow && let Some(flow) = &st.flow {
-        return Err(format!("{flow} is still running. Wait for it to finish first."));
+        return Err(format!(
+            "{flow} is still running. Wait for it to finish first."
+        ));
     }
     if let Some(other) = &st.busy {
-        return Err(format!("{other} is still running. Wait for it to finish first."));
+        return Err(format!(
+            "{other} is still running. Wait for it to finish first."
+        ));
     }
     st.busy = Some(what.to_string());
     Ok(BusyGuard)
@@ -261,12 +278,29 @@ pub fn begin(what: &str, in_flow: bool) -> Result<BusyGuard, String> {
 /// Like `begin`, for a step that may be stopped halfway, like compiling. Cancel and Quit stop
 /// the programs it starts through the returned log. Never use it for a rebase or anything else
 /// that must not be cut off.
-pub fn begin_cancellable(app: &AppHandle, what: &str, in_flow: bool) -> Result<(BusyGuard, Log), String> {
+pub fn begin_cancellable(
+    app: &AppHandle,
+    what: &str,
+    in_flow: bool,
+) -> Result<(BusyGuard, Log), String> {
     let guard = begin(what, in_flow)?;
     // No app on the control: a step's progress goes to the UI through the log, not as a job.
-    let ctl = JobControl::new(Snapshot { title: what.to_string(), ..Default::default() }, None);
+    let ctl = JobControl::new(
+        Snapshot {
+            title: what.to_string(),
+            ..Default::default()
+        },
+        None,
+    );
     state().step_ctl = Some(ctl.clone());
-    Ok((guard, Log { app: Some(app.clone()), job: Some(ctl), addon: None }))
+    Ok((
+        guard,
+        Log {
+            app: Some(app.clone()),
+            job: Some(ctl),
+            addon: None,
+        },
+    ))
 }
 
 /// Marks the start or end of a flow like Update & Launch.
@@ -275,7 +309,9 @@ pub fn set_flow(name: Option<String>) -> Result<(), String> {
     if name.is_some() {
         refuse_if_quitting()?;
         if let Some(other) = st.busy_with() {
-            return Err(format!("{other} is still running. Wait for it to finish first."));
+            return Err(format!(
+                "{other} is still running. Wait for it to finish first."
+            ));
         }
     }
     st.flow = name;
@@ -366,10 +402,14 @@ pub fn start(
     refuse_if_quitting()?;
     let mut st = state();
     if let Some(other) = st.busy.clone().or_else(|| st.flow.clone()) {
-        return Err(format!("{other} is still running. Wait for it to finish first."));
+        return Err(format!(
+            "{other} is still running. Wait for it to finish first."
+        ));
     }
     if let Some(job) = st.running_job() {
-        return Err(format!("{job} is still running. Wait for it or cancel it first."));
+        return Err(format!(
+            "{job} is still running. Wait for it or cancel it first."
+        ));
     }
 
     let snap = Snapshot {
@@ -379,7 +419,16 @@ pub fn start(
         subtitle,
         started: chrono::Local::now().format("%H:%M").to_string(),
         started_ms: now_ms(),
-        steps: steps.into_iter().map(|t| Step { title: t, note: String::new(), state: StepState::Pending, started_ms: None, ended_ms: None }).collect(),
+        steps: steps
+            .into_iter()
+            .map(|t| Step {
+                title: t,
+                note: String::new(),
+                state: StepState::Pending,
+                started_ms: None,
+                ended_ms: None,
+            })
+            .collect(),
         ..Default::default()
     };
     let ctl = JobControl::new(snap.clone(), Some(app.clone()));
@@ -388,7 +437,14 @@ pub fn start(
     crate::log::write_file("job", &format!("{} started", snap.title));
 
     let app = app.clone();
-    let job = Job { ctl: ctl.clone(), log: Log { app: Some(app.clone()), job: Some(ctl.clone()), addon: None } };
+    let job = Job {
+        ctl: ctl.clone(),
+        log: Log {
+            app: Some(app.clone()),
+            job: Some(ctl.clone()),
+            addon: None,
+        },
+    };
     ctl.emit();
     std::thread::spawn(move || {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&job)))
@@ -410,14 +466,31 @@ pub fn start(
                 }
             }
             // Steps still marked running didn't finish.
-            let unfinished = if s.cancelled { StepState::Skipped } else { StepState::Failed };
+            let unfinished = if s.cancelled {
+                StepState::Skipped
+            } else {
+                StepState::Failed
+            };
             let ended = s.ended_ms;
-            for step in s.steps.iter_mut().filter(|st| st.state == StepState::Running) {
+            for step in s
+                .steps
+                .iter_mut()
+                .filter(|st| st.state == StepState::Running)
+            {
                 step.state = unfinished;
                 step.ended_ms = ended;
             }
-            let verdict = if s.ok { "finished" } else if s.cancelled { "was cancelled" } else { "failed" };
-            (format!("{} {verdict}", s.title), s.message.clone().unwrap_or_default())
+            let verdict = if s.ok {
+                "finished"
+            } else if s.cancelled {
+                "was cancelled"
+            } else {
+                "failed"
+            };
+            (
+                format!("{} {verdict}", s.title),
+                s.message.clone().unwrap_or_default(),
+            )
         };
         crate::log::write_file("job", &format!("{title}: {body}"));
         ctl.emit();
@@ -449,7 +522,11 @@ pub fn cancel() {
 /// Forgets a finished job, so its screen goes back to the form.
 pub fn dismiss() {
     let mut st = state();
-    if st.current.as_ref().is_some_and(|j| j.title_if_running().is_none()) {
+    if st
+        .current
+        .as_ref()
+        .is_some_and(|j| j.title_if_running().is_none())
+    {
         st.current = None;
     }
 }
@@ -457,7 +534,11 @@ pub fn dismiss() {
 fn notify_if_hidden(app: &AppHandle, title: &str, body: &str) {
     let visible = app
         .get_webview_window("main")
-        .map(|w| w.is_visible().unwrap_or(true) && w.is_focused().unwrap_or(true) && !w.is_minimized().unwrap_or(false))
+        .map(|w| {
+            w.is_visible().unwrap_or(true)
+                && w.is_focused().unwrap_or(true)
+                && !w.is_minimized().unwrap_or(false)
+        })
         .unwrap_or(true);
     if visible {
         return;
@@ -478,13 +559,21 @@ mod tests {
     fn only_one_thing_changes_the_project_at_a_time() {
         let _serial = lock(&SERIAL);
         let a = begin("Compiling", false).unwrap();
-        assert!(begin("Cleaning build files", false).unwrap_err().contains("Compiling"));
+        assert!(
+            begin("Cleaning build files", false)
+                .unwrap_err()
+                .contains("Compiling")
+        );
         assert!(set_flow(Some("Update & Launch".into())).is_err());
         drop(a);
 
         set_flow(Some("Update & Launch".into())).unwrap();
         // Other work waits for the flow; the flow's own steps go ahead.
-        assert!(begin("Cleaning build files", false).unwrap_err().contains("Update & Launch"));
+        assert!(
+            begin("Cleaning build files", false)
+                .unwrap_err()
+                .contains("Update & Launch")
+        );
         let step = begin("Updating", true).unwrap();
         assert_eq!(busy_with().as_deref(), Some("Updating"));
         drop(step);
@@ -522,7 +611,11 @@ mod tests {
                     })
                 })
                 .collect();
-            let started = handles.into_iter().map(|h| h.join().unwrap()).filter(|ok| *ok).count();
+            let started = handles
+                .into_iter()
+                .map(|h| h.join().unwrap())
+                .filter(|ok| *ok)
+                .count();
             assert_eq!(started, 1);
             assert!(busy_with().is_none());
         }
@@ -546,7 +639,11 @@ mod tests {
         let guard = begin("Compiling", false).unwrap();
         let ctl = JobControl::new(Snapshot::default(), None);
         state().step_ctl = Some(ctl.clone());
-        let log = Log { app: None, job: Some(ctl), addon: None };
+        let log = Log {
+            app: None,
+            job: Some(ctl),
+            addon: None,
+        };
         assert!(log.check_cancel().is_ok());
         cancel();
         assert_eq!(log.check_cancel().unwrap_err(), CANCELLED);
@@ -558,6 +655,9 @@ mod tests {
     fn step_states_and_kinds_keep_their_names_for_the_ui() {
         assert_eq!(serde_json::to_value(StepState::Running).unwrap(), "running");
         assert_eq!(serde_json::to_value(JobKind::TestMap).unwrap(), "testMap");
-        assert_eq!(serde_json::to_value(JobKind::RepairGit).unwrap(), "repairGit");
+        assert_eq!(
+            serde_json::to_value(JobKind::RepairGit).unwrap(),
+            "repairGit"
+        );
     }
 }

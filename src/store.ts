@@ -5,6 +5,14 @@ export type BuiltinScreen = "launch" | "package" | "builds" | "test" | "report" 
 /// Addon pages are `addon:<addon id>:<page id>`.
 export type Screen = BuiltinScreen | `addon:${string}`;
 
+function readCollapsed(): boolean {
+  try {
+    return localStorage.getItem("hub:sidebar-collapsed") === "1";
+  } catch {
+    return false;
+  }
+}
+
 export const store = {
   project: null as ProjectInfo | null,
   projectError: null as string | null,
@@ -32,10 +40,14 @@ export const store = {
   /// Names of the addon steps running, like "Pushing". The backend runs one at a time.
   steps: [] as string[],
   swapperOpen: false,
+  /// The sidebar shows only icons. Kept on this computer.
+  sidebarCollapsed: readCollapsed(),
   /// Installed addons, and what the project needs that couldn't be installed.
   addons: [] as AddonInfo[],
   addonNotice: null as string | null,
   nextcloud: null as NextcloudStatus | null,
+  /** Build downloads are running, which the sidebar shows on Builds. */
+  downloading: false,
   connecting: false,
   /// Increases with every project load, so answers for a previous project can be dropped.
   gen: 0,

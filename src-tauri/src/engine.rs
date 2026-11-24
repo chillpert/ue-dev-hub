@@ -62,27 +62,40 @@ impl Engine {
 
     /// Engines built from source can build Test and Debug targets; the Epic launcher's can't.
     pub fn is_source_build(&self) -> bool {
-        self.source == Source::SourceBuild || !self.path.join("Engine/Build/InstalledBuild.txt").is_file()
+        self.source == Source::SourceBuild
+            || !self.path.join("Engine/Build/InstalledBuild.txt").is_file()
     }
 
     /// The engine's bundled .NET SDK, found the way `GetDotnetPath.bat` finds it.
     pub fn bundled_dotnet(&self) -> Option<DotNet> {
         let base = self.path.join("Engine/Binaries/ThirdParty/DotNet");
         let arch = if cfg!(windows) {
-            if std::env::var("PROCESSOR_ARCHITECTURE").is_ok_and(|a| a == "ARM64") { "win-arm64" } else { "win-x64" }
+            if std::env::var("PROCESSOR_ARCHITECTURE").is_ok_and(|a| a == "ARM64") {
+                "win-arm64"
+            } else {
+                "win-x64"
+            }
         } else if cfg!(target_arch = "aarch64") {
             "linux-arm64"
         } else {
             "linux-x64"
         };
-        let exe = if cfg!(windows) { "dotnet.exe" } else { "dotnet" };
+        let exe = if cfg!(windows) {
+            "dotnet.exe"
+        } else {
+            "dotnet"
+        };
         // GetDotnetPath.bat names the exact version the engine wants; fall back to the newest folder.
-        let wanted = std::fs::read_to_string(self.path.join("Engine/Build/BatchFiles/GetDotnetPath.bat"))
-            .ok()
-            .and_then(|s| {
-                s.lines()
-                    .find_map(|l| l.trim().strip_prefix("set UE_DOTNET_VERSION=").map(|v| v.trim().to_string()))
-            });
+        let wanted =
+            std::fs::read_to_string(self.path.join("Engine/Build/BatchFiles/GetDotnetPath.bat"))
+                .ok()
+                .and_then(|s| {
+                    s.lines().find_map(|l| {
+                        l.trim()
+                            .strip_prefix("set UE_DOTNET_VERSION=")
+                            .map(|v| v.trim().to_string())
+                    })
+                });
         let mut versions: Vec<String> = std::fs::read_dir(&base)
             .ok()?
             .flatten()
@@ -90,7 +103,9 @@ impl Engine {
             .map(|e| e.file_name().to_string_lossy().to_string())
             .collect();
         versions.sort_by_key(|v| crate::config::parse_version(v));
-        let version = wanted.filter(|w| versions.contains(w)).or_else(|| versions.pop())?;
+        let version = wanted
+            .filter(|w| versions.contains(w))
+            .or_else(|| versions.pop())?;
         let dir = base.join(&version).join(arch);
         dir.join(exe).is_file().then_some(DotNet { version, dir })
     }
@@ -102,7 +117,9 @@ impl Engine {
         if std::env::var("UE_USE_SYSTEM_DOTNET").is_ok_and(|v| v == "1") {
             return;
         }
-        let Some(dn) = self.bundled_dotnet() else { return };
+        let Some(dn) = self.bundled_dotnet() else {
+            return;
+        };
         // Built on the PATH a started program gets, so an AppImage's own folders stay out of it.
         let path = crate::proc::child_var("PATH").unwrap_or_default();
         let mut paths = vec![dn.dir.clone()];
@@ -118,7 +135,8 @@ impl Engine {
 
     pub fn ubt(&self) -> PathBuf {
         if cfg!(windows) {
-            self.path.join("Engine/Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.exe")
+            self.path
+                .join("Engine/Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.exe")
         } else {
             self.path.join("Engine/Build/BatchFiles/Linux/Build.sh")
         }
@@ -151,11 +169,19 @@ pub fn locate(project: &Project, settings: &Settings) -> Option<Engine> {
     let registry = registry_path(version).filter(|p| is_engine_root(p));
     let found = |path: PathBuf, source| Some(Engine { path, source });
 
-    if let Some(p) = settings.engine_paths.get(version).filter(|p| is_engine_root(p)) {
+    if let Some(p) = settings
+        .engine_paths
+        .get(version)
+        .filter(|p| is_engine_root(p))
+    {
         return found(p.clone(), Source::Settings);
     }
     if let Some(p) = registry {
-        let source = if is_source_build_id(version) { Source::SourceBuild } else { Source::Registry };
+        let source = if is_source_build_id(version) {
+            Source::SourceBuild
+        } else {
+            Source::Registry
+        };
         return found(p, source);
     }
     if is_source_build_id(version) {
@@ -253,14 +279,19 @@ fn engine_has_version(engine: &Path, version: &str) -> bool {
         .ok()
         .and_then(|text| build_version(&text))
         .zip(crate::config::parse_version(version))
-        .is_some_and(|((major, minor), (want_major, want_minor, _))| major == want_major && minor == want_minor)
+        .is_some_and(|((major, minor), (want_major, want_minor, _))| {
+            major == want_major && minor == want_minor
+        })
 }
 
 /// Major and minor version from an engine's `Build.version` file.
 #[cfg_attr(windows, allow(dead_code))]
 pub(crate) fn build_version(json: &str) -> Option<(u64, u64)> {
     let v: serde_json::Value = serde_json::from_str(json).ok()?;
-    Some((v.get("MajorVersion")?.as_u64()?, v.get("MinorVersion")?.as_u64()?))
+    Some((
+        v.get("MajorVersion")?.as_u64()?,
+        v.get("MinorVersion")?.as_u64()?,
+    ))
 }
 
 /// Whether an engine folder called `name` is likely `version`: `UE_5.8`, or how Epic's Linux
@@ -271,14 +302,20 @@ pub(crate) fn engine_folder_matches(name: &str, version: &str) -> bool {
         return true;
     }
     name.strip_prefix("Linux_Unreal_Engine_")
-        .is_some_and(|rest| rest == version || rest.strip_prefix(version).is_some_and(|patch| patch.starts_with('.')))
+        .is_some_and(|rest| {
+            rest == version
+                || rest
+                    .strip_prefix(version)
+                    .is_some_and(|patch| patch.starts_with('.'))
+        })
 }
 
 /// The Epic Games Launcher keeps a list of everything it installed in `LauncherInstalled.dat`.
 fn launcher_manifest_path(version: &str) -> Option<PathBuf> {
     let program_data = std::env::var_os("ProgramData")?;
     let file = PathBuf::from(program_data).join(r"Epic\UnrealEngineLauncher\LauncherInstalled.dat");
-    let json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()?;
+    let json: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()?;
     let app_name = format!("UE_{version}");
     json.get("InstallationList")?
         .as_array()?
@@ -304,7 +341,14 @@ fn search_common_folders(version: &str) -> Option<PathBuf> {
                 continue;
             }
             let drive = PathBuf::from(root);
-            for parent in ["Program Files\\Epic Games", "Epic Games", "Epic", "EpicGames", "Unreal", ""] {
+            for parent in [
+                "Program Files\\Epic Games",
+                "Epic Games",
+                "Epic",
+                "EpicGames",
+                "Unreal",
+                "",
+            ] {
                 candidates.push(drive.join(parent).join(&folder));
             }
         }
@@ -313,7 +357,21 @@ fn search_common_folders(version: &str) -> Option<PathBuf> {
         // the person's choosing.
         let mut parents = vec![];
         if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
-            for parent in ["", "Epic", "Epic Games", "Unreal", "UnrealEngine", "Engines", "dev", "src", "Repos", "repos", "Downloads", "Applications", "Games"] {
+            for parent in [
+                "",
+                "Epic",
+                "Epic Games",
+                "Unreal",
+                "UnrealEngine",
+                "Engines",
+                "dev",
+                "src",
+                "Repos",
+                "repos",
+                "Downloads",
+                "Applications",
+                "Games",
+            ] {
                 parents.push(home.join(parent));
             }
             candidates.push(home.join("UnrealEngine"));
@@ -322,13 +380,26 @@ fn search_common_folders(version: &str) -> Option<PathBuf> {
         candidates.push(PathBuf::from("/opt/UnrealEngine"));
         let mut matching = vec![];
         for parent in parents {
-            let Ok(entries) = std::fs::read_dir(&parent) else { continue };
-            matching.extend(entries.flatten().filter(|e| engine_folder_matches(&e.file_name().to_string_lossy(), version)).map(|e| e.path()));
+            let Ok(entries) = std::fs::read_dir(&parent) else {
+                continue;
+            };
+            matching.extend(
+                entries
+                    .flatten()
+                    .filter(|e| engine_folder_matches(&e.file_name().to_string_lossy(), version))
+                    .map(|e| e.path()),
+            );
         }
         // The newest patch first.
         matching.sort_by_key(|p| {
-            let name = p.file_name().unwrap_or_default().to_string_lossy().to_string();
-            std::cmp::Reverse(crate::config::parse_version(name.rsplit('_').next().unwrap_or("")))
+            let name = p
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_string();
+            std::cmp::Reverse(crate::config::parse_version(
+                name.rsplit('_').next().unwrap_or(""),
+            ))
         });
         candidates.splice(0..0, matching);
     }
@@ -364,18 +435,36 @@ mod tests {
     fn finds_the_version_the_engine_asks_for() {
         let root = std::env::temp_dir().join(format!("ue-dev-hub-engine-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        let arch = if cfg!(windows) { "win-x64" } else { "linux-x64" };
-        let exe = if cfg!(windows) { "dotnet.exe" } else { "dotnet" };
+        let arch = if cfg!(windows) {
+            "win-x64"
+        } else {
+            "linux-x64"
+        };
+        let exe = if cfg!(windows) {
+            "dotnet.exe"
+        } else {
+            "dotnet"
+        };
         for v in ["8.0", "10.0"] {
-            let d = root.join("Engine/Binaries/ThirdParty/DotNet").join(v).join(arch);
+            let d = root
+                .join("Engine/Binaries/ThirdParty/DotNet")
+                .join(v)
+                .join(arch);
             std::fs::create_dir_all(&d).unwrap();
             std::fs::write(d.join(exe), b"").unwrap();
         }
         let bat = root.join("Engine/Build/BatchFiles");
         std::fs::create_dir_all(&bat).unwrap();
-        std::fs::write(bat.join("GetDotnetPath.bat"), "rem\r\nset UE_DOTNET_VERSION=8.0\r\n").unwrap();
+        std::fs::write(
+            bat.join("GetDotnetPath.bat"),
+            "rem\r\nset UE_DOTNET_VERSION=8.0\r\n",
+        )
+        .unwrap();
 
-        let e = Engine { path: root.clone(), source: Source::Settings };
+        let e = Engine {
+            path: root.clone(),
+            source: Source::Settings,
+        };
         assert_eq!(e.bundled_dotnet().unwrap().version, "8.0");
         // Without the script, the newest folder wins.
         std::fs::remove_file(bat.join("GetDotnetPath.bat")).unwrap();
@@ -388,7 +477,10 @@ mod tests {
         let ini = "[Installations]\r\n{1A2B-3C}=/home/a/UnrealEngine\r\n; old=/nowhere\r\nMy 5.8 = \"/opt/UE 5.8\"\r\nempty=\r\n\r\n[Other]\r\nx=/y\r\n";
         assert_eq!(
             install_ini_entries(ini),
-            vec![("{1A2B-3C}".to_string(), "/home/a/UnrealEngine".to_string()), ("My 5.8".to_string(), "/opt/UE 5.8".to_string())]
+            vec![
+                ("{1A2B-3C}".to_string(), "/home/a/UnrealEngine".to_string()),
+                ("My 5.8".to_string(), "/opt/UE 5.8".to_string())
+            ]
         );
         assert!(install_ini_entries("x=/y").is_empty());
     }

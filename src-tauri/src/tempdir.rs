@@ -16,7 +16,10 @@ impl TempDir {
         static COUNTER: AtomicU64 = AtomicU64::new(0);
         let mut last = None;
         for _ in 0..16 {
-            let name = format!("{prefix}-{:016x}", random(COUNTER.fetch_add(1, Ordering::Relaxed)));
+            let name = format!(
+                "{prefix}-{:016x}",
+                random(COUNTER.fetch_add(1, Ordering::Relaxed))
+            );
             let dir = parent.join(name);
             // `create_dir` fails if the folder exists, so nobody can have prepared it.
             match create_private(&dir) {
@@ -25,7 +28,10 @@ impl TempDir {
                 Err(e) => return Err(format!("Couldn't make a temporary folder: {e}")),
             }
         }
-        Err(format!("Couldn't make a temporary folder: {}", last.map(|e| e.to_string()).unwrap_or_default()))
+        Err(format!(
+            "Couldn't make a temporary folder: {}",
+            last.map(|e| e.to_string()).unwrap_or_default()
+        ))
     }
 
     pub fn path(&self) -> &Path {
@@ -63,7 +69,11 @@ fn random(n: u64) -> u64 {
     use std::hash::{BuildHasher, Hasher};
     let mut h = std::collections::hash_map::RandomState::new().build_hasher();
     h.write_u64(n);
-    h.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos()));
+    h.write_u128(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos()),
+    );
     h.write_u32(std::process::id());
     h.finish()
 }
@@ -81,7 +91,10 @@ mod tests {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            assert_eq!(std::fs::metadata(a.path()).unwrap().permissions().mode() & 0o777, 0o700);
+            assert_eq!(
+                std::fs::metadata(a.path()).unwrap().permissions().mode() & 0o777,
+                0o700
+            );
         }
         let path = a.path().to_path_buf();
         std::fs::write(path.join("x"), b"x").unwrap();

@@ -1,6 +1,6 @@
 [package]
 name = "ue-dev-hub"
-version = "0.1.0"
+version = "0.2.0"
 description = "Desktop hub for Unreal Engine projects that use Git"
 authors = ["chillpert"]
 license = "MIT"
@@ -20,7 +20,9 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["tray-icon"] }
+# Names UnrealBuildTool's build lock the way the engine does (see ubtlock.rs).
+blake3 = "1"
+tauri = { version = "2", features = ["tray-icon", "unstable"] }
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -39,6 +41,7 @@ minisign-verify = "0.3.0"
 base64 = "0.23.1"
 sha2 = "0.11.1"
 ue-dev-hub-addon = { path = "../addon-sdk" }
+tauri-plugin-deep-link = "2"
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

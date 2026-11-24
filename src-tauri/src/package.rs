@@ -26,6 +26,23 @@ pub struct Options {
     /// Upload the zip to the team's Nextcloud when done. Needs `zip`.
     #[serde(default)]
     pub upload: bool,
+    /// "Development", "Test" or "Shipping" (the default). Builds for players are always Shipping.
+    #[serde(default)]
+    pub build_type: Option<String>,
+    /// A note for the team, kept in the build's `<build>.json` when `upload.build_info` is on.
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+impl Options {
+    /// The configuration to build: the one asked for, Shipping for players and by default.
+    pub fn build_type(&self) -> &str {
+        if self.for_players {
+            "Shipping"
+        } else {
+            self.build_type.as_deref().unwrap_or("Shipping")
+        }
+    }
 }
 
 #[derive(Serialize, Clone)]
@@ -40,26 +57,238 @@ pub struct BuildEntry {
     pub exe: Option<PathBuf>,
     /// Internal builds are named InternalOnly-...
     pub for_players: bool,
+    /// "Development", "Test" or "Shipping", when the game's files say which.
+    pub build_type: Option<&'static str>,
+    /// The note in the build's `<build>.json`, if it has one.
+    pub note: Option<String>,
+    /// The branch and commit it was made from, from `<build>.json`.
+    pub branch: Option<String>,
+    pub commit: Option<String>,
+    /// When it was packaged (RFC 3339), from `<build>.json`.
+    pub created_at: Option<String>,
+    /// When it was downloaded from Nextcloud (seconds since the epoch), for builds that were.
+    pub downloaded_at: Option<i64>,
+    /// When Play last started it (seconds since the epoch).
+    pub played_at: Option<i64>,
+    /// When its folder was made here (seconds since the epoch): unpacked or packaged.
+    pub folder_created: Option<i64>,
+    /// When the game in it was last written (seconds since the epoch). Unzipping keeps file
+    /// times, so this is close to when it was packaged.
+    pub exe_modified: Option<i64>,
 }
 
+fn epoch(t: std::io::Result<std::time::SystemTime>) -> Option<i64> {
+    t.ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .map(|d| d.as_secs() as i64)
+}
+
+/// Marked a build folder as downloaded, with when, before the hub kept that in its settings.
+pub const DOWNLOADED_MARK: &str = ".ue-dev-hub-downloaded";
+
+/// Deletes a build folder from the builds folder: the game, its zip and its `<build>.json`.
+/// Never anything outside the builds folder.
+pub fn delete_build(project: &Project, path: &Path) -> Result<String, String> {
+    let build = builds(project)
+        .into_iter()
+        .find(|b| crate::settings::same_path(&b.path, path))
+        .ok_or("That build isn't in the project's builds folder.")?;
+    let name = build.name.clone();
+    if name.is_empty()
+        || name.starts_with('.')
+        || name.contains(['/', '\\', ':'])
+        || name.contains("..")
+    {
+        return Err("That isn't a build folder.".into());
+    }
+    let dir = project.builds_dir().join(&name);
+    if !dir.is_dir()
+        || build
+            .path
+            .parent()
+            .map(|p| crate::settings::same_path(p, &project.builds_dir()))
+            != Some(true)
+    {
+        return Err("That build isn't in the project's builds folder.".into());
+    }
+    std::fs::remove_dir_all(&dir).map_err(|e| {
+        // 32: another program has a file open; 5: access denied, also what a running game causes.
+        if matches!(e.raw_os_error(), Some(32) | Some(5)) || e.kind() == std::io::ErrorKind::PermissionDenied {
+            format!("Couldn't delete {name}: its files are in use. Close the game first, then try again.")
+        } else {
+            format!("Couldn't delete {name}: {e}")
+        }
+    })?;
+    Ok(name)
+}
+
+/// What `<build>.json` says about a build, for scripts that announce or sort builds. Fields can
+/// be added in the same schema; a reader ignores the ones it doesn't know.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct BuildInfo {
+    pub schema: u32,
+    pub project: String,
+    /// The build's name, which is also the zip's and this file's name without the extension.
+    pub build: String,
+    pub zip: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub platform: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub configuration: Option<String>,
+    #[serde(default)]
+    pub for_players: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    #[serde(default)]
+    pub hub: String,
+}
+
+/// A note is one paragraph or a few lines; longer text is cut, so a pasted log can't end up in
+/// the team's channel.
+const MAX_NOTE: usize = 1000;
+
+fn clean_note(note: Option<&str>) -> Option<String> {
+    let note = note?.trim().replace("\r\n", "\n");
+    if note.is_empty() {
+        return None;
+    }
+    Some(if note.chars().count() > MAX_NOTE {
+        note.chars()
+            .take(MAX_NOTE)
+            .collect::<String>()
+            .trim_end()
+            .to_string()
+            + "..."
+    } else {
+        note
+    })
+}
+
+/// `<build>/<build>.json`, next to the zip.
+pub fn build_info_path(build: &Path) -> PathBuf {
+    let name = build
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    build.join(format!("{name}.json"))
+}
+
+pub fn read_build_info(build: &Path) -> Option<BuildInfo> {
+    serde_json::from_str(&std::fs::read_to_string(build_info_path(build)).ok()?).ok()
+}
+
+/// Writes the build's `<build>.json`. What's already in it (branch, commit, when it was made)
+/// stays: those describe the build, not the moment of writing. `note` replaces the old note.
+pub fn write_build_info(
+    project: &Project,
+    build: &Path,
+    configuration: Option<&str>,
+    for_players: bool,
+    note: Option<&str>,
+    fresh: bool,
+) -> Result<PathBuf, String> {
+    let name = build
+        .file_name()
+        .ok_or("That isn't a build folder.")?
+        .to_string_lossy()
+        .to_string();
+    let old = if fresh { None } else { read_build_info(build) };
+    let git = |args: &[&str]| {
+        project
+            .git(args)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty() && s != "HEAD")
+    };
+    let info = BuildInfo {
+        schema: 1,
+        project: project.name.clone(),
+        build: name.clone(),
+        zip: format!("{name}.zip"),
+        platform: Some(engine::platform().to_string()),
+        configuration: configuration
+            .map(str::to_string)
+            .or_else(|| old.as_ref().and_then(|o| o.configuration.clone())),
+        for_players,
+        // A build made earlier keeps its own branch and commit; only a new one asks Git.
+        branch: if fresh {
+            git(&["rev-parse", "--abbrev-ref", "HEAD"])
+        } else {
+            old.as_ref().and_then(|o| o.branch.clone())
+        },
+        commit: if fresh {
+            git(&["rev-parse", "--short", "HEAD"])
+        } else {
+            old.as_ref().and_then(|o| o.commit.clone())
+        },
+        created_at: old.as_ref().and_then(|o| o.created_at.clone()).or_else(|| {
+            Some(chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false))
+        }),
+        note: clean_note(note),
+        hub: env!("CARGO_PKG_VERSION").to_string(),
+    };
+    let path = build_info_path(build);
+    let text = serde_json::to_string_pretty(&info).map_err(|e| e.to_string())?;
+    std::fs::write(&path, text + "\n")
+        .map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
+    Ok(path)
+}
 
 /// Packaged builds, newest first.
 pub fn builds(project: &Project) -> Vec<BuildEntry> {
-    let Ok(entries) = std::fs::read_dir(project.builds_dir()) else { return vec![] };
+    let Ok(entries) = std::fs::read_dir(project.builds_dir()) else {
+        return vec![];
+    };
     let mut builds: Vec<BuildEntry> = entries
         .flatten()
-        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        // Hidden folders aren't builds: downloads in progress wait in .downloads.
+        .filter(|e| {
+            e.file_type().is_ok_and(|t| t.is_dir())
+                && !e.file_name().to_string_lossy().starts_with('.')
+        })
         .map(|e| {
             let name = e.file_name().to_string_lossy().to_string();
-            let modified = e
-                .metadata()
-                .and_then(|m| m.modified())
+            let meta = e.metadata();
+            let modified = meta
+                .as_ref()
                 .ok()
-                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                .map_or(0, |d| d.as_secs() as i64);
+                .and_then(|m| epoch(m.modified()))
+                .unwrap_or(0);
+            let folder_created = meta.as_ref().ok().and_then(|m| epoch(m.created()));
             let zip = Some(e.path().join(format!("{name}.zip"))).filter(|z| z.is_file());
             let exe = find_exe(project, &e.path());
-            BuildEntry { for_players: !name.starts_with("InternalOnly-"), name, path: e.path(), modified, zip, exe }
+            let build_type = build_type_of(project, &e.path());
+            let info = read_build_info(&e.path()).unwrap_or_default();
+            let downloaded_at = std::fs::read_to_string(e.path().join(DOWNLOADED_MARK))
+                .ok()
+                .and_then(|s| s.trim().parse().ok());
+            BuildEntry {
+                for_players: !name.starts_with("InternalOnly-"),
+                name,
+                path: e.path(),
+                modified,
+                zip,
+                build_type,
+                note: info.note,
+                branch: info.branch,
+                commit: info.commit,
+                created_at: info.created_at,
+                downloaded_at,
+                played_at: None,
+                folder_created,
+                exe_modified: exe
+                    .as_ref()
+                    .and_then(|x| std::fs::metadata(x).ok())
+                    .and_then(|m| epoch(m.modified())),
+                exe,
+            }
         })
         .collect();
     builds.sort_by_key(|b| std::cmp::Reverse(b.modified));
@@ -69,10 +298,46 @@ pub fn builds(project: &Project) -> Vec<BuildEntry> {
 /// The game in a packaged build: `<build>/<build>/<Project>.exe`, or older layouts.
 pub fn find_exe(project: &Project, build: &Path) -> Option<PathBuf> {
     let name = build.file_name()?.to_string_lossy().to_string();
-    [build.join(&name), build.join(platform_folder()), build.to_path_buf()]
-        .iter()
-        .flat_map(|dir| game_candidates(dir, &project.name, "Shipping", cfg!(windows)))
-        .find(|p| p.is_file())
+    [
+        build.join(&name),
+        build.join(platform_folder()),
+        build.to_path_buf(),
+    ]
+    .iter()
+    .flat_map(|dir| game_candidates(dir, &project.name, "Shipping", cfg!(windows)))
+    .find(|p| p.is_file())
+}
+
+/// Which configuration a packaged build is, from the name of its game program.
+fn build_type_of(project: &Project, build: &Path) -> Option<&'static str> {
+    let name = build.file_name()?.to_string_lossy().to_string();
+    let (platform, ext) = if cfg!(windows) {
+        ("Win64", ".exe")
+    } else {
+        ("Linux", "")
+    };
+    [
+        build.join(&name),
+        build.join(platform_folder()),
+        build.to_path_buf(),
+    ]
+    .iter()
+    .find_map(|dir| {
+        let binaries = dir.join(&project.name).join("Binaries").join(platform);
+        ["Shipping", "Test"]
+            .into_iter()
+            .find(|t| {
+                binaries
+                    .join(format!("{}-{platform}-{t}{ext}", project.name))
+                    .is_file()
+            })
+            .or_else(|| {
+                binaries
+                    .join(format!("{}{ext}", project.name))
+                    .is_file()
+                    .then_some("Development")
+            })
+    })
 }
 
 /// Where the game can be in a staged platform folder (`Windows/` or `Linux/`), most likely first.
@@ -81,10 +346,27 @@ pub fn find_exe(project: &Project, build: &Path) -> Option<PathBuf> {
 /// `<Project>.exe` on Windows, a `<Project>.sh` script on Linux. The real program is in
 /// `<Project>/Binaries/<Platform>/`, named `<Project>` for Development and
 /// `<Project>-<Platform>-<Configuration>` otherwise.
-pub(crate) fn game_candidates(dir: &Path, project: &str, build_type: &str, windows: bool) -> Vec<PathBuf> {
-    let (platform, ext) = if windows { ("Win64", ".exe") } else { ("Linux", "") };
-    let binary = if build_type == "Development" { project.to_string() } else { format!("{project}-{platform}-{build_type}") };
-    let real = dir.join(project).join("Binaries").join(platform).join(format!("{binary}{ext}"));
+pub(crate) fn game_candidates(
+    dir: &Path,
+    project: &str,
+    build_type: &str,
+    windows: bool,
+) -> Vec<PathBuf> {
+    let (platform, ext) = if windows {
+        ("Win64", ".exe")
+    } else {
+        ("Linux", "")
+    };
+    let binary = if build_type == "Development" {
+        project.to_string()
+    } else {
+        format!("{project}-{platform}-{build_type}")
+    };
+    let real = dir
+        .join(project)
+        .join("Binaries")
+        .join(platform)
+        .join(format!("{binary}{ext}"));
     if windows {
         let mut out = vec![];
         if build_type != "Development" {
@@ -109,28 +391,41 @@ pub(crate) fn game_command(exe: &Path) -> std::process::Command {
     }
 }
 
-/// Starts a packaged build. `build` must be a folder in the project's builds folder.
-pub fn run_build(project: &Project, build: &Path) -> Result<(), String> {
+/// Starts a packaged build with `args`, like "-trace=default". `build` must be a folder in the
+/// project's builds folder.
+pub fn run_build(project: &Project, build: &Path, args: &str) -> Result<(), String> {
     let dir = project.builds_dir();
-    let inside = build.canonicalize().ok().zip(dir.canonicalize().ok()).is_some_and(|(b, d)| b.starts_with(&d) && b != d);
+    let inside = build
+        .canonicalize()
+        .ok()
+        .zip(dir.canonicalize().ok())
+        .is_some_and(|(b, d)| b.starts_with(&d) && b != d);
     if !inside {
         return Err("That build isn't in the project's builds folder.".into());
     }
-    let exe = find_exe(project, build).ok_or("This build has no game to start. It may be unfinished or only zipped.")?;
+    let exe = find_exe(project, build)
+        .ok_or("This build has no game to start. It may be unfinished or only zipped.")?;
     refuse_if_tracked(project, build)?;
     let mut cmd = game_command(&exe);
-    cmd.current_dir(exe.parent().unwrap());
+    cmd.args(crate::testmap::split_args(args))
+        .current_dir(exe.parent().unwrap());
     proc::spawn_detached(cmd)
 }
 
 /// Whether Git has files in `dir`, which then came with the repository instead of being built on
 /// this computer.
 pub fn tracked(project: &Project, dir: &Path) -> bool {
-    let (Ok(dir), Ok(root)) = (dir.canonicalize(), project.root.canonicalize()) else { return false };
-    let Ok(rel) = dir.strip_prefix(&root) else { return false };
+    let (Ok(dir), Ok(root)) = (dir.canonicalize(), project.root.canonicalize()) else {
+        return false;
+    };
+    let Ok(rel) = dir.strip_prefix(&root) else {
+        return false;
+    };
     let rel = rel.to_string_lossy().replace('\\', "/");
     let rel = if rel.is_empty() { ".".to_string() } else { rel };
-    project.git(&["ls-files", "--recurse-submodules", "--", &rel]).is_some_and(|o| !o.trim().is_empty())
+    project
+        .git(&["ls-files", "--recurse-submodules", "--", &rel])
+        .is_some_and(|o| !o.trim().is_empty())
 }
 
 /// Builds are only started when they were made here: a repository could commit a "build" with
@@ -144,23 +439,37 @@ pub fn refuse_if_tracked(project: &Project, dir: &Path) -> Result<(), String> {
 
 /// Zips a finished build folder for uploading: the folder inside it with the game.
 pub fn zip_build(log: &Log, build: &Path, name: &str) -> Result<PathBuf, String> {
-    let inner = [name.to_string(), platform_folder().to_string()].into_iter().find(|n| build.join(n).is_dir()).ok_or("This build has no game folder to zip.")?;
+    let inner = [name.to_string(), platform_folder().to_string()]
+        .into_iter()
+        .find(|n| build.join(n).is_dir())
+        .ok_or("This build has no game folder to zip.")?;
     zip(log, build, &inner, name)
 }
 
-pub fn start(app: &AppHandle, project: Project, engine: Engine, opts: Options) -> Result<Snapshot, String> {
+pub fn start(
+    app: &AppHandle,
+    project: Project,
+    engine: Engine,
+    opts: Options,
+) -> Result<Snapshot, String> {
     if proc::editor_running_for(&project.uproject) {
         return Err("Unreal Editor is open. Save your work and close it first.".into());
     }
     // Only when Wwise is installed; the Package screen says it's skipped otherwise.
-    let soundbanks = opts.soundbanks && project.config.requirements.wwise.is_some() && wwise::console(&project).is_some();
+    let soundbanks = opts.soundbanks
+        && project.config.requirements.wwise.is_some()
+        && wwise::console(&project).is_some();
     let mut steps = vec!["Compile the editor".to_string()];
     let i_sound = soundbanks.then(|| {
         steps.push("Generate Wwise soundbanks".into());
         steps.len() - 1
     });
     let i_light = steps.len();
-    steps.push(if opts.bake_maps.is_empty() { "Skip lighting".into() } else { "Bake lighting".into() });
+    steps.push(if opts.bake_maps.is_empty() {
+        "Skip lighting".into()
+    } else {
+        "Bake lighting".into()
+    });
     let i_cook = steps.len();
     steps.push("Cook and package".into());
     let i_zip = opts.zip.then(|| {
@@ -172,76 +481,168 @@ pub fn start(app: &AppHandle, project: Project, engine: Engine, opts: Options) -
         steps.push("Upload to Nextcloud".into());
         steps.len() - 1
     });
-    let state_dir = tauri::Manager::path(app).app_config_dir().unwrap_or_else(|_| std::env::temp_dir());
+    let state_dir = tauri::Manager::path(app)
+        .app_config_dir()
+        .unwrap_or_else(|_| std::env::temp_dir());
 
-    let subtitle = if opts.for_players { "Public build" } else { "Internal testing build" };
-    jobs::start(app, jobs::JobKind::Package, "Packaging".into(), subtitle.into(), steps, move |job| {
-        let log = &job.log;
+    let build_type = opts.build_type().to_string();
+    if !crate::testmap::BUILD_TYPES.contains(&build_type.as_str()) {
+        return Err(format!("Unknown build configuration {build_type}."));
+    }
+    if build_type == "Test" && !engine.is_source_build() {
+        return Err(
+            "Test builds need an engine built from source. Pick Development or Shipping.".into(),
+        );
+    }
+    let subtitle = if opts.for_players {
+        "Public build".to_string()
+    } else {
+        format!("Internal testing build, {build_type}")
+    };
+    jobs::start(
+        app,
+        jobs::JobKind::Package,
+        "Packaging".into(),
+        subtitle,
+        steps,
+        move |job| {
+            let log = &job.log;
 
-        job.running(0, "So the cook matches your C++");
-        compile(job, &project, &engine, 0)?;
+            job.running(0, "So the cook matches your C++");
+            compile(job, &project, &engine, 0)?;
 
-        if let Some(i) = i_sound {
-            job.running(i, "For Windows");
-            match wwise::generate(log, &project) {
-                Ok(()) => job.done(i, "Done"),
-                // Old soundbanks are better than no build.
-                Err(e) => {
-                    log.info(format!("{e} Packaging continues with the soundbanks already there."));
-                    job.failed(i, "Failed, using the existing soundbanks");
+            if let Some(i) = i_sound {
+                job.running(i, "For Windows");
+                match wwise::generate(log, &project) {
+                    Ok(()) => job.done(i, "Done"),
+                    // Old soundbanks are better than no build.
+                    Err(e) => {
+                        log.info(format!(
+                            "{e} Packaging continues with the soundbanks already there."
+                        ));
+                        job.failed(i, "Failed, using the existing soundbanks");
+                    }
                 }
             }
-        }
-        log.check_cancel()?;
+            log.check_cancel()?;
 
-        if opts.bake_maps.is_empty() {
-            job.skipped(i_light, "Uses the lighting already in the maps");
-        } else {
-            let n = opts.bake_maps.len();
-            job.running(i_light, format!("{n} map{} at {} quality", if n == 1 { "" } else { "s" }, opts.quality));
-            lighting::bake(log, &project, &engine, &opts.bake_maps, &opts.quality)?;
-            job.done(i_light, format!("{n} map{} baked", if n == 1 { "" } else { "s" }));
-        }
+            if opts.bake_maps.is_empty() {
+                job.skipped(i_light, "Uses the lighting already in the maps");
+            } else {
+                let n = opts.bake_maps.len();
+                job.running(
+                    i_light,
+                    format!(
+                        "{n} map{} at {} quality",
+                        if n == 1 { "" } else { "s" },
+                        opts.quality
+                    ),
+                );
+                lighting::bake(log, &project, &engine, &opts.bake_maps, &opts.quality)?;
+                job.done(
+                    i_light,
+                    format!("{n} map{} baked", if n == 1 { "" } else { "s" }),
+                );
+            }
 
-        job.running(i_cook, if opts.for_players { "Shipping, for distribution" } else { "Shipping, with debug info" });
-        let (out_dir, folder_name, inner) = cook_and_package(job, &project, &engine, opts.for_players, i_cook)?;
-        job.set_output(out_dir.clone());
-        job.done(i_cook, format!("Saved to {}", out_dir.display()));
-
-        let mut zipped = None;
-        if let Some(i) = i_zip {
-            let tool = if proc::seven_zip().is_some() { "7-Zip" } else if cfg!(windows) { "Windows tar" } else { "zip" };
-            job.running(i, tool);
-            match zip(log, &out_dir, &inner, &folder_name) {
-                Ok(z) => {
-                    job.done(i, format!("{}", z.file_name().unwrap_or_default().to_string_lossy()));
-                    zipped = Some(z);
+            job.running(
+                i_cook,
+                if opts.for_players {
+                    "Shipping, for distribution".to_string()
+                } else {
+                    format!("{build_type}, with debug info")
+                },
+            );
+            let (out_dir, folder_name, inner) = cook_and_package(
+                job,
+                &project,
+                &engine,
+                opts.for_players,
+                &build_type,
+                i_cook,
+            )?;
+            job.set_output(out_dir.clone());
+            job.done(i_cook, format!("Saved to {}", out_dir.display()));
+            let info = if project.config.upload.build_info {
+                match write_build_info(
+                    &project,
+                    &out_dir,
+                    Some(&build_type),
+                    opts.for_players,
+                    opts.note.as_deref(),
+                    true,
+                ) {
+                    Ok(p) => Some(p),
+                    Err(e) => {
+                        log.info(format!("{e} The build is fine, it just has no build info."));
+                        None
+                    }
                 }
-                Err(e) => {
-                    job.failed(i, "The build is there, just not zipped");
-                    return Err(format!("{e} The uncompressed build is in {}.", out_dir.display()));
+            } else {
+                None
+            };
+
+            let mut zipped = None;
+            if let Some(i) = i_zip {
+                let tool = if proc::seven_zip().is_some() {
+                    "7-Zip"
+                } else if cfg!(windows) {
+                    "Windows tar"
+                } else {
+                    "zip"
+                };
+                job.running(i, tool);
+                match zip(log, &out_dir, &inner, &folder_name) {
+                    Ok(z) => {
+                        job.done(
+                            i,
+                            format!("{}", z.file_name().unwrap_or_default().to_string_lossy()),
+                        );
+                        zipped = Some(z);
+                    }
+                    Err(e) => {
+                        job.failed(i, "The build is there, just not zipped");
+                        return Err(format!(
+                            "{e} The uncompressed build is in {}.",
+                            out_dir.display()
+                        ));
+                    }
                 }
             }
-        }
 
-        if let (Some(i), Some(z)) = (i_upload, zipped.as_ref()) {
-            job.running(i, "");
-            match crate::nextcloud::upload(log, &project, z, "", &state_dir) {
-                Ok(up) => job.done(i, up.note()),
-                Err(e) => {
-                    job.failed(i, "The build is fine; upload it again from Builds");
-                    return Err(format!("The build is ready, but uploading it failed: {e}"));
+            if let (Some(i), Some(z)) = (i_upload, zipped.as_ref()) {
+                job.running(i, "");
+                if let Some(info) = &info {
+                    upload_build_info(log, &project, info, &state_dir);
+                }
+                match crate::nextcloud::upload(log, &project, z, "", &state_dir) {
+                    Ok(up) => job.done(i, up.note()),
+                    Err(e) => {
+                        job.failed(i, "The build is fine; upload it again from Builds");
+                        return Err(format!("The build is ready, but uploading it failed: {e}"));
+                    }
                 }
             }
-        }
 
-        let _ = tauri_plugin_opener::reveal_item_in_dir(&out_dir);
-        Ok(if opts.for_players {
-            "The build is ready.".into()
-        } else {
-            "The build is ready. Don't publish it anywhere: it's only for internal testing.".into()
-        })
-    })
+            let _ = tauri_plugin_opener::reveal_item_in_dir(&out_dir);
+            Ok(if opts.for_players {
+                "The build is ready.".into()
+            } else {
+                "The build is ready. Don't publish it anywhere: it's only for internal testing."
+                    .into()
+            })
+        },
+    )
+}
+
+/// Uploads `<build>.json` just before the zip, so whatever announces the zip finds it. A failure
+/// only costs the note: the zip is uploaded anyway.
+pub fn upload_build_info(log: &Log, project: &Project, info: &Path, state_dir: &Path) {
+    if let Err(e) = crate::nextcloud::upload(log, project, info, "", state_dir) {
+        log.info(format!(
+            "Couldn't upload the build info, so the build is announced without it: {e}"
+        ));
+    }
 }
 
 /// Compiles the editor as step `i`. Used by packaging, baking and testing a map.
@@ -257,7 +658,14 @@ pub fn compile(job: &Job, project: &Project, engine: &Engine, i: usize) -> Resul
             "The game code didn't compile. Usually someone pushed code that doesn't compile, or something on your computer is missing.".into()
         }));
     }
-    job.done(i, if result.skipped { "No C++ code" } else { "Up to date" });
+    job.done(
+        i,
+        if result.skipped {
+            "No C++ code"
+        } else {
+            "Up to date"
+        },
+    );
     Ok(())
 }
 
@@ -267,12 +675,24 @@ pub(crate) fn platform_folder() -> &'static str {
 }
 
 /// Runs UAT BuildCookRun with the given arguments, streaming its output to `log_file`.
-pub fn run_uat(job: &Job, project: &Project, engine: &Engine, args: &[String], log_file: &Path, step: usize) -> Result<bool, String> {
+pub fn run_uat(
+    job: &Job,
+    project: &Project,
+    engine: &Engine,
+    args: &[String],
+    log_file: &Path,
+    step: usize,
+) -> Result<bool, String> {
     let uat = engine.uat();
     if !uat.is_file() {
-        return Err(format!("RunUAT is missing from the engine install ({}).", uat.display()));
+        return Err(format!(
+            "RunUAT is missing from the engine install ({}).",
+            uat.display()
+        ));
     }
     job.set_log_path(log_file.to_path_buf());
+    // RunUAT compiles through UnrealBuildTool without waiting for its lock, so wait here.
+    crate::ubtlock::wait_until_free(&job.log, engine)?;
     let mut cmd = proc::command(&uat);
     cmd.args(args).current_dir(&project.root);
     let phases = [
@@ -292,7 +712,14 @@ pub fn run_uat(job: &Job, project: &Project, engine: &Engine, args: &[String], l
 }
 
 /// Returns the build's folder, its name, and the name of the folder inside it with the game.
-fn cook_and_package(job: &Job, project: &Project, engine: &Engine, for_players: bool, step: usize) -> Result<(PathBuf, String, String), String> {
+fn cook_and_package(
+    job: &Job,
+    project: &Project,
+    engine: &Engine,
+    for_players: bool,
+    build_type: &str,
+    step: usize,
+) -> Result<(PathBuf, String, String), String> {
     let date = chrono::Local::now().format("%y.%m.%d-%H.%M").to_string();
     let platform = engine::platform();
     let mut folder_name = format!("{}-{date}-{platform}", project.name);
@@ -325,11 +752,11 @@ fn cook_and_package(job: &Job, project: &Project, engine: &Engine, for_players: 
         "-compressed",
         "-prereqs",
         "-CrashReporter",
-        "-clientconfig=Shipping",
     ]
     .iter()
     .map(|s| s.to_string())
     .collect();
+    args.push(format!("-clientconfig={build_type}"));
     args.push(format!("-project={}", project.uproject.display()));
     args.push(format!("-target={}", project.name));
     args.push(format!("-platform={platform}"));
@@ -339,14 +766,21 @@ fn cook_and_package(job: &Job, project: &Project, engine: &Engine, for_players: 
         args.push("-distribution".into());
     }
 
-    let log_file = project.logs_dir().join(format!("{}_Package.log", project.name));
+    let log_file = project
+        .logs_dir()
+        .join(format!("{}_Package.log", project.name));
     if !run_uat(job, project, engine, &args, &log_file, step)? {
-        return Err(format!("Packaging failed. The output above and {} say why.", log_file.display()));
+        return Err(format!(
+            "Packaging failed. The output above and {} say why.",
+            log_file.display()
+        ));
     }
 
     // Put the build in a folder named like the zip, with a README describing it.
     let staged = out_dir.join(platform_folder());
-    let commit = project.git(&["rev-parse", "--short", "HEAD"]).unwrap_or_default();
+    let commit = project
+        .git(&["rev-parse", "--short", "HEAD"])
+        .unwrap_or_default();
     let readme = format!(
         "# {}\n## Build Specifications\n\nDate: {date}<br>\nCommit: {commit}<br>\nPlatform: {platform}<br>\n",
         project.name
@@ -366,7 +800,11 @@ fn cook_and_package(job: &Job, project: &Project, engine: &Engine, for_players: 
         }
         if !renamed {
             // The build is complete either way; only its folder name differs.
-            job.log.info(format!("Couldn't rename the {} folder, so the build stays in {}.", platform_folder(), staged.display()));
+            job.log.info(format!(
+                "Couldn't rename the {} folder, so the build stays in {}.",
+                platform_folder(),
+                staged.display()
+            ));
             inner = platform_folder().to_string();
         }
     }
@@ -385,8 +823,16 @@ fn zip(log: &Log, out_dir: &Path, folder: &str, name: &str) -> Result<PathBuf, S
     log.info("Creating the zip ...");
     let ok = proc::stream(log, cmd, None, |line| {
         // 7-Zip prints "  42% 13 + file"; show it as progress instead of flooding the log.
-        if let Some(p) = line.trim().split('%').next().and_then(|p| p.trim().parse::<f32>().ok()) {
-            log.progress(crate::log::Progress { percent: Some(p), label: "Zipping".into() });
+        if let Some(p) = line
+            .trim()
+            .split('%')
+            .next()
+            .and_then(|p| p.trim().parse::<f32>().ok())
+        {
+            log.progress(crate::log::Progress {
+                percent: Some(p),
+                label: "Zipping".into(),
+            });
             return false;
         }
         true
@@ -412,16 +858,35 @@ mod tests {
         );
         assert_eq!(
             game_candidates(d, "Game", "Shipping", true),
-            vec![d.join("Game-Win64-Shipping.exe"), d.join("Game.exe"), d.join("Game/Binaries/Win64/Game-Win64-Shipping.exe")]
+            vec![
+                d.join("Game-Win64-Shipping.exe"),
+                d.join("Game.exe"),
+                d.join("Game/Binaries/Win64/Game-Win64-Shipping.exe")
+            ]
         );
     }
 
     #[test]
     fn knows_where_linux_games_are() {
         let d = Path::new("S/Linux");
-        assert_eq!(game_candidates(d, "Game", "Development", false), vec![d.join("Game.sh"), d.join("Game/Binaries/Linux/Game")]);
-        assert_eq!(game_candidates(d, "Game", "Test", false), vec![d.join("Game.sh"), d.join("Game/Binaries/Linux/Game-Linux-Test")]);
-        assert_eq!(game_candidates(d, "Game", "Shipping", false), vec![d.join("Game.sh"), d.join("Game/Binaries/Linux/Game-Linux-Shipping")]);
+        assert_eq!(
+            game_candidates(d, "Game", "Development", false),
+            vec![d.join("Game.sh"), d.join("Game/Binaries/Linux/Game")]
+        );
+        assert_eq!(
+            game_candidates(d, "Game", "Test", false),
+            vec![
+                d.join("Game.sh"),
+                d.join("Game/Binaries/Linux/Game-Linux-Test")
+            ]
+        );
+        assert_eq!(
+            game_candidates(d, "Game", "Shipping", false),
+            vec![
+                d.join("Game.sh"),
+                d.join("Game/Binaries/Linux/Game-Linux-Shipping")
+            ]
+        );
     }
 
     #[test]
@@ -437,16 +902,97 @@ mod tests {
     }
 
     #[test]
+    fn writes_and_keeps_build_info() {
+        let root =
+            std::env::temp_dir().join(format!("ue-dev-hub-buildinfo-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(
+            root.join("Game.uproject"),
+            br#"{"EngineAssociation":"5.8"}"#,
+        )
+        .unwrap();
+        let build = root.join("Builds/Game-26.11.17-23.00-Win64");
+        std::fs::create_dir_all(&build).unwrap();
+        let p = Project::load(&root).unwrap();
+
+        let path = write_build_info(
+            &p,
+            &build,
+            Some("Shipping"),
+            true,
+            Some(
+                "  For Friday's playtest
+New boss arena  ",
+            ),
+            true,
+        )
+        .unwrap();
+        assert_eq!(path, build.join("Game-26.11.17-23.00-Win64.json"));
+        let first = read_build_info(&build).unwrap();
+        assert_eq!(
+            (first.schema, first.project.as_str(), first.zip.as_str()),
+            (1, "Game", "Game-26.11.17-23.00-Win64.zip")
+        );
+        assert_eq!(
+            (first.configuration.as_deref(), first.for_players),
+            (Some("Shipping"), true)
+        );
+        assert_eq!(
+            first.note.as_deref(),
+            Some(
+                "For Friday's playtest
+New boss arena"
+            )
+        );
+        assert!(first.created_at.is_some());
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            text.contains("\"forPlayers\": true") && text.contains("\"createdAt\""),
+            "{text}"
+        );
+
+        // Uploading later with another note keeps what describes the build itself.
+        write_build_info(&p, &build, None, true, Some(""), false).unwrap();
+        let again = read_build_info(&build).unwrap();
+        assert_eq!(
+            (again.note, again.configuration.as_deref(), again.created_at),
+            (None, Some("Shipping"), first.created_at)
+        );
+
+        write_build_info(&p, &build, None, true, Some(&"x".repeat(5000)), false).unwrap();
+        assert_eq!(
+            read_build_info(&build)
+                .unwrap()
+                .note
+                .unwrap()
+                .chars()
+                .count(),
+            MAX_NOTE + 3
+        );
+        assert_eq!(
+            builds(&p)[0].note.as_deref().map(|n| n.len()),
+            Some(MAX_NOTE + 3)
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn finds_and_lists_builds() {
         let root = std::env::temp_dir().join(format!("ue-dev-hub-builds-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
-        std::fs::write(root.join("Game.uproject"), br#"{"EngineAssociation":"5.8"}"#).unwrap();
+        std::fs::write(
+            root.join("Game.uproject"),
+            br#"{"EngineAssociation":"5.8"}"#,
+        )
+        .unwrap();
         let exe = if cfg!(windows) { "Game.exe" } else { "Game.sh" };
         let release = root.join("Builds/Game-26.11.10-21.31-Win64/Game-26.11.10-21.31-Win64");
         std::fs::create_dir_all(&release).unwrap();
         std::fs::write(release.join(exe), b"").unwrap();
-        std::fs::create_dir_all(root.join("Builds/InternalOnly-Game-26.11.11-09.00-Win64")).unwrap();
+        std::fs::create_dir_all(root.join("Builds/InternalOnly-Game-26.11.11-09.00-Win64"))
+            .unwrap();
 
         let p = Project::load(&root).unwrap();
         let list = builds(&p);
@@ -455,8 +1001,24 @@ mod tests {
         assert_eq!(rel.exe.as_deref(), Some(release.join(exe).as_path()));
         let internal = list.iter().find(|b| !b.for_players).unwrap();
         assert!(internal.exe.is_none());
+        // The configuration comes from the game program's name.
+        assert_eq!((rel.build_type, internal.build_type), (None, None));
+        let (platform, ext) = if cfg!(windows) {
+            ("Win64", ".exe")
+        } else {
+            ("Linux", "")
+        };
+        let binaries = release.join("Game/Binaries").join(platform);
+        std::fs::create_dir_all(&binaries).unwrap();
+        std::fs::write(binaries.join(format!("Game{ext}")), b"").unwrap();
+        assert_eq!(
+            build_type_of(&p, release.parent().unwrap()),
+            Some("Development")
+        );
+        std::fs::write(binaries.join(format!("Game-{platform}-Test{ext}")), b"").unwrap();
+        assert_eq!(build_type_of(&p, release.parent().unwrap()), Some("Test"));
         // Folders outside the builds folder are refused.
-        assert!(run_build(&p, &root).is_err());
+        assert!(run_build(&p, &root, "").is_err());
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -466,10 +1028,15 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("Builds/Committed")).unwrap();
         std::fs::create_dir_all(root.join("Builds/Mine")).unwrap();
-        std::fs::write(root.join("Game.uproject"), br#"{"EngineAssociation":"5.8"}"#).unwrap();
+        std::fs::write(
+            root.join("Game.uproject"),
+            br#"{"EngineAssociation":"5.8"}"#,
+        )
+        .unwrap();
         std::fs::write(root.join("Builds/Committed/Game.exe"), b"x").unwrap();
         std::fs::write(root.join("Builds/Mine/Game.exe"), b"x").unwrap();
-        let git = |args: &[&str]| assert!(proc::run("git", args, Some(&root)).unwrap().ok, "{args:?}");
+        let git =
+            |args: &[&str]| assert!(proc::run("git", args, Some(&root)).unwrap().ok, "{args:?}");
         git(&["init", "-q"]);
         git(&["add", "Builds/Committed/Game.exe"]);
         let p = Project::load(&root).unwrap();

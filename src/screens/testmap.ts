@@ -4,6 +4,7 @@ import { jobView, startJob } from "../job";
 import { busy, busyLabel, current, rerender, store } from "../store";
 import { onEditorChange } from "./launch";
 import { confirmDialog, errorText, h, icon, modal, toast } from "../ui";
+import { argsSummary, presetPicker } from "../launchargs";
 
 const t = {
   info: null as TestMapInfo | null,
@@ -338,14 +339,21 @@ export function testMapScreen() {
             h(
               "details",
               { open: t.optionsOpen ? true : undefined, ontoggle: (e: Event) => (t.optionsOpen = (e.target as HTMLDetailsElement).open) },
-              h("summary", {}, "Launch options"),
-              h("textarea", {
-                class: "mono small",
-                rows: 3,
-                "aria-label": "Launch options",
-                value: t.args ?? p.launchArgs,
-                oninput: (e: Event) => (t.args = (e.target as HTMLTextAreaElement).value),
-              }),
+              h("summary", {}, "Launch parameters"),
+              h(
+                "div",
+                { class: "col gap-s" },
+                h("textarea", {
+                  class: "mono small",
+                  rows: 3,
+                  "aria-label": "Launch parameters",
+                  value: t.args ?? p.launchArgs,
+                  oninput: (e: Event) => (t.args = (e.target as HTMLTextAreaElement).value),
+                  onchange: rerender,
+                }),
+                presetPicker({ value: t.args ?? p.launchArgs, set: (v) => (t.args = v), team: p.launchPresets, shipping: t.buildType === "Shipping", noMaps: true, rerender }),
+                argsSummary(t.args ?? p.launchArgs, "The run starts", t.buildType === "Shipping"),
+              ),
             ),
             h(
               "button",

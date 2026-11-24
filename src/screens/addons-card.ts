@@ -1,7 +1,7 @@
 // Settings > Addons: turning addons on and off for this project, installing and removing them.
 import { open } from "@tauri-apps/plugin-dialog";
 import { api, NewerAddonInstalled, type AddonInfo, type AddonManifest, type AvailableAddon } from "../api";
-import { refreshAddons } from "../addons";
+import { forgetLoaded, hasAddonSettings, openAddonSettings, refreshAddons } from "../addons";
 import { rerender, store } from "../store";
 import { confirmDialog, errorText, h, icon, toast } from "../ui";
 
@@ -67,7 +67,10 @@ async function installFromDisk(folder: boolean) {
   if (!ok) return;
   await busyWith("disk", async () => {
     const m = await allowingOlder((downgrade) => api.addonInstallFromDisk(picked, downgrade));
-    if (m) toast(`Installed ${m.name} ${m.version}.`);
+    if (m) {
+      forgetLoaded(m.id);
+      toast(`Installed ${m.name} ${m.version}.`);
+    }
   });
 }
 
@@ -93,7 +96,8 @@ function addonRow(a: AddonInfo) {
       follows && h("span", { class: "muted small" }, follows),
       a.problem && h("span", { class: "small warn-text" }, a.problem),
     ),
-    update && h("button", { class: "btn small", disabled: !!working, onclick: () => busyWith(a.id, () => api.addonInstall(a.id).then((m) => toast(`Updated ${m.name} to ${m.version}.`))) }, busyHere ? "Updating..." : `Update to ${update.version}`),
+    a.enabled && hasAddonSettings(a.id) && h("button", { class: "icon-btn", title: `${a.name} settings`, "aria-label": `${a.name} settings`, onclick: () => openAddonSettings(a.id) }, icon("cog", 18)),
+    update && h("button", { class: "btn small", disabled: !!working, onclick: () => busyWith(a.id, () => api.addonInstall(a.id).then((m) => (forgetLoaded(m.id), toast(`Updated ${m.name} to ${m.version}.`)))) }, busyHere ? "Updating..." : `Update to ${update.version}`),
     h("button", { class: "btn small", disabled: !!working, onclick: () => remove(a) }, busyHere && !update ? "Removing..." : "Remove"),
     h("input", { type: "checkbox", class: "switch", checked: a.enabled, disabled: !!a.problem, "aria-label": `Use ${a.name} in this project`, onchange: (e: Event) => setEnabled(a, (e.target as HTMLInputElement).checked) }),
   );
@@ -107,7 +111,7 @@ function availableRow(a: AvailableAddon) {
     h("div", { class: "col grow min0" }, h("span", { class: "strong" }, a.name, " ", h("span", { class: "muted small" }, a.version)), a.description && h("span", { class: "muted small" }, a.description), a.problem && h("span", { class: "small warn-text" }, a.problem)),
     h(
       "button",
-      { class: "btn small", disabled: !!working || !!a.problem, onclick: () => busyWith(a.id, () => allowingOlder((downgrade) => api.addonInstall(a.id, downgrade)).then((m) => m && toast(`Installed ${m.name} ${m.version}.`))) },
+      { class: "btn small", disabled: !!working || !!a.problem, onclick: () => busyWith(a.id, () => allowingOlder((downgrade) => api.addonInstall(a.id, downgrade)).then((m) => m && (forgetLoaded(m.id), toast(`Installed ${m.name} ${m.version}.`)))) },
       working === a.id ? "Installing..." : "Install",
     ),
   );

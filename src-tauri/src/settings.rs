@@ -25,9 +25,6 @@ pub struct Settings {
     pub after_launch: Option<String>,
     /// "Don't ask again" on the first-run "Install UE Dev Hub?" question.
     pub never_offer_install: bool,
-    /// The old "Show the Git page" switch. Read once to turn on the Git addon, then cleared.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub git_page: bool,
     /// Installed addons by id: where each came from. The files are in the addons folder.
     pub addons: HashMap<String, crate::addons::Record>,
 }
@@ -44,6 +41,16 @@ pub struct Prefs {
     /// Long package names, most recent first.
     pub recent_maps: Vec<String>,
     pub last_build_type: Option<String>,
+    /// The configuration last packaged for internal testing, like "Development".
+    pub package_build_type: Option<String>,
+    /// Launch parameters for Play on the Builds page, like "-trace=default".
+    pub build_args: String,
+    /// How the Builds page sorts: "newest", "oldest", "downloaded" or "played". Newest when not set.
+    pub build_sort: Option<String>,
+    /// When each build was downloaded onto this computer, by build name (seconds since the epoch).
+    pub downloaded: HashMap<String, i64>,
+    /// When Play last started each build, by build name (seconds since the epoch).
+    pub played: HashMap<String, i64>,
     /// Addons turned on (true) or off (false) by hand for this project, by id. Others follow
     /// the project's `[addons] default`.
     pub addons: HashMap<String, bool>,
@@ -51,6 +58,9 @@ pub struct Prefs {
     pub git_hooks: Option<bool>,
     /// The core.hooksPath the hub set itself. It never changes a value it didn't set.
     pub git_hooks_set: Option<String>,
+    /// Sidebar entries this person hid, by screen id ("builds", "addon:git:git"). Setup and
+    /// Settings always show.
+    pub hidden: Vec<String>,
 }
 
 pub fn key(root: &Path) -> String {
@@ -65,11 +75,18 @@ impl Settings {
         if self.prefs.contains_key(&exact) {
             return exact;
         }
-        self.prefs.keys().find(|k| same_path(Path::new(k), root)).cloned().unwrap_or(exact)
+        self.prefs
+            .keys()
+            .find(|k| same_path(Path::new(k), root))
+            .cloned()
+            .unwrap_or(exact)
     }
 
     pub fn prefs(&self, root: &Path) -> Prefs {
-        self.prefs.get(&self.prefs_key(root)).cloned().unwrap_or_default()
+        self.prefs
+            .get(&self.prefs_key(root))
+            .cloned()
+            .unwrap_or_default()
     }
 
     pub fn prefs_mut(&mut self, root: &Path) -> &mut Prefs {
@@ -81,7 +98,12 @@ impl Settings {
     /// keeps the spelling it was stored with, so the prefs keyed by it still match.
     pub fn open(&mut self, root: PathBuf) {
         let root: PathBuf = root.components().collect();
-        let root = self.projects.iter().find(|p| same_path(p, &root)).cloned().unwrap_or(root);
+        let root = self
+            .projects
+            .iter()
+            .find(|p| same_path(p, &root))
+            .cloned()
+            .unwrap_or(root);
         self.projects.retain(|p| !same_path(p, &root));
         self.projects.insert(0, root.clone());
         self.selected = Some(root);
@@ -93,7 +115,11 @@ impl Settings {
 pub fn same_path(a: &Path, b: &Path) -> bool {
     let norm = |p: &Path| {
         let clean: PathBuf = p.components().collect();
-        let s = clean.to_string_lossy().replace('\\', "/").trim_end_matches('/').to_string();
+        let s = clean
+            .to_string_lossy()
+            .replace('\\', "/")
+            .trim_end_matches('/')
+            .to_string();
         if cfg!(windows) { s.to_lowercase() } else { s }
     };
     norm(a) == norm(b)
@@ -102,7 +128,10 @@ pub fn same_path(a: &Path, b: &Path) -> bool {
 static LOCK: Mutex<()> = Mutex::new(());
 
 fn file(app: &AppHandle) -> Option<PathBuf> {
-    app.path().app_config_dir().ok().map(|d| d.join("settings.json"))
+    app.path()
+        .app_config_dir()
+        .ok()
+        .map(|d| d.join("settings.json"))
 }
 
 /// The settings. If the file can't be opened right now (another program has it locked, or no
@@ -157,8 +186,11 @@ fn read_text(path: &Path) -> std::io::Result<Option<String>> {
 /// as settings.json.broken, and the backup is used. A file that can't be opened is an error, so
 /// nobody writes defaults over it.
 fn read_file(path: &Path) -> Result<Settings, String> {
-    let text = read_text(path).map_err(|e| format!("Couldn't read the hub's settings ({}): {e}", path.display()))?;
-    let Some(text) = text else { return Ok(Settings::default()) };
+    let text = read_text(path)
+        .map_err(|e| format!("Couldn't read the hub's settings ({}): {e}", path.display()))?;
+    let Some(text) = text else {
+        return Ok(Settings::default());
+    };
     match serde_json::from_str::<Settings>(&text) {
         Ok(s) => Ok(s),
         Err(_) => {
@@ -177,7 +209,9 @@ fn write_file(path: &Path, json: &str) -> Result<(), String> {
     let tmp = path.with_extension("json.tmp");
     std::fs::write(&tmp, json).map_err(|e| format!("Couldn't save the settings: {e}"))?;
     // Only a valid file becomes the backup; never replace a good backup with a broken file.
-    let current_is_valid = std::fs::read_to_string(path).ok().is_some_and(|t| serde_json::from_str::<Settings>(&t).is_ok());
+    let current_is_valid = std::fs::read_to_string(path)
+        .ok()
+        .is_some_and(|t| serde_json::from_str::<Settings>(&t).is_ok());
     if current_is_valid {
         let _ = std::fs::copy(path, path.with_extension("json.bak"));
     }
@@ -210,7 +244,8 @@ mod tests {
 
     #[test]
     fn a_settings_file_that_cant_be_opened_is_never_replaced() {
-        let dir = std::env::temp_dir().join(format!("ue-dev-hub-settings-locked-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("ue-dev-hub-settings-locked-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         // A folder where the file should be can't be read as a file, like a locked file.
         let file = dir.join("settings.json");

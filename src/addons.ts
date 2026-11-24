@@ -4,9 +4,12 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import type * as Contract from "../addon-api/index";
 import { api, type AddonInfo, type Commit, type ProjectInfo, type UpdateInfo, type UpdateResult } from "./api";
 import { avatar, loadAvatars } from "./avatars";
-import { go } from "./nav";
+import { go, setHidden, sidebarEntries } from "./nav";
 import { busy, busyLabel, current, rerender, store, type Screen } from "./store";
-import { confirmDialog, errorText, h, icon, modal, plural, registerIcon, toast } from "./ui";
+import { confirmDialog, dialogOpen, errorText, h, icon, modal, plural, registerIcon, toast } from "./ui";
+import { contextMenu } from "./menu";
+import { addLinkHandler, addLinkRoute, dropLinkHandlers, openLink, type LinkHandler, type LinkRoute } from "./links";
+import { closeWeb, onWebNavigate, preloadWeb, retryWeb, signOutWeb, webAction, webSlot, webUrl } from "./web";
 
 // The hub's own types must stay usable as the ones addons were promised.
 type Assignable<T extends U, U> = T;
@@ -20,13 +23,49 @@ export type ContractCheck = [
 interface Loaded {
   info: AddonInfo;
   pages: Record<string, Contract.AddonPage>;
-  style: HTMLLinkElement | null;
+  settings: Contract.AddonSettings | null;
+  style: HTMLElement | null;
   deactivate?: () => void;
+  projectChanged?: () => void;
+  settingsCard: Contract.AddonSettingsCard | null;
+}
+
+type PageEntry = { id: string; label: string; icon: string };
+
+/// Pages an addon added with `hub.app.setPages`, after the ones in its addon.toml.
+const extraPages = new Map<string, PageEntry[]>();
+
+/// Every page of an addon: the ones in its addon.toml, then the ones it added.
+function pagesOf(a: AddonInfo): PageEntry[] {
+  return [...a.pages, ...(extraPages.get(a.id) ?? [])];
+}
+
+/// What `setPages` accepts: ids like "tasks", and labels and icons that are short strings.
+function checkPages(id: string, pages: unknown): PageEntry[] {
+  if (!Array.isArray(pages)) throw new Error("setPages takes a list of pages.");
+  const seen = new Set(store.addons.find((a) => a.id === id)?.pages.map((p) => p.id) ?? []);
+  return pages.map((p) => {
+    const e = p as Partial<PageEntry>;
+    if (typeof e?.id !== "string" || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(e.id)) throw new Error(`"${String(e?.id)}" isn't a page id like "tasks".`);
+    if (seen.has(e.id)) throw new Error(`There's already a page "${e.id}".`);
+    seen.add(e.id);
+    if (typeof e.label !== "string" || !e.label.trim()) throw new Error(`Page "${e.id}" needs a label.`);
+    return { id: e.id, label: e.label.trim().slice(0, 40), icon: typeof e.icon === "string" && e.icon ? e.icon : "link" };
+  });
 }
 
 type LogListener = (level: "info" | "detail", text: string) => void;
 
 const loaded = new Map<string, Loaded>();
+/// What each addon covers its pages with (`hub.app.cover`), like while a step runs.
+const covers = new Map<string, HTMLElement>();
+
+/// The cover of the addon whose page `screen` is, if it has one.
+export function addonCover(screen: Screen): HTMLElement | null {
+  const s = parse(screen);
+  return (s && loaded.has(s.id) && covers.get(s.id)) || null;
+}
+
 /// Who listens to each addon's step log lines.
 const logListeners = new Map<string, Set<LogListener>>();
 /// Addons that failed to load, with why. Their pages show the error.
@@ -48,6 +87,10 @@ function parse(screen: Screen): { id: string; page: string } | null {
 /// relative to `import.meta.url`.
 function url(id: string, file: string) {
   return `${convertFileSrc(id, "addon")}/${file.split("/").map(encodeURIComponent).join("/")}`;
+}
+
+function storageKey(id: string, key: string) {
+  return `addon:${id}:${key}`;
 }
 
 function hubFor(id: string): Contract.Hub {
@@ -74,8 +117,49 @@ function hubFor(id: string): Contract.Hub {
       set.add(fn);
       return () => set.delete(fn);
     },
-    ui: { h, icon, registerIcon, toast, modal, confirmDialog, errorText, plural },
+    // Dialogs an addon builds are its own, so its stylesheet applies in them.
+    ui: { h, icon, registerIcon, toast, modal: (build, onDismiss) => modal((close) => mark(id, build(close)), onDismiss), dialogOpen, confirmDialog, errorText, plural, contextMenu },
+    storage: {
+      get: <T>(key: string): T | null => {
+        try {
+          const raw = localStorage.getItem(storageKey(id, key));
+          return raw === null ? null : (JSON.parse(raw) as T);
+        } catch {
+          return null;
+        }
+      },
+      set: (key: string, value: unknown) => {
+        try {
+          if (value === null || value === undefined) localStorage.removeItem(storageKey(id, key));
+          else localStorage.setItem(storageKey(id, key), JSON.stringify(value));
+        } catch {
+          // Storage is full or turned off: the value just isn't kept.
+        }
+      },
+    },
     avatars: { avatar, loadAvatars },
+    links: {
+      register: (handler: LinkHandler) => addLinkHandler(id, handler),
+      route: (route: LinkRoute) => addLinkRoute(id, route),
+    },
+    web: {
+      slot: (key: string, url: string, options: { allow?: string[]; hidden?: boolean } = {}) =>
+        webSlot(id, key, url, (options.allow ?? []).filter((a) => typeof a === "string"), options.hidden === true),
+      signOutAll: () => signOutWeb(),
+      preload: (key: string, url: string, options: { allow?: string[] } = {}) => preloadWeb(id, key, url, (options.allow ?? []).filter((a) => typeof a === "string")),
+      back: (key: string) => webAction(id, key, "back"),
+      forward: (key: string) => webAction(id, key, "forward"),
+      reload: (key: string) => {
+        retryWeb(id, key);
+        rerender();
+        return webAction(id, key, "reload").catch(() => {});
+      },
+      home: (key: string, url: string) => webAction(id, key, "home", url),
+      openInBrowser: (key: string) => webAction(id, key, "browser"),
+      close: (key?: string) => closeWeb(id, key),
+      onNavigate: (key: string, fn: (url: string) => void) => onWebNavigate(id, key, fn),
+      url: (key: string) => webUrl(id, key),
+    },
     app: {
       busy,
       busyLabel,
@@ -90,36 +174,175 @@ function hubFor(id: string): Contract.Hub {
         return s && s.id === id ? s.page : null;
       },
       go: (page: string) => go(screenOf(id, page)),
+      cover: (el: HTMLElement | null) => {
+        if (el !== null && !(el instanceof HTMLElement)) throw new Error("cover takes an element or null.");
+        if ((covers.get(id) ?? null) === el) return;
+        if (el) {
+          el.classList.add("page-cover");
+          covers.set(id, mark(id, el));
+        } else covers.delete(id);
+        rerender();
+      },
+      settings: <T>(): T | null => {
+        const v = store.project?.addonSettings?.[id];
+        return v === undefined ? null : (structuredClone(v) as T);
+      },
+      sidebarItems: () => sidebarEntries().map((e) => ({ screen: e.screen, label: e.label, hidden: e.hidden })),
+      setHidden: (screens: string[]) => setHidden(screens.filter((s) => typeof s === "string")),
+      setPages: (pages: { id: string; label: string; icon?: string }[]) => {
+        extraPages.set(id, checkPages(id, pages));
+        const s = parse(store.screen);
+        const info = store.addons.find((a) => a.id === id);
+        if (s && s.id === id && info && !pagesOf(info).some((p) => p.id === s.page)) store.screen = "launch";
+        rerender();
+      },
       revealPath: (path: string) => api.revealPath(path),
-      checkUpdates: () => api.checkUpdates(),
+      openUrl: (url: string) => openLink(url),
+      checkUpdates: () => api.checkUpdates(id),
     },
   };
 }
 
+/// Counts loads, so reinstalling the same version (a local build, say) loads fresh too.
+let loads = 0;
+
 async function load(info: AddonInfo): Promise<Loaded> {
-  // The version in the URL makes an updated addon load fresh instead of from the module cache.
-  const mod = await import(/* @vite-ignore */ `${url(info.id, "index.js")}?v=${encodeURIComponent(info.version)}`);
+  // A new URL each time makes the addon load fresh instead of from the module cache, which
+  // would otherwise keep the first copy loaded until the hub restarts.
+  const v = `v=${encodeURIComponent(info.version)}&n=${++loads}`;
+  const mod = await import(/* @vite-ignore */ `${url(info.id, "index.js")}?${v}`);
   const activate = mod.default as Contract.Activate | undefined;
   if (typeof activate !== "function") throw new Error("Its ui/index.js has no activate function as its default export.");
   const ui = activate(hubFor(info.id));
-  let style: HTMLLinkElement | null = null;
+  let style: HTMLElement | null = null;
   if (info.hasStyle) {
-    style = h("link", { rel: "stylesheet", href: `${url(info.id, "style.css")}?v=${encodeURIComponent(info.version)}`, "data-addon": info.id });
+    style = await addonStyle(info.id, `${url(info.id, "style.css")}?${v}`);
     document.head.append(style);
   }
-  return { info, pages: ui?.pages ?? {}, style, deactivate: typeof ui?.deactivate === "function" ? () => ui.deactivate!() : undefined };
+  const settings = typeof ui?.settings?.render === "function" ? ui.settings : null;
+  return {
+    info,
+    pages: ui?.pages ?? {},
+    settings,
+    style,
+    deactivate: typeof ui?.deactivate === "function" ? () => ui.deactivate!() : undefined,
+    projectChanged: typeof ui?.projectChanged === "function" ? () => ui.projectChanged!() : undefined,
+    settingsCard: typeof ui?.settingsCard?.render === "function" && typeof ui.settingsCard.title === "string" ? ui.settingsCard : null,
+  };
+}
+
+/// Marks what an addon draws, so its stylesheet applies there and nowhere else.
+function mark<T>(id: string, el: T): T {
+  if (el instanceof Element) el.setAttribute("data-addon", id);
+  return el;
+}
+
+/// An addon's stylesheet, scoped to what that addon draws (`[data-addon="<id>"]`: its pages,
+/// cover, dialogs and settings). An addon's rules for `.btn` or `.chip` then can't restyle the
+/// hub's own screens, whatever it's named or whichever page was open before. Keyframes and fonts
+/// stay global, since `@scope` can't hold them; they only take effect where the addon uses them.
+async function addonStyle(id: string, href: string): Promise<HTMLElement> {
+  // Without @scope (older WebKitGTK on Linux), the stylesheet loads as before.
+  if (!("CSSScopeRule" in window)) return h("link", { rel: "stylesheet", href, "data-addon": id });
+  let text = "";
+  try {
+    text = await (await fetch(href)).text();
+  } catch (e) {
+    console.error(`Addon ${id}: couldn't load its style.css`, e);
+  }
+  // A <style> resolves url() against the hub's page, so relative ones are made absolute first.
+  const base = new URL(href, location.href);
+  text = text.replace(/url\((\s*)(['"]?)(?![a-z][a-z0-9+.-]*:|\/|#)([^'")]+)\2\s*\)/gi, (_, _sp, q, path) => `url(${q}${new URL(path, base).href}${q})`);
+  const sheet = new CSSStyleSheet();
+  try {
+    sheet.replaceSync(text);
+  } catch (e) {
+    console.error(`Addon ${id}: its style.css doesn't parse`, e);
+  }
+  const outside: string[] = [];
+  const inside: string[] = [];
+  for (const rule of [...sheet.cssRules]) {
+    if (rule instanceof CSSKeyframesRule || rule instanceof CSSFontFaceRule || rule instanceof CSSImportRule) outside.push(rule.cssText);
+    else inside.push(rule.cssText);
+  }
+  const scope = `[data-addon="${id}"]`;
+  return h("style", { "data-addon": id }, `${outside.join("\n")}\n@scope (${scope}) {\n${inside.join("\n")}\n}\n`);
+}
+
+/// The cards addons add to the Settings page, in addon order.
+export function addonSettingsCards(): HTMLElement[] {
+  return [...loaded.values()]
+    .filter((l) => l.settingsCard)
+    .map((l) => {
+      const c = l.settingsCard!;
+      let body: Node;
+      try {
+        body = c.render(rerender);
+      } catch (e) {
+        body = h("p", { class: "pre error-text" }, `${l.info.name} couldn't show this.
+
+${errorText(e)}`);
+      }
+      return h("section", { class: "card", "data-addon": l.info.id }, h("h2", {}, c.title), body);
+    });
+}
+
+/// Whether a loaded addon has settings of its own, for the cog in Settings > Addons.
+export function hasAddonSettings(id: string): boolean {
+  return !!loaded.get(id)?.settings;
+}
+
+/// Shows an addon's settings in a dialog. The addon redraws them itself after a change.
+export function openAddonSettings(id: string) {
+  const l = loaded.get(id);
+  if (!l?.settings) return;
+  const settings = l.settings;
+  void modal<void>((close) => {
+    const body = h("div", { class: "col gap" });
+    const draw = () => {
+      try {
+        body.replaceChildren(mark(id, settings.render(draw, () => close())));
+      } catch (e) {
+        console.error(`Addon ${id}:`, e);
+        body.replaceChildren(h("p", { class: "pre error-text" }, `${l.info.name} couldn't show its settings.\n\n${errorText(e)}`));
+      }
+    };
+    draw();
+    return h(
+      "div",
+      { class: "card wide col gap" },
+      h("h2", {}, `${l.info.name} settings`),
+      body,
+      h("div", { class: "actions end" }, h("button", { class: "btn primary", onclick: () => close() }, "Done")),
+    );
+  }, undefined);
 }
 
 /// Lets the addon clean up, then forgets it. `activate` runs again if it's turned on again.
 function release(l: Loaded) {
   if (l.deactivate) safely(l.info.id, l.deactivate);
+  forgetParts(l.info.id);
   l.style?.remove();
+  void closeWeb(l.info.id);
+}
+
+/// After an install, so the next refresh loads the new files even when the version is the same.
+export function forgetLoaded(id: string) {
+  unload(id);
+}
+
+/// Link handlers and the cover an addon added go with it.
+function forgetParts(id: string) {
+  dropLinkHandlers(id);
+  covers.delete(id);
 }
 
 function unload(id: string) {
   const l = loaded.get(id);
   if (l) release(l);
+  forgetParts(id);
   logListeners.delete(id);
+  extraPages.delete(id);
   loaded.delete(id);
   failed.delete(id);
 }
@@ -138,7 +361,8 @@ export async function refreshAddons() {
   }
   await Promise.all([...on.values()].filter((a) => !loaded.has(a.id) && !failed.has(a.id)).map(startLoad));
   const s = parse(store.screen);
-  if (s && !on.get(s.id)?.pages.some((p) => p.id === s.page)) store.screen = "launch";
+  const open = s && on.get(s.id);
+  if (s && !(open && pagesOf(open).some((p) => p.id === s.page))) store.screen = "launch";
   rerender();
 }
 
@@ -159,11 +383,13 @@ function startLoad(a: AddonInfo): Promise<void> {
       if (now?.enabled && now.version === a.version) loaded.set(a.id, l);
       else {
         release(l);
+        extraPages.delete(a.id);
         forgetLogListeners(a.id);
       }
     } catch (e) {
       failed.set(a.id, errorText(e));
       forgetLogListeners(a.id);
+      if (!loaded.has(a.id)) forgetParts(a.id);
     } finally {
       loading.delete(a.id);
     }
@@ -174,7 +400,7 @@ function startLoad(a: AddonInfo): Promise<void> {
 
 /// Sidebar entries for the pages of addons that are on.
 export function addonNavItems(): { screen: Screen; icon: string; label: string }[] {
-  return store.addons.filter((a) => a.enabled).flatMap((a) => a.pages.map((p) => ({ screen: screenOf(a.id, p.id), icon: p.icon, label: p.label })));
+  return store.addons.filter((a) => a.enabled).flatMap((a) => pagesOf(a).map((p) => ({ screen: screenOf(a.id, p.id), icon: p.icon, label: p.label })));
 }
 
 function errorPage(title: string, text: string) {
@@ -197,7 +423,7 @@ export function addonScreen(screen: Screen): HTMLElement {
   const page = l.pages[s.page];
   if (!page) return errorPage(info.name, `${info.name} is missing its page "${s.page}". Try updating or reinstalling it in Settings > Addons.`);
   try {
-    return page.render();
+    return mark(s.id, page.render());
   } catch (e) {
     return errorPage(info.name, `${info.name} hit an error while drawing its page.\n\n${errorText(e)}`);
   }
@@ -225,45 +451,26 @@ export function addonLog(id: string, level: string, text: string) {
 /// Another project was opened.
 export function resetAddons() {
   for (const [id, l] of loaded) for (const page of Object.values(l.pages)) if (page.reset) safely(id, () => page.reset!());
+  projectChangedAddons();
 }
 
-/// Offers the project's default addons that are missing. Official ones install once the person
-/// says yes; a no is remembered for the project. When installing isn't possible, Settings > Addons
-/// says so.
+/// The project or its ue-dev-hub.toml changed: addons read their settings again.
+export function projectChangedAddons() {
+  for (const [id, l] of loaded) if (l.projectChanged) safely(id, l.projectChanged);
+}
+
+/// Installs the project's default addons that are missing, without asking: only official
+/// addons install this way, and each person can still turn one off in Settings > Addons, which
+/// is remembered for the project. When installing isn't possible, Settings > Addons says so.
 export async function installDefaults() {
   store.addonNotice = null;
   try {
     const o = await api.addonDefaultOffers();
     const missing = [...o.missing];
     if (o.offer.length > 0) {
-      const names = o.offer.map((a) => a.name);
-      const one = names.length === 1;
-      const them = one ? "it" : "them";
-      const answer = await modal<"install" | "no" | null>(
-        (close) =>
-          h(
-            "div",
-            { class: "card" },
-            h("h2", {}, one ? `Install ${names[0]}?` : "Install addons?"),
-            h(
-              "p",
-              { class: "muted pre" },
-              `This project uses ${one ? `the ${names[0]} addon` : `these addons: ${names.join(", ")}`}. Install ${them}?\n\nAddons can change your project. You can turn ${them} off later in Settings > Addons.`,
-            ),
-            h(
-              "div",
-              { class: "actions end" },
-              h("button", { class: "btn", onclick: () => close("no") }, "Don't install"),
-              h("button", { class: "btn primary", onclick: () => close("install") }, "Install"),
-            ),
-          ),
-        null,
-      );
-      // Closing the dialog without an answer asks again next time; only "Don't install" is kept.
-      if (answer === null) return;
-      const r = await api.addonInstallDefaults(o.offer.map((a) => a.id), answer === "install");
+      const r = await api.addonInstallDefaults(o.offer.map((a) => a.id), true);
       if (r.installed.length > 0) {
-        toast(`Installed ${r.installed.join(", ")} for this project. You can turn it off in Settings > Addons.`);
+        toast(`Installed ${r.installed.join(", ")}, which this project uses. You can turn ${r.installed.length === 1 ? "it" : "them"} off in Settings > Addons.`);
         await refreshAddons();
       }
       missing.push(...r.missing);

@@ -1,8 +1,10 @@
-// The home screen: Update & Launch, and the widgets each person picks.
+// The home screen: Update & Launch with what it will do, the IDE, your branch, and what the
+// team pushed. One layout for everyone, made to fill a big window evenly.
 import { open } from "@tauri-apps/plugin-dialog";
 import { api, type BuildResult, type HomeStatus, type Progress, type UpdateInfo } from "../api";
 import { blockingCount, busy as anythingRunning, busyLabel, current, jobRunning, rerender, store } from "../store";
-import { errorText, h, icon, ideNames, modal, plural, toast } from "../ui";
+import { errorText, h, icon, modal, plural, toast } from "../ui";
+import { contextMenu } from "../menu";
 import { avatar, avatarsVersion, loadAvatars } from "../avatars";
 import { runChecks } from "./setup";
 import { LiveOutput } from "../output";
@@ -207,13 +209,19 @@ export function appendLaunchLine(level: string, text: string) {
 /// without showing "Checking..." (for the automatic refreshes).
 export async function loadHome(fetch: boolean, quiet = false) {
   const gen = store.gen;
-  if (!quiet) launch.fetching = fetch;
   if (fetch) lastFetch = Date.now();
-  rerender();
+  if (!quiet) {
+    launch.fetching = fetch;
+    rerender();
+  }
+  // A quiet refresh, like the one when the window gets focus back, only repaints when something
+  // changed. A repaint replaces what's under the mouse, which makes hover looks and tooltips flicker.
+  const before = JSON.stringify([launch.status, launch.statusError, store.project?.branch]);
   try {
     const status = await api.homeStatus(fetch);
     if (!current(gen)) return;
-    launch.status = status;
+    // The same object stays when nothing changed, so lists built from it aren't rebuilt.
+    if (JSON.stringify(status) !== JSON.stringify(launch.status)) launch.status = status;
     launch.statusError = null;
     void loadAvatars(status.incoming.map((c) => c.email));
     if (store.project && store.project.branch !== status.branch) store.project.branch = status.branch;
@@ -221,8 +229,11 @@ export async function loadHome(fetch: boolean, quiet = false) {
     if (!current(gen)) return;
     launch.statusError = errorText(e);
   }
-  launch.fetching = false;
-  rerender();
+  const changed = JSON.stringify([launch.status, launch.statusError, store.project?.branch]) !== before;
+  if (!quiet || launch.fetching || changed) {
+    launch.fetching = false;
+    rerender();
+  }
 }
 
 // ---------- Staying up to date ----------
@@ -496,7 +507,8 @@ function askToUpdate(info: UpdateInfo, thenLaunch: boolean): Promise<{ push: boo
 
 // ---------- Tiles ----------
 
-function tile(title: string, state: StepState, note: string, badge?: string, tone?: "ok" | "warn" | "error") {
+function checkRow(title: string, state: StepState, note: string, opts: { badge?: string; tone?: "ok" | "warn" | "error"; action?: [string, () => void] } = {}) {
+  const { badge, tone, action } = opts;
   const iconEl =
     state === "running"
       ? h("span", { class: "step-icon running" }, h("span", { class: "spinner" }))
@@ -509,10 +521,18 @@ function tile(title: string, state: StepState, note: string, badge?: string, ton
             : state === "skipped"
               ? h("span", { class: "step-icon skipped" }, "–")
               : h("span", { class: "step-icon pending" });
-  return h("li", { class: "tile" }, iconEl, h("span", { class: "col" }, h("span", { class: "strong" }, title), h("span", { class: "muted small" }, note)));
+  return h(
+    "li",
+    { class: "check-row" },
+    iconEl,
+    h("span", { class: "strong" }, title),
+    h("span", { class: "check-note" }, note),
+    action ? h("button", { class: "link-btn small", onclick: action[1] }, action[0]) : h("span", {}),
+  );
 }
 
-function tiles() {
+/// What Update & Launch does, step by step: what's ready before, and how far it is while it runs.
+function checklist() {
   const s = launch.status;
   const st = launch.steps;
   const active = launch.running || Object.values(st).some((x) => x.state !== "idle");
@@ -520,18 +540,19 @@ function tiles() {
 
   const setupNote = store.checking ? "Checking..." : problems > 0 ? `${plural(problems, "thing")} to fix` : `All ${store.checks.filter((c) => c.status !== "optional").length} checks pass`;
   const incoming = s?.incoming.length ?? 0;
-  const updNote = launch.fetching ? "Checking..." : !s ? "" : incoming > 0 ? `${plural(incoming, "new change")} on ${s.baseBranch}` : `Up to date with ${s.baseBranch}`;
+  const total = Math.max(s?.incomingTotal ?? 0, incoming);
+  const updNote = launch.fetching ? "Checking..." : !s ? "" : s.fetchError ? `Couldn't check: ${s.fetchError}` : incoming > 0 ? `${plural(total, "new commit")} on ${s.baseBranch}` : `Up to date with ${s.baseBranch}`;
   const codeNote = !s ? "" : s.lastCompileFailed ? "Last compile failed" : s.lastCompile ? `Compiled ${s.lastCompile.replace(/^Today, /, "today ")}` : "Not compiled by the hub yet";
   const editorNote = s?.editorRunning ? "Running" : "Not running";
 
   const pick = (id: StepId, idleNote: string) => (active && st[id].state !== "idle" ? st[id].note : idleNote);
   return h(
     "ol",
-    { class: "tiles" },
-    tile("Setup", active ? st.setup.state : "idle", pick("setup", setupNote), undefined, !active ? (problems > 0 ? "error" : store.checks.length ? "ok" : undefined) : undefined),
-    tile("Updates", active ? st.update.state : "idle", pick("update", updNote), !active && incoming > 0 ? String(Math.min(incoming, 99)) : undefined, !active && s && incoming === 0 ? "ok" : undefined),
-    tile("Code", active ? st.build.state : "idle", pick("build", codeNote), undefined, !active && s ? (s.lastCompileFailed ? "error" : s.lastCompile ? "ok" : undefined) : undefined),
-    tile("Unreal Editor", active ? st.launch.state : "idle", pick("launch", editorNote), undefined, !active && s?.editorRunning ? "ok" : undefined),
+    { class: "checks" },
+    checkRow("Setup", active ? st.setup.state : "idle", pick("setup", setupNote), { tone: !active ? (problems > 0 ? "error" : store.checks.length ? "ok" : undefined) : undefined, action: !active && problems > 0 ? ["Open Setup", () => go("setup")] : undefined }),
+    checkRow("Updates", active ? st.update.state : "idle", pick("update", updNote), { badge: !active && incoming > 0 ? String(Math.min(total, 99)) : undefined, tone: !active && s && incoming === 0 && !s.fetchError ? "ok" : undefined }),
+    checkRow("Code", active ? st.build.state : "idle", pick("build", codeNote), { tone: !active && s ? (s.lastCompileFailed ? "error" : s.lastCompile ? "ok" : undefined) : undefined }),
+    checkRow("Unreal Editor", active ? st.launch.state : "idle", pick("launch", editorNote), { tone: !active && s?.editorRunning ? "ok" : undefined }),
   );
 }
 
@@ -585,24 +606,46 @@ function problemCard(p: Problem) {
   );
 }
 
-// ---------- Widgets ----------
+// ---------- The IDE ----------
 
-export const WIDGETS: Record<string, { title: string; description: string }> = {
-  incoming: { title: "New changes", description: "What the team pushed that you don't have yet" },
-  work: { title: "Your work", description: "Your branch, unsaved changes and last compile" },
-  ide: {
-    title: "Open your IDE",
-    get description() {
-      return `${ideNames()}, remembered per project`;
-    },
-  },
-  shortcuts: { title: "Shortcuts", description: "Package, test a map, report a problem, terminal" },
-};
-
-export function widgets(): string[] {
-  // Ignores widgets that no longer exist, like the old recent builds.
-  return (store.prefs?.widgets ?? store.project?.defaultWidgets ?? []).filter((w) => w in WIDGETS);
+/// "Open in Rider", next to Update & Launch: the other way to start working. With several IDEs
+/// installed, the arrow picks another; the choice is remembered for this project.
+function ideButton(busy: boolean) {
+  loadIdes();
+  if (ideState.ides.length === 0) return null;
+  const current = ideState.ides.find((i) => i.id === ideState.ide) ?? ideState.ides[0];
+  const choose = async (id: string) => {
+    ideState.ide = id;
+    if (store.prefs) store.prefs.ide = id;
+    rerender();
+    await api.setAppChoice("ide", id).catch((err) => toast(errorText(err), "error"));
+  };
+  return h(
+    "div",
+    { class: "ide-split" },
+    h(
+      "button",
+      { class: "btn hero-2 action-low ide-open", title: `Open the project in ${current.name}`, disabled: busy && false, onclick: () => api.openIde(current.id).catch((e) => toast(errorText(e), "error")) },
+      icon("code", 18),
+      `Open in ${current.name}`,
+    ),
+    ideState.ides.length > 1 &&
+      h(
+        "button",
+        {
+          class: "btn hero-2 action-low ide-pick",
+          title: "Pick another IDE",
+          "aria-label": "Pick another IDE",
+          onclick: (e: MouseEvent) => {
+            contextMenu(e, ideState.ides.map((i) => ({ label: i.id === current.id ? `${i.name} ✓` : i.name, onClick: () => choose(i.id) })));
+          },
+        },
+        icon("chevronDown", 16),
+      ),
+  );
 }
+
+// ---------- Your branch and what's new ----------
 
 /// The list of new commits, kept between repaints: it can have hundreds of rows with pictures,
 /// and only changes with the status or when pictures arrive.
@@ -614,209 +657,151 @@ function incomingList(s: HomeStatus) {
   const total = Math.max(s.incomingTotal, list.length);
   const el = h(
     "ul",
-    { class: "list incoming-list", "data-keep-scroll": "incoming" },
+    { class: "home-list", "data-keep-scroll": "incoming" },
     ...list.map((c) =>
       h(
         "li",
-        { class: "list-row", title: `${c.hash}  ${c.subject}` },
+        { class: "commit-row", title: `${c.hash}  ${c.subject}` },
         avatar(c.author, c.email),
-        h("span", { class: "grow ellipsis" }, c.subject),
-        h("span", { class: "muted small nowrap" }, `${c.author} · ${c.when}`),
+        h("span", { class: "col min0 grow" }, h("span", { class: "ellipsis" }, c.subject), h("span", { class: "muted small ellipsis" }, c.author)),
+        h("span", { class: "muted small nowrap" }, c.when),
       ),
     ),
-    total > list.length && h("li", { class: "list-row muted small" }, `and ${total - list.length} older ones`),
+    total > list.length && h("li", { class: "commit-row muted small" }, `and ${total - list.length} older ones`),
   );
   incomingCache = { status: s, avatars: avatarsVersion(), el };
   return el;
 }
 
-function incomingWidget() {
+function incomingCard() {
   const s = launch.status;
   const base = s?.baseBranch ?? store.project?.baseBranch ?? "";
   const list = s?.incoming ?? [];
   const total = Math.max(s?.incomingTotal ?? 0, list.length);
   return h(
     "section",
-    { class: "card widget grow-3" },
-    h(
-      "div",
-      { class: "row between baseline" },
-      h("h2", {}, `New on ${base}`),
-      h("span", { class: "muted small" }, list.length ? `${plural(total, "commit")} you don't have yet` : ""),
-    ),
+    { class: "card home-card home-fill", "aria-label": `New on ${base}` },
+    h("div", { class: "home-card-head" }, h("h2", {}, launch.running && launch.lastMode !== "launch" && list.length ? "Coming in with this update" : `New on ${base}`), list.length > 0 && h("span", { class: "muted small" }, `${plural(total, "commit")} you don't have yet`)),
     !s
       ? h("p", { class: "muted" }, launch.statusError ?? "Loading...")
       : list.length === 0
-        ? h("p", { class: "muted" }, s.fetchError ? `Couldn't check for changes: ${s.fetchError}` : "You have everything.")
+        ? h("div", { class: "home-empty" }, icon("check", 22), h("span", {}, s.fetchError ? `Couldn't check for changes: ${s.fetchError}` : `You have everything on ${base}.`))
         : incomingList(s),
   );
 }
 
-function ideWidget() {
-  loadIdes();
-  const current = ideState.ides.find((i) => i.id === ideState.ide) ?? ideState.ides[0];
+const KIND: Record<string, string> = { M: "changed", A: "added", D: "deleted", R: "renamed", U: "new" };
+
+/// An icon for what a file is: a map, code, an asset, settings, a picture, a sound, or a folder.
+function fileIcon(path: string) {
+  if (path.endsWith("/")) return "folder";
+  const ext = path.split(".").pop()?.toLowerCase() ?? "";
+  if (ext === "umap") return "map";
+  if (["cpp", "h", "hpp", "cs", "c", "inl", "usf", "ush", "py", "rs", "ts"].includes(ext)) return "code";
+  if (["ini", "toml", "json", "yaml", "yml", "uproject", "uplugin", "xml"].includes(ext)) return "settings";
+  if (["png", "jpg", "jpeg", "tga", "psd", "exr", "hdr"].includes(ext)) return "image";
+  if (["wav", "ogg", "mp3", "bnk", "wem"].includes(ext)) return "sound";
+  if (ext === "uasset") return "box";
+  return "file";
+}
+
+function changedRow(f: { kind: string; path: string }) {
+  const folder = f.path.endsWith("/");
+  const clean = folder ? f.path.slice(0, -1) : f.path;
+  const name = clean.split("/").pop() ?? clean;
+  const dir = clean.split("/").slice(0, -1).join("/");
   return h(
-    "section",
-    { class: "card widget ide-widget" },
-    h("div", { class: "row gap-s" }, h("span", { class: "accent-icon" }, icon("code", 20)), h("h2", { class: "grow" }, WIDGETS.ide.title)),
-    ideState.ides.length === 0
-      ? h("p", { class: "muted" }, `No IDE found. Install ${ideNames()}.`)
-      : h(
-          "div",
-          { class: "row gap-s" },
-          ideState.ides.length > 1 &&
-            h(
-              "select",
-              {
-                class: "select grow",
-                "aria-label": "IDE",
-                onchange: async (e: Event) => {
-                  const id = (e.target as HTMLSelectElement).value;
-                  ideState.ide = id;
-                  if (store.prefs) store.prefs.ide = id;
-                  await api.setAppChoice("ide", id).catch((err) => toast(errorText(err), "error"));
-                },
-              },
-              ...ideState.ides.map((i) => h("option", { value: i.id, selected: i.id === current?.id ? true : undefined }, i.name)),
-            ),
-          h(
-            "button",
-            { class: "btn primary", onclick: () => api.openIde(current?.id ?? null).catch((e) => toast(errorText(e), "error")) },
-            ideState.ides.length > 1 ? "Open" : `Open in ${current?.name}`,
-          ),
-        ),
+    "li",
+    { class: "change-row", title: `${folder ? "New folder" : KIND[f.kind] ?? f.kind}: ${clean}` },
+    h("span", { class: `change-ico ${f.kind}` }, icon(fileIcon(f.path), 15)),
+    h("span", { class: "col min0 grow" }, h("span", { class: "ellipsis" }, name, folder && h("span", { class: "muted" }, "/")), h("span", { class: "muted small ellipsis" }, dir || "Project folder")),
+    h("span", { class: `change-kind ${f.kind}` }, folder ? "new folder" : KIND[f.kind] ?? f.kind),
   );
 }
 
-function workWidget() {
+/// Which heading a commit goes under, from its "20 hours ago" style time.
+function commitDay(when: string) {
+  if (/second|minute|hour/.test(when)) return "Today";
+  if (/^1 day/.test(when)) return "Yesterday";
+  if (/days/.test(when)) return "This week";
+  return "Earlier";
+}
+
+/// Your own commits, newest first, under Today / Yesterday / This week / Earlier headings.
+function mineRows(mine: HomeStatus["mine"]) {
+  const rows: Node[] = [];
+  let last = "";
+  for (const c of mine) {
+    const day = commitDay(c.when);
+    if (day !== last) rows.push(h("li", { class: "branch-day" }, day));
+    last = day;
+    rows.push(h("li", { class: "change-row", title: `${c.hash}  ${c.subject}` }, h("span", { class: "branch-hash" }, c.hash), h("span", { class: "ellipsis grow" }, c.subject), h("span", { class: "branch-when" }, c.when.replace(/ ago$/, ""))));
+  }
+  return rows;
+}
+
+function branchCard(compact: boolean) {
   const s = launch.status;
-  const server: Record<string, string> = {
-    upToDate: "Up to date",
-    ahead: "You have commits to push",
-    behind: "Behind the server",
-    diverged: "Different from the server",
-    notOnServer: "Not on the server yet",
+  const server: Record<string, [string, string]> = {
+    upToDate: ["Up to date", "on the server"],
+    ahead: ["Not pushed", "commits only you have"],
+    behind: ["Behind", "the server has newer commits"],
+    diverged: ["Different", "from the server"],
+    notOnServer: ["Not on the server", "push to share it"],
   };
-  const row = (k: string, v: Node | string) => h("div", { class: "kv" }, h("span", { class: "muted" }, k), v);
+  const stat = (ic: string, big: string, small: string, tone = "") =>
+    h("div", { class: `branch-stat ${tone}` }, h("span", { class: "branch-stat-ico" }, icon(ic, 17)), h("span", { class: "col min0" }, h("span", { class: "strong ellipsis" }, big), h("span", { class: "muted small ellipsis" }, small)));
+  const panel = (title: string, count: number, tone: string, body: Node, empty: string, items: number) =>
+    h(
+      "div",
+      { class: "branch-panel" },
+      h("div", { class: "branch-panel-head" }, h("h3", {}, title), h("span", { class: `branch-count ${count ? tone : ""}` }, String(count))),
+      items ? body : h("div", { class: "branch-empty" }, h("span", { class: "branch-empty-ico" }, icon("check", 18)), h("span", {}, empty)),
+    );
+  const behind = s ? s.incomingTotal || s.incoming.length : 0;
   return h(
     "section",
-    { class: "card widget grow-2" },
-    h("h2", {}, "Your work"),
+    { class: `card home-card branch-card ${compact ? "" : "home-fill"}`, "aria-label": "Your branch" },
+    h("div", { class: "home-card-head" }, h("h2", {}, "Your branch"), s && h("span", { class: "branch-chip", title: s.branch }, icon("branch", 13), h("span", { class: "ellipsis" }, s.branch))),
     !s
       ? h("p", { class: "muted" }, launch.statusError ?? "Loading...")
-      : h(
-          "div",
-          { class: "col" },
-          row("Branch", h("span", { class: "mono" }, s.branch)),
-          !s.onBaseBranch && row(`Ahead of ${s.baseBranch}`, plural(s.ahead, "commit")),
-          row("On the server", server[s.server] ?? s.server),
-          row("Uncommitted changes", s.unsavedFiles === 0 ? "None" : plural(s.unsavedFiles, "file")),
-          row("Last compile", s.lastCompile ? (s.lastCompileFailed ? `${s.lastCompile}, failed` : s.lastCompile) : "Never"),
-        ),
+      : [
+          h(
+            "div",
+            { class: "branch-stats" },
+            s.onBaseBranch
+              ? stat("branch", `On ${s.baseBranch}`, "the team's shared branch")
+              : stat("branch", `${plural(s.ahead, "commit")} ahead`, behind ? `${behind} behind ${s.baseBranch}` : `nothing new on ${s.baseBranch}`, behind ? "warn" : ""),
+            stat(s.server === "behind" ? "download" : "cloud", ...(server[s.server] ?? [s.server, ""]), s.server === "upToDate" ? "ok" : s.server === "notOnServer" ? "" : "warn"),
+            stat(s.lastCompileFailed ? "alert" : "code", s.lastCompileFailed ? "Compile failed" : s.lastCompile ? "Compiled" : "Not compiled", s.lastCompile ?? "by the hub yet", s.lastCompileFailed ? "bad" : ""),
+          ),
+          ...(compact
+            ? []
+            : [
+                h(
+                  "div",
+                  { class: "branch-lists" },
+                  panel(
+                    "Uncommitted",
+                    s.unsavedFiles,
+                    "warn",
+                    h("ul", { class: "branch-scroll", "data-keep-scroll": "changed" }, ...s.changed.map(changedRow), s.unsavedFiles > s.changed.length && h("li", { class: "branch-more" }, `and ${s.unsavedFiles - s.changed.length} more`)),
+                    "Nothing uncommitted.",
+                    s.changed.length,
+                  ),
+                  !s.onBaseBranch &&
+                    panel(
+                      "Your commits",
+                      s.ahead,
+                      "",
+                      h("ul", { class: "branch-scroll", "data-keep-scroll": "mine" }, ...mineRows(s.mine), s.ahead > s.mine.length && h("li", { class: "branch-more" }, `and ${s.ahead - s.mine.length} older ones`)),
+                      "No commits of your own yet.",
+                      s.mine.length,
+                    ),
+                ),
+              ]),
+        ],
   );
-}
-
-function shortcutsWidget() {
-  const card = (ic: string, title: string, sub: string, onclick: () => void) =>
-    h("button", { class: "shortcut", onclick }, h("span", { class: "accent-icon" }, icon(ic, 20)), h("span", { class: "strong" }, title), h("span", { class: "muted small" }, sub));
-  return h(
-    "section",
-    { class: "shortcuts", "aria-label": "Shortcuts" },
-    card("package", "Package the game", "A build to test or ship", () => go("package")),
-    card("map", "Test a map", "Cook one map and run it", () => go("test")),
-    card("bug", "Report a problem", "Logs and commit attached", () => go("report")),
-    store.project?.tools.includes("terminal")
-      ? card("terminal", "Open terminal", "In the project folder", () => api.openTerminal(store.prefs?.terminal ?? null).catch((e) => toast(errorText(e), "error")))
-      : card("tools", "Tools", "Everything else", () => go("tools")),
-  );
-}
-
-function renderWidgets() {
-  const list = widgets();
-  const out: HTMLElement[] = [];
-  // Card widgets pair up side by side; full-width ones get their own row.
-  let row: HTMLElement[] = [];
-  const flush = () => {
-    if (row.length) out.push(h("div", { class: "widget-row" }, ...row));
-    row = [];
-  };
-  for (const id of list) {
-    if (id === "incoming") row.push(incomingWidget());
-    else if (id === "work") row.push(workWidget());
-    else if (id === "ide") row.push(ideWidget());
-    else {
-      flush();
-      out.push(shortcutsWidget());
-    }
-    if (row.length === 2) flush();
-  }
-  flush();
-  return out;
-}
-
-export async function customizeHome() {
-  const team = store.project?.defaultWidgets ?? [];
-  let chosen = [...widgets()];
-  const result = await modal<string[] | null | undefined>((close) => {
-    const listEl = h("ul", { class: "widget-picker" });
-    const draw = () => {
-      const order = [...chosen, ...Object.keys(WIDGETS).filter((w) => !chosen.includes(w))];
-      listEl.replaceChildren(
-        ...order.map((id) => {
-          const on = chosen.includes(id);
-          const i = chosen.indexOf(id);
-          const move = (d: number) => {
-            const j = i + d;
-            if (j < 0 || j >= chosen.length) return;
-            [chosen[i], chosen[j]] = [chosen[j], chosen[i]];
-            draw();
-          };
-          return h(
-            "li",
-            { class: `picker-row ${on ? "on" : ""}` },
-            h(
-              "label",
-              { class: "row gap-s grow" },
-              h("input", {
-                type: "checkbox",
-                checked: on,
-                onchange: () => {
-                  chosen = on ? chosen.filter((c) => c !== id) : [...chosen, id];
-                  draw();
-                },
-              }),
-              h("span", { class: "col" }, h("span", { class: "strong" }, WIDGETS[id].title), h("span", { class: "muted small" }, WIDGETS[id].description)),
-            ),
-            on && h("button", { class: "icon-btn", "aria-label": `Move ${WIDGETS[id].title} up`, disabled: i === 0, onclick: () => move(-1) }, icon("up", 16)),
-            on && h("button", { class: "icon-btn", "aria-label": `Move ${WIDGETS[id].title} down`, disabled: i === chosen.length - 1, onclick: () => move(1) }, icon("chevronDown", 16)),
-          );
-        }),
-      );
-    };
-    draw();
-    return h(
-      "div",
-      { class: "card wide" },
-      h("h2", {}, "Customize your home screen"),
-      h("p", { class: "muted" }, "Launch always stays at the top. This only changes your hub, not the team's."),
-      listEl,
-      h(
-        "div",
-        { class: "actions between" },
-        h("button", { class: "btn", onclick: () => close(null), title: `Team default: ${team.map((t) => WIDGETS[t]?.title ?? t).join(", ")}` }, "Use the team default"),
-        h("div", { class: "row gap-s" }, h("button", { class: "btn", onclick: () => close(undefined) }, "Cancel"), h("button", { class: "btn primary", onclick: () => close(chosen) }, "Save")),
-      ),
-    );
-  }, undefined);
-  if (result === undefined) return;
-  try {
-    await api.setWidgets(result);
-  } catch (e) {
-    toast(errorText(e), "error");
-    return;
-  }
-  if (store.prefs) store.prefs.widgets = result;
-  loadHome(false);
 }
 
 export function launchScreen() {
@@ -830,9 +815,10 @@ export function launchScreen() {
   const title = launch.running ? (launch.lastMode === "update" ? "Updating..." : "Getting ready...") : blockingCount() > 0 ? "Setup needs attention" : "Ready to launch";
   const busy = launch.running || anythingRunning();
 
+  const showLog = launch.running || !launchOutput.empty;
   return h(
     "main",
-    { class: "main" },
+    { class: "main home-main" },
     h(
       "header",
       { class: "page-head" },
@@ -840,13 +826,18 @@ export function launchScreen() {
       h(
         "div",
         { class: "row gap-s" },
-        h("button", { class: "btn", onclick: customizeHome }, icon("layout", 16), "Customize"),
         h("button", { class: "btn", onclick: () => loadHome(true), disabled: launch.fetching }, icon("refresh", 16), launch.fetching ? "Checking..." : "Check for changes"),
       ),
     ),
     h(
+      "div",
+      { class: "home-grid" },
+      h(
+        "div",
+        { class: "home-col" },
+    h(
       "section",
-      { class: "card launch", "aria-label": "Launch" },
+      { class: `card launch ${showLog ? "home-fill" : ""}`, "aria-label": "Launch" },
       countdown.left > 0
         ? [
             h(
@@ -875,14 +866,24 @@ export function launchScreen() {
           ]
         : h(
             "div",
-            { class: "launch-buttons" },
+            { class: "home-actions" },
             h(
               "button",
               { class: "btn hero", onclick: () => run("updateLaunch"), disabled: busy },
               icon("launch", 20, 'fill="currentColor" stroke="none"'),
               launch.running ? "Working..." : "Update & Launch",
             ),
-            launchSideButtons(busy),
+            // While it runs, the way to stop it takes this place.
+            launch.running
+              ? stopButton()
+              : h(
+                  "button",
+                  { class: "btn hero-2", onclick: () => run("launch"), disabled: busy, title: "Compiles if needed and opens Unreal Editor, without getting the team's changes" },
+                  icon("launch", 17, 'fill="currentColor" stroke="none"'),
+                  "Launch without updating",
+                ),
+            h("button", { class: "btn hero-2 action-low", onclick: () => run("update"), disabled: busy, title: "Gets the team's changes and compiles, without opening Unreal Editor" }, icon("download", 17), "Update & compile"),
+            ideButton(busy),
           ),
       !launch.running && anythingRunning() && h("p", { class: "muted small" }, `${busyLabel()} is running. Launch is available when it's done.`),
       hooksUnanswered() &&
@@ -892,34 +893,24 @@ export function launchScreen() {
           h("span", { class: "grow" }, "This project wants to use its Git hooks. Update & Launch leaves them off until you choose on Setup."),
           h("button", { class: "btn small", onclick: () => go("setup") }, "Open Setup"),
         ),
-      tiles(),
-      (launch.running || !launchOutput.empty) && h("details", { class: "log-details", open: launch.logOpen ? true : undefined, ontoggle: (e: Event) => (launch.logOpen = (e.target as HTMLDetailsElement).open) }, h("summary", {}, "Technical details"), launchOutput.el),
+      checklist(),
+      showLog && h("details", { class: "log-details home-log", open: launch.running || launch.logOpen ? true : undefined, ontoggle: (e: Event) => (launch.logOpen = (e.target as HTMLDetailsElement).open) }, h("summary", {}, "Technical details"), launchOutput.el),
     ),
     launch.problem && problemCard(launch.problem),
-    ...renderWidgets(),
+    branchCard(showLog || !!launch.problem),
+      ),
+      h("div", { class: "home-col" }, incomingCard()),
+    ),
   );
 }
 
-/// Next to Update & Launch: the other ways to run it, or a way to stop it while it runs.
-function launchSideButtons(busy: boolean) {
-  if (launch.running) {
-    if (launch.steps.build.state === "running")
-      return h("button", { class: "btn hero-2", onclick: cancelCompile, disabled: launch.cancelling }, launch.cancelling ? "Cancelling..." : "Cancel compile");
-    if (launch.applying) return h("button", { class: "btn hero-2", disabled: true, title: "Updating can't be stopped halfway. It's quick." }, "Updating...");
-    if (launch.steps.launch.state === "running") return h("button", { class: "btn hero-2", disabled: true }, "Starting...");
-    return h("button", { class: "btn hero-2", onclick: stopFlow, disabled: launch.stopping }, launch.stopping ? "Cancelling..." : "Cancel");
-  }
-  return h(
-    "div",
-    { class: "launch-alt" },
-    h(
-      "button",
-      { class: "btn", onclick: () => run("launch"), disabled: busy, title: "Compiles if needed and opens Unreal Editor, without getting the team's changes" },
-      icon("launch", 14, 'fill="currentColor" stroke="none"'),
-      "Launch without updating",
-    ),
-    h("button", { class: "btn", onclick: () => run("update"), disabled: busy, title: "Gets the team's changes and compiles, without opening Unreal Editor" }, icon("download", 14), "Update & compile"),
-  );
+/// Next to Update & Launch while it runs: the way to stop it, or why it can't be stopped now.
+function stopButton() {
+  if (launch.steps.build.state === "running")
+    return h("button", { class: "btn hero-2", onclick: cancelCompile, disabled: launch.cancelling }, launch.cancelling ? "Cancelling..." : "Cancel compile");
+  if (launch.applying) return h("button", { class: "btn hero-2", disabled: true, title: "Updating can't be stopped halfway. It's quick." }, "Updating...");
+  if (launch.steps.launch.state === "running") return h("button", { class: "btn hero-2", disabled: true }, "Starting...");
+  return h("button", { class: "btn hero-2", onclick: stopFlow, disabled: launch.stopping }, launch.stopping ? "Cancelling..." : "Cancel");
 }
 
 export async function chooseProjectFolder() {

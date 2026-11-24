@@ -16,7 +16,11 @@ pub struct MapInfo {
 /// Map names go on Unreal's command line, which Unreal splits again by itself, so anything else
 /// (spaces, quotes, dots) could add switches of its own.
 pub fn is_map_name(name: &str) -> bool {
-    let part = |p: &str| !p.is_empty() && p.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+    let part = |p: &str| {
+        !p.is_empty()
+            && p.chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    };
     match name.strip_prefix('/') {
         Some(rest) => rest.split('/').count() >= 2 && rest.split('/').all(part),
         None => part(name),
@@ -25,7 +29,11 @@ pub fn is_map_name(name: &str) -> bool {
 
 /// Fails for a map name that isn't one, see `is_map_name`.
 pub fn check_map_name(name: &str) -> Result<(), String> {
-    if is_map_name(name) { Ok(()) } else { Err(format!("'{name}' isn't a map name like /Game/Maps/MyMap.")) }
+    if is_map_name(name) {
+        Ok(())
+    } else {
+        Err(format!("'{name}' isn't a map name like /Game/Maps/MyMap."))
+    }
 }
 
 /// Long package names of the maps in the build, from `package.maps` or the MapsToCook list.
@@ -59,17 +67,25 @@ pub fn map_file(project: &Project, map: &str) -> Option<String> {
     if map.starts_with('/') {
         // A plugin map: /Plugin/Path/Map -> Plugins/**/Plugin/Content/Path/Map.umap
         let (plugin, rest) = map.trim_start_matches('/').split_once('/')?;
-        
-        
+
         return all_umaps(project)
             .into_iter()
             .find(|f| f.ends_with(&format!("{plugin}/Content/{rest}.umap")));
     }
     let wanted = format!("{map}.umap");
-    all_umaps(project).into_iter().find(|f| f.starts_with("Content/") && f.rsplit('/').next() == Some(wanted.as_str()))
+    all_umaps(project)
+        .into_iter()
+        .find(|f| f.starts_with("Content/") && f.rsplit('/').next() == Some(wanted.as_str()))
 }
 
-const SKIP_DIRS: &[&str] = &["Saved", "Intermediate", "Binaries", "DerivedDataCache", "Builds", "node_modules"];
+const SKIP_DIRS: &[&str] = &[
+    "Saved",
+    "Intermediate",
+    "Binaries",
+    "DerivedDataCache",
+    "Builds",
+    "node_modules",
+];
 
 /// Every .umap in the project, relative paths with forward slashes.
 pub fn all_umaps(project: &Project) -> Vec<String> {
@@ -80,7 +96,9 @@ pub fn all_umaps(project: &Project) -> Vec<String> {
 }
 
 fn walk(root: &Path, dir: &Path, out: &mut Vec<String>) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
     for e in entries.flatten() {
         let path = e.path();
         let name = e.file_name().to_string_lossy().to_string();
@@ -113,7 +131,10 @@ pub fn list_all(project: &Project) -> Vec<MapInfo> {
     all_umaps(project)
         .iter()
         .filter_map(|f| package_name(f))
-        .map(|p| MapInfo { name: short_name(&p), package: p })
+        .map(|p| MapInfo {
+            name: short_name(&p),
+            package: p,
+        })
         .collect()
 }
 
@@ -123,18 +144,42 @@ mod tests {
 
     #[test]
     fn accepts_only_plain_map_names() {
-        for good in ["/Game/Maps/Menu", "/MyPlugin/Test/Arena_P", "/Game/A-B", "Menu"] {
+        for good in [
+            "/Game/Maps/Menu",
+            "/MyPlugin/Test/Arena_P",
+            "/Game/A-B",
+            "Menu",
+        ] {
             assert!(is_map_name(good), "{good}");
         }
-        for bad in ["", "/", "/Game", "/Game/", "/Game//X", "/Game/../X", "/Game/Map -execcmds=quit", "/Game/Map\"", "/Game/A.B", "Game/Map", "-run=x", "/Game/Map+/Game/Other"] {
+        for bad in [
+            "",
+            "/",
+            "/Game",
+            "/Game/",
+            "/Game//X",
+            "/Game/../X",
+            "/Game/Map -execcmds=quit",
+            "/Game/Map\"",
+            "/Game/A.B",
+            "Game/Map",
+            "-run=x",
+            "/Game/Map+/Game/Other",
+        ] {
             assert!(!is_map_name(bad), "{bad}");
         }
     }
 
     #[test]
     fn converts_files_to_package_names() {
-        assert_eq!(package_name("Content/Maps/Menu.umap").as_deref(), Some("/Game/Maps/Menu"));
-        assert_eq!(package_name("Plugins/Gameplay/MyPlugin/Content/Test/Arena.umap").as_deref(), Some("/MyPlugin/Test/Arena"));
+        assert_eq!(
+            package_name("Content/Maps/Menu.umap").as_deref(),
+            Some("/Game/Maps/Menu")
+        );
+        assert_eq!(
+            package_name("Plugins/Gameplay/MyPlugin/Content/Test/Arena.umap").as_deref(),
+            Some("/MyPlugin/Test/Arena")
+        );
         assert_eq!(package_name("Saved/Other.umap"), None);
     }
 }

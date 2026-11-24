@@ -42,7 +42,12 @@ pub fn resolve(root: &Path, path: &str) -> Option<PathBuf> {
 }
 
 fn content_type(path: &Path) -> &'static str {
-    match path.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).as_deref() {
+    match path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .as_deref()
+    {
         Some("js" | "mjs") => "text/javascript",
         Some("css") => "text/css",
         Some("json") => "application/json",
@@ -57,7 +62,9 @@ fn content_type(path: &Path) -> &'static str {
 }
 
 pub fn handle<R: Runtime>(app: &AppHandle<R>, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
-    let file = crate::addons::root_for(app).ok().and_then(|root| resolve(&root, request.uri().path()));
+    let file = crate::addons::root_for(app)
+        .ok()
+        .and_then(|root| resolve(&root, request.uri().path()));
     let builder = Response::builder()
         // The page is another origin than the addon files, and modules need this to load.
         .header("Access-Control-Allow-Origin", "*")

@@ -10,7 +10,9 @@ rebasing.
 
 - **Launch**: gets the team's latest changes into your branch, compiles and opens the editor.
 - **Package** a build for the team or for players, with an optional lighting bake, a zip and an upload
-  to Nextcloud. **Builds** lists them, ready to play.
+  to Nextcloud. Internal builds can be Development, Test or Shipping. **Builds** lists them, ready to
+  play. Presets set launch parameters like Unreal Insights tracing or a window size with one click, and
+  teams can add their own under `[[builds.launch_presets]]` in `ue-dev-hub.toml`.
 - **Test a map**: cook one map and run it.
 - **Report a problem** to a Discord channel, with logs, screenshots and the exact commit.
 - **Tools**: terminal, IDE, lighting bake, dependencies and fixes for common problems.
@@ -105,7 +107,6 @@ engine_version = "5.8"             # default: the .uproject's EngineAssociation;
 [git]
 update = "merge"                   # or "rebase", which needs a force push
 push = "ask"                       # or "always", "never"
-branch_prefixes = ["feat", "fix"]  # kinds offered for new branches (feat/my-work); default: any name
 
 [requirements]
 visual_studio = "2022"
@@ -132,6 +133,7 @@ discord_webhook = "https://discord.com/api/webhooks/..."
 [upload]
 nextcloud_url = "https://cloud.example.com"
 folder = "Team/Builds/{year}"         # {year} and {month} are filled in
+build_info = true                     # upload <build>.json (configuration, branch, commit, a note) before the zip
 ```
 
 Setup's template lists every option. Anyone who can read the repository can post with the Discord

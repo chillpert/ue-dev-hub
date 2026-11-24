@@ -27,9 +27,6 @@ pub struct ProjectContext {
     pub git_update: String,
     /// `git.push`.
     pub git_push: String,
-    /// `git.branch_prefixes`: the kinds of branch to pick from, like "feat". Empty: any name.
-    #[serde(default)]
-    pub branch_prefixes: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
