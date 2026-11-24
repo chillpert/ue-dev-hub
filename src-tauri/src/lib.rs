@@ -1745,6 +1745,16 @@ pub fn run() {
             show_window(app);
         }))
         .plugin(tauri_plugin_deep_link::init())
+        // The window opens where it was and as big as it was, maximized or not. Windows doesn't keep
+        // this for apps. Not whether it was shown: a hub closed to the tray still opens visibly.
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(
+                    tauri_plugin_window_state::StateFlags::all()
+                        & !tauri_plugin_window_state::StateFlags::VISIBLE,
+                )
+                .build(),
+        )
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
