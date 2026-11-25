@@ -748,7 +748,11 @@ fn backup(
         .lines()
         .filter(|r| !r.ends_with("-uncommitted"))
         .collect();
-    for old in snapshots.iter().skip(KEEP_BACKUPS) {
+    for old in snapshots
+        .iter()
+        .skip(KEEP_BACKUPS)
+        .filter(|r| !marks_server_commits(log, project, branch, r))
+    {
         let _ = git(log, project, &["update-ref", "-d", old]);
         let _ = git(
             log,
@@ -757,6 +761,23 @@ fn backup(
         );
     }
     Ok(name)
+}
+
+/// Whether the backup `point` holds commits that are on the server's copy of `branch` but not
+/// here. Such backups are how an update and a push tell your own earlier commits from a
+/// teammate's (see `foreign_server_commits`), so they're never pruned while that's so.
+fn marks_server_commits(log: &Log, project: &Project, branch: &str, point: &str) -> bool {
+    let remote = format!("refs/remotes/origin/{branch}");
+    let Ok(base) = git(log, project, &["merge-base", point, &remote]) else {
+        return false;
+    };
+    !base.stdout.trim().is_empty()
+        && !git(
+            log,
+            project,
+            &["merge-base", "--is-ancestor", base.stdout.trim(), "HEAD"],
+        )
+        .is_ok_and(|o| o.ok)
 }
 
 /// Puts the stashed changes back. If that conflicts, the half-applied changes are undone so the
@@ -1407,6 +1428,32 @@ mod tests {
             sh(&work, &["rev-parse", "HEAD"]),
             sh(&work, &["rev-parse", "origin/feat/x"])
         );
+    }
+
+    #[test]
+    fn never_prunes_the_backup_that_holds_pushed_commits() {
+        let work = scenario("prune");
+        let log = Log::none();
+        let p = project(&work);
+        let r = apply_update(&log, &p, false).unwrap();
+        // Many newer backups, like the Git addon's restore points after a lot of history changes.
+        for i in 0..KEEP_BACKUPS + 3 {
+            sh(
+                &work,
+                &[
+                    "update-ref",
+                    &format!("{}29990101-0000{i:02}", backup_dir("feat/x")),
+                    "HEAD",
+                ],
+            );
+        }
+        backup(&log, &p, "feat/x", None).unwrap();
+        assert!(
+            git(&log, &p, &["rev-parse", "--verify", "--quiet", &r.backup])
+                .unwrap()
+                .ok
+        );
+        assert_eq!(check_updates(&log, &p).unwrap().server_has_more, 0);
     }
 
     #[test]
