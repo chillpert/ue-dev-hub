@@ -237,13 +237,59 @@ function mark<T>(id: string, el: T): T {
   return el;
 }
 
+/// Splits `text` at `sep` where it isn't inside brackets, parentheses or quotes.
+function splitTop(text: string, sep: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let quote = "";
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quote) {
+      if (c === "\\") i++;
+      else if (c === quote) quote = "";
+    } else if (c === '"' || c === "'") quote = c;
+    else if (c === "\\") i++;
+    else if (c === "(" || c === "[") depth++;
+    else if (c === ")" || c === "]") depth--;
+    else if (depth === 0 && text.startsWith(sep, i)) {
+      parts.push(text.slice(start, i));
+      start = i + sep.length;
+    }
+  }
+  parts.push(text.slice(start));
+  return parts;
+}
+
+/// `selector` limited to elements inside `scope` (the marked element included). The selector
+/// itself is matched as it is, so its ancestors may be outside: `.git-main .empty` still matches
+/// when `.git-main` is the marked element, which `@scope` wouldn't allow. Specificity stays the
+/// same. Pseudo-elements can't go inside `:is()`, so they're kept after it (`selectorText`
+/// writes `:before` as `::before`).
+export function scopeSelector(selector: string, scope: string): string {
+  const inside = `:where(${scope}, ${scope} *)`;
+  return splitTop(selector, ",")
+    .map((s) => {
+      const [base, ...pseudo] = splitTop(s.trim(), "::");
+      return `:is(${base.trim() || "*"})${inside}${pseudo.map((p) => "::" + p).join("")}`;
+    })
+    .join(", ");
+}
+
+/// Scopes every style rule in `rules`, also those in `@media`, `@supports`, `@layer` and
+/// `@container`. Rules nested in a style rule follow their parent, so they're left as they are.
+function scopeRules(rules: CSSRuleList, scope: string) {
+  for (const rule of [...rules]) {
+    if (rule instanceof CSSStyleRule) rule.selectorText = scopeSelector(rule.selectorText, scope);
+    else if (rule instanceof CSSGroupingRule) scopeRules(rule.cssRules, scope);
+  }
+}
+
 /// An addon's stylesheet, scoped to what that addon draws (`[data-addon="<id>"]`: its pages,
 /// cover, dialogs and settings). An addon's rules for `.btn` or `.chip` then can't restyle the
 /// hub's own screens, whatever it's named or whichever page was open before. Keyframes and fonts
-/// stay global, since `@scope` can't hold them; they only take effect where the addon uses them.
+/// stay global; they only take effect where the addon uses them.
 async function addonStyle(id: string, href: string): Promise<HTMLElement> {
-  // Without @scope (older WebKitGTK on Linux), the stylesheet loads as before.
-  if (!("CSSScopeRule" in window)) return h("link", { rel: "stylesheet", href, "data-addon": id });
   let text = "";
   try {
     text = await (await fetch(href)).text();
@@ -259,14 +305,8 @@ async function addonStyle(id: string, href: string): Promise<HTMLElement> {
   } catch (e) {
     console.error(`Addon ${id}: its style.css doesn't parse`, e);
   }
-  const outside: string[] = [];
-  const inside: string[] = [];
-  for (const rule of [...sheet.cssRules]) {
-    if (rule instanceof CSSKeyframesRule || rule instanceof CSSFontFaceRule || rule instanceof CSSImportRule) outside.push(rule.cssText);
-    else inside.push(rule.cssText);
-  }
-  const scope = `[data-addon="${id}"]`;
-  return h("style", { "data-addon": id }, `${outside.join("\n")}\n@scope (${scope}) {\n${inside.join("\n")}\n}\n`);
+  scopeRules(sheet.cssRules, `[data-addon="${CSS.escape(id)}"]`);
+  return h("style", { "data-addon": id }, [...sheet.cssRules].map((r) => r.cssText).join("\n"));
 }
 
 /// The cards addons add to the Settings page, in addon order.
