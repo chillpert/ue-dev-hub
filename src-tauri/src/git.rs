@@ -670,8 +670,40 @@ fn stash_count(log: &Log, project: &Project) -> Result<usize, String> {
 /// One fetch at a time: the home screen's "Check for changes" and an update can overlap.
 pub static FETCH: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+/// Where a branch's backups are kept. Slashes are escaped, so `feat/x` and `feat-x` never share
+/// a folder. The Git addon names its restore points the same way.
 fn backup_dir(branch: &str) -> String {
-    format!("{BACKUP_PREFIX}/{}/", branch.replace(['/', '\\'], "-"))
+    format!(
+        "{BACKUP_PREFIX}/{}/",
+        branch
+            .replace('%', "%25")
+            .replace('/', "%2F")
+            .replace('\\', "%5C")
+    )
+}
+
+/// The folders that hold `branch`'s backups: its own, and the one older versions used (slashes
+/// as dashes) while that can only be this branch's, because no branch has that name itself.
+fn backup_dirs(log: &Log, project: &Project, branch: &str) -> Vec<String> {
+    let dir = backup_dir(branch);
+    let owner = branch.replace(['/', '\\'], "-");
+    let legacy = format!("{BACKUP_PREFIX}/{owner}/");
+    let taken = git(
+        log,
+        project,
+        &[
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            &format!("refs/heads/{owner}"),
+        ],
+    )
+    .is_ok_and(|o| o.ok);
+    if legacy == dir || taken {
+        vec![dir]
+    } else {
+        vec![dir, legacy]
+    }
 }
 
 /// Commits on the server's copy of the branch that are neither here nor in one of the hub's
@@ -684,11 +716,16 @@ pub(crate) fn foreign_server_commits(
     branch: &str,
     server: &str,
 ) -> Result<usize, String> {
-    let glob = format!("--glob={}*", backup_dir(branch));
+    let globs: Vec<String> = backup_dirs(log, project, branch)
+        .iter()
+        .map(|d| format!("--glob={d}*"))
+        .collect();
+    let mut args = vec!["rev-list", "--count", server, "--not", "HEAD"];
+    args.extend(globs.iter().map(String::as_str));
     let out = git_ok(
         log,
         project,
-        &["rev-list", "--count", server, "--not", "HEAD", &glob],
+        &args,
         "Couldn't compare your branch with the server.",
     )?;
     Ok(out.stdout.trim().parse().unwrap_or(0))
