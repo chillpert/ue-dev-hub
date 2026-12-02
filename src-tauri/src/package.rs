@@ -32,6 +32,9 @@ pub struct Options {
     /// A note for the team, kept in the build's `<build>.json` when `upload.build_info` is on.
     #[serde(default)]
     pub note: Option<String>,
+    /// The `package.commandlets` to run, by name. Names the config doesn't list are ignored.
+    #[serde(default)]
+    pub commandlets: Vec<String>,
 }
 
 impl Options {
@@ -470,6 +473,14 @@ pub fn start(
     } else {
         "Bake lighting".into()
     });
+    let commandlets = chosen_commandlets(&project, &opts.commandlets);
+    let i_commandlets: Vec<usize> = commandlets
+        .iter()
+        .map(|c| {
+            steps.push(c.label().to_string());
+            steps.len() - 1
+        })
+        .collect();
     let i_cook = steps.len();
     steps.push("Cook and package".into());
     let i_zip = opts.zip.then(|| {
@@ -544,6 +555,17 @@ pub fn start(
                     format!("{n} map{} baked", if n == 1 { "" } else { "s" }),
                 );
             }
+
+            if !commandlets.is_empty() {
+                let maps = maps_in_build(&project);
+                for (c, &i) in commandlets.iter().zip(&i_commandlets) {
+                    log.check_cancel()?;
+                    job.running(i, format!("-run={}", c.run));
+                    run_commandlet(job, &project, &engine, c, &maps)?;
+                    job.done(i, "Done");
+                }
+            }
+            log.check_cancel()?;
 
             job.running(
                 i_cook,
@@ -666,6 +688,111 @@ pub fn compile(job: &Job, project: &Project, engine: &Engine, i: usize) -> Resul
             "Up to date"
         },
     );
+    Ok(())
+}
+
+/// The maps the cook takes: the configured list, or every map in the project when there's none,
+/// like the cook itself does.
+pub fn maps_in_build(project: &Project) -> Vec<String> {
+    let listed = crate::maps::maps_to_cook(project);
+    if !listed.is_empty() {
+        return listed;
+    }
+    crate::maps::all_umaps(project)
+        .iter()
+        .filter_map(|f| crate::maps::package_name(f))
+        .filter(|m| crate::maps::is_map_name(m))
+        .collect()
+}
+
+/// The `package.commandlets` named in `names`, in the config's order whatever order they were
+/// ticked in. Names the config doesn't list are ignored.
+pub fn chosen_commandlets(project: &Project, names: &[String]) -> Vec<crate::config::Commandlet> {
+    project
+        .config
+        .package
+        .commandlets
+        .iter()
+        .filter(|c| names.iter().any(|n| n.eq_ignore_ascii_case(&c.run)))
+        .cloned()
+        .collect()
+}
+
+/// The editor's command line for one commandlet, without the editor itself.
+fn commandlet_args(
+    project: &Project,
+    c: &crate::config::Commandlet,
+    maps: &[String],
+    log_name: &str,
+) -> Vec<String> {
+    let mut args = vec![
+        project.uproject.to_string_lossy().to_string(),
+        format!("-run={}", c.run),
+    ];
+    if c.maps && !maps.is_empty() {
+        args.push(format!("-map={}", maps.join("+")));
+    }
+    args.extend(c.args.iter().cloned());
+    for a in ["-unattended", "-nopause", "-nosplash", "-utf8output"] {
+        if !args.iter().any(|x| x.eq_ignore_ascii_case(a)) {
+            args.push(a.into());
+        }
+    }
+    args.push(format!("-log={log_name}"));
+    args
+}
+
+/// Runs one of `package.commandlets` with the editor, without a window.
+pub fn run_commandlet(
+    job: &Job,
+    project: &Project,
+    engine: &Engine,
+    c: &crate::config::Commandlet,
+    maps: &[String],
+) -> Result<(), String> {
+    if proc::editor_running_for(&project.uproject) {
+        return Err(
+            "Unreal Editor is open. Close it so the commandlet doesn't fight over the same files."
+                .into(),
+        );
+    }
+    let editor = engine.editor_cmd();
+    if !editor.is_file() {
+        return Err(format!(
+            "The editor is missing from the engine install ({}).",
+            editor.display()
+        ));
+    }
+    let log_name = format!(
+        "{}_{}.log",
+        c.run,
+        chrono::Local::now().format("%Y%m%d_%H%M%S")
+    );
+    let log_file = project.logs_dir().join(&log_name);
+    job.set_log_path(log_file.clone());
+    if c.maps && !maps.is_empty() {
+        job.log.info(format!(
+            "Running {} on {} ...",
+            c.label(),
+            maps.iter()
+                .map(|m| crate::maps::short_name(m))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    } else {
+        job.log.info(format!("Running {} ...", c.label()));
+    }
+    let mut cmd = proc::command(&editor);
+    cmd.current_dir(&project.root)
+        .args(commandlet_args(project, c, maps, &log_name));
+    let (ok, _) = proc::stream(&job.log, cmd, None, |_| true)?;
+    if !ok {
+        return Err(format!(
+            "{} failed, so the build was stopped. The output above and {} say why.",
+            c.label(),
+            log_file.display()
+        ));
+    }
     Ok(())
 }
 
@@ -973,6 +1100,86 @@ New boss arena"
         assert_eq!(
             builds(&p)[0].note.as_deref().map(|n| n.len()),
             Some(MAX_NOTE + 3)
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn runs_commandlets_on_the_maps_in_the_build() {
+        let root =
+            std::env::temp_dir().join(format!("ue-dev-hub-commandlets-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("Content/Maps")).unwrap();
+        std::fs::create_dir_all(root.join("Config")).unwrap();
+        std::fs::write(
+            root.join("Game.uproject"),
+            br#"{"EngineAssociation":"5.8"}"#,
+        )
+        .unwrap();
+        for m in ["Arena_P", "Menu", "Scratch"] {
+            std::fs::write(root.join(format!("Content/Maps/{m}.umap")), b"").unwrap();
+        }
+        std::fs::write(
+            root.join("ue-dev-hub.toml"),
+            r#"
+[[package.commandlets]]
+run = "BuildLevelPaths"
+label = "Build level paths"
+args = ["-nosourcecontrol", "-Unattended"]
+
+[[package.commandlets]]
+run = "Other"
+maps = false
+on = false
+
+[[package.commandlets]]
+run = "bad name"
+"#,
+        )
+        .unwrap();
+
+        // No MapsToCook: the cook takes every map, and so do the commandlets.
+        let p = Project::load(&root).unwrap();
+        assert_eq!(p.config.package.commandlets.len(), 2);
+        assert_eq!(maps_in_build(&p).len(), 3);
+
+        std::fs::write(
+            root.join("Config/DefaultGame.ini"),
+            "[/Script/UnrealEd.ProjectPackagingSettings]
++MapsToCook=(FilePath=\"/Game/Maps/Arena_P\")
++MapsToCook=(FilePath=\"/Game/Maps/Menu\")
+",
+        )
+        .unwrap();
+        let p = Project::load(&root).unwrap();
+        let maps = maps_in_build(&p);
+        assert_eq!(maps, ["/Game/Maps/Arena_P", "/Game/Maps/Menu"]);
+
+        let [level, other] = &p.config.package.commandlets[..] else {
+            panic!()
+        };
+        assert_eq!(
+            (level.label(), level.on, other.label(), other.on),
+            ("Build level paths", true, "Other", false)
+        );
+        let args = commandlet_args(&p, level, &maps, "x.log");
+        assert_eq!(
+            args[1..],
+            [
+                "-run=BuildLevelPaths",
+                "-map=/Game/Maps/Arena_P+/Game/Maps/Menu",
+                "-nosourcecontrol",
+                "-Unattended",
+                "-nopause",
+                "-nosplash",
+                "-utf8output",
+                "-log=x.log",
+            ]
+        );
+        assert!(
+            !commandlet_args(&p, other, &maps, "x.log")
+                .iter()
+                .any(|a| a.starts_with("-map="))
         );
         let _ = std::fs::remove_dir_all(&root);
     }

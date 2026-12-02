@@ -306,6 +306,18 @@ export interface PackageInfo {
   sourceBuild: boolean;
   /** The configuration last packaged for internal testing. */
   lastBuildType: string | null;
+  /** The project's `package.commandlets`, ticked as this person last left them. */
+  commandlets: PackageCommandlet[];
+}
+
+/** An editor commandlet that runs before the cook, from `package.commandlets`. */
+export interface PackageCommandlet {
+  /** What goes after `-run=`. */
+  run: string;
+  label: string;
+  on: boolean;
+  /** Whether it gets the maps in the build. */
+  maps: boolean;
 }
 
 export interface MapInfo {
@@ -322,6 +334,8 @@ export interface TestMapInfo {
   lastBuildType: string | null;
   qualities: string[];
   editorRunning: boolean;
+  /** The project's `package.commandlets`, ticked as this person last left them here. */
+  commandlets: PackageCommandlet[];
 }
 
 export interface Attachment {
@@ -432,6 +446,8 @@ export interface PackageOptions {
   buildType: string;
   /** A note for the team, kept in the build's `<build>.json` when the project has build info on. */
   note: string | null;
+  /** The `package.commandlets` to run, by name. */
+  commandlets: string[];
 }
 
 export interface TestRun {
@@ -453,6 +469,8 @@ export interface TestMapOptions {
   name: string;
   bakeQuality: string | null;
   launchArgs: string;
+  /** The `package.commandlets` to run on this map before cooking, by name. */
+  commandlets: string[];
 }
 
 /// An addon install refused because a newer version is installed. Installing again with

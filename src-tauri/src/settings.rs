@@ -43,6 +43,11 @@ pub struct Prefs {
     pub last_build_type: Option<String>,
     /// The configuration last packaged for internal testing, like "Development".
     pub package_build_type: Option<String>,
+    /// `package.commandlets` this person ticked (true) or unticked (false) on the Package page,
+    /// by name. Others follow the commandlet's `on`.
+    pub package_commandlets: HashMap<String, bool>,
+    /// The same for Test a map, which remembers its own.
+    pub test_map_commandlets: HashMap<String, bool>,
     /// Launch parameters for Play on the Builds page, like "-trace=default".
     pub build_args: String,
     /// How the Builds page sorts: "newest", "oldest", "downloaded" or "played". Newest when not set.

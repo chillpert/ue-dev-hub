@@ -665,12 +665,61 @@ struct PackageInfo {
     source_build: bool,
     /// The configuration last packaged for internal testing.
     last_build_type: Option<String>,
+    /// The project's `package.commandlets`, ticked as this person last left them.
+    commandlets: Vec<PackageCommandlet>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PackageCommandlet {
+    run: String,
+    label: String,
+    on: bool,
+    maps: bool,
+}
+
+/// The project's `package.commandlets`, each ticked as `overrides` (this person's ticks on one
+/// page) or the team's `on` says.
+fn commandlet_ticks(
+    p: &Project,
+    overrides: &std::collections::HashMap<String, bool>,
+) -> Vec<PackageCommandlet> {
+    p.config
+        .package
+        .commandlets
+        .iter()
+        .map(|c| PackageCommandlet {
+            run: c.run.clone(),
+            label: c.label().to_string(),
+            on: overrides.get(&c.run).copied().unwrap_or(c.on),
+            maps: c.maps,
+        })
+        .collect()
+}
+
+/// Keeps only the ticks in `chosen` that differ from the team's default, so a changed default
+/// reaches everyone who never touched it.
+fn remember_ticks(
+    p: &Project,
+    chosen: &[String],
+    overrides: &mut std::collections::HashMap<String, bool>,
+) {
+    for c in &p.config.package.commandlets {
+        let on = chosen.iter().any(|n| n.eq_ignore_ascii_case(&c.run));
+        if on == c.on {
+            overrides.remove(&c.run);
+        } else {
+            overrides.insert(c.run.clone(), on);
+        }
+    }
 }
 
 #[tauri::command]
 async fn package_info(app: AppHandle) -> Result<PackageInfo, String> {
     blocking(move || {
         let p = current_project(&app)?;
+        let prefs = settings::load(&app).prefs(&p.root);
+        let commandlets = commandlet_ticks(&p, &prefs.package_commandlets);
         Ok(PackageInfo {
             maps: lighting::statuses(&p),
             qualities: config::LIGHTING_QUALITIES
@@ -685,7 +734,8 @@ async fn package_info(app: AppHandle) -> Result<PackageInfo, String> {
             build_platform: engine::platform(),
             build_types: testmap::BUILD_TYPES.iter().map(|t| t.to_string()).collect(),
             source_build: current_engine(&app, &p).is_ok_and(|e| e.is_source_build()),
-            last_build_type: settings::load(&app).prefs(&p.root).package_build_type,
+            last_build_type: prefs.package_build_type,
+            commandlets,
         })
     })
     .await
@@ -748,12 +798,14 @@ async fn start_package(
     blocking(move || {
         let p = current_project(&app)?;
         let e = current_engine(&app, &p)?;
-        if !options.for_players {
-            let build_type = options.build_type().to_string();
-            settings::update(&app, |s| {
-                s.prefs_mut(&p.root).package_build_type = Some(build_type)
-            })?;
-        }
+        let build_type = (!options.for_players).then(|| options.build_type().to_string());
+        settings::update(&app, |s| {
+            let prefs = s.prefs_mut(&p.root);
+            if let Some(t) = build_type {
+                prefs.package_build_type = Some(t);
+            }
+            remember_ticks(&p, &options.commandlets, &mut prefs.package_commandlets);
+        })?;
         package::start(&app, p, e, options)
     })
     .await
@@ -807,6 +859,8 @@ struct TestMapInfo {
     last_build_type: Option<String>,
     qualities: Vec<String>,
     editor_running: bool,
+    /// The project's `package.commandlets`, ticked as this person last left them here.
+    commandlets: Vec<PackageCommandlet>,
 }
 
 #[tauri::command]
@@ -832,6 +886,7 @@ async fn test_map_info(app: AppHandle) -> Result<TestMapInfo, String> {
                 .map(|q| q.to_string())
                 .collect(),
             editor_running: proc::editor_running_for(&p.uproject),
+            commandlets: commandlet_ticks(&p, &prefs.test_map_commandlets),
         })
     })
     .await
@@ -872,6 +927,7 @@ async fn start_test_map(
         let e = current_engine(&app, &p)?;
         let map = options.map.clone();
         let build_type = options.build_type.clone();
+        let chosen = options.commandlets.clone();
         let snap = testmap::start(&app, p.clone(), e, options)?;
         // The job runs already; failing to remember the map shouldn't look like it didn't start.
         let _ = settings::update(&app, |s| {
@@ -880,6 +936,7 @@ async fn start_test_map(
             prefs.recent_maps.insert(0, map);
             prefs.recent_maps.truncate(6);
             prefs.last_build_type = Some(build_type);
+            remember_ticks(&p, &chosen, &mut prefs.test_map_commandlets);
         });
         Ok(snap)
     })

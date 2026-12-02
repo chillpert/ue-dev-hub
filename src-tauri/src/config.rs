@@ -151,6 +151,42 @@ pub struct Package {
     pub wwise_project: Option<String>,
     pub soundbanks: bool,
     pub zip: bool,
+    /// Editor commandlets that run after compiling and before the cook, in this order.
+    pub commandlets: Vec<Commandlet>,
+}
+
+/// An editor commandlet the Package page runs before cooking, like `-run=BuildLevelPaths`.
+#[derive(Deserialize, Serialize, Debug, Clone, PartialEq)]
+#[serde(default)]
+pub struct Commandlet {
+    /// The commandlet's name, what goes after `-run=`.
+    pub run: String,
+    /// What the Package page calls it. The name when not set.
+    pub label: Option<String>,
+    /// Extra arguments, one per entry.
+    pub args: Vec<String>,
+    /// Ticked on the Package page unless someone unticked it for themselves.
+    pub on: bool,
+    /// Pass the maps in the build as `-map=/Game/A+/Game/B`.
+    pub maps: bool,
+}
+
+impl Default for Commandlet {
+    fn default() -> Self {
+        Self {
+            run: String::new(),
+            label: None,
+            args: vec![],
+            on: true,
+            maps: true,
+        }
+    }
+}
+
+impl Commandlet {
+    pub fn label(&self) -> &str {
+        self.label.as_deref().unwrap_or(&self.run)
+    }
 }
 
 impl Default for Package {
@@ -164,6 +200,7 @@ impl Default for Package {
             wwise_project: None,
             soundbanks: true,
             zip: true,
+            commandlets: vec![],
         }
     }
 }
@@ -657,6 +694,32 @@ fn validate(mut c: Config, issues: &mut Vec<Issue>, git_problem: &mut Option<Str
         )));
         c.package.output_dir = Package::default().output_dir;
     }
+    let mut seen = std::collections::HashSet::new();
+    c.package.commandlets.retain_mut(|cl| {
+        let name_ok = !cl.run.is_empty()
+            && cl.run.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '.');
+        if !name_ok {
+            issues.push(Issue::error(format!(
+                "package.commandlets has run = '{}', which isn't a commandlet name like BuildLevelPaths. It's skipped.",
+                cl.run
+            )));
+            return false;
+        }
+        if !seen.insert(cl.run.to_ascii_lowercase()) {
+            issues.push(Issue::error(format!(
+                "package.commandlets lists '{}' twice. Only the first runs.",
+                cl.run
+            )));
+            return false;
+        }
+        if cl.args.iter().any(|a| a.trim().is_empty()) {
+            cl.args.retain(|a| !a.trim().is_empty());
+        }
+        if cl.label.as_deref().is_some_and(|l| l.trim().is_empty()) {
+            cl.label = None;
+        }
+        true
+    });
     if !LIGHTING_QUALITIES.contains(&c.package.lighting_quality.as_str()) {
         issues.push(Issue::warn(format!(
             "package.lighting_quality = '{}' isn't one of {}. Using Medium.",
@@ -893,6 +956,15 @@ lighting_quality = "Medium"
 # soundbanks = true
 # Zip the packaged build.
 # zip = true
+
+# Editor commandlets to run after compiling and before the cook, in this order, on Package and
+# Test a map. Each gets -map= with the maps in the build, or Test a map's one map (set
+# maps = false to leave it out). Everyone can untick one on either page; on = false starts it
+# unticked.
+# [[package.commandlets]]
+# run = "BuildLevelPaths"           # -run=BuildLevelPaths
+# label = "Build level paths"       # shown on the Package page
+# args = ["-nosourcecontrol"]       # extra arguments
 
 # Launch parameter presets for Builds and Test a map, next to the built-in ones.
 # [[builds.launch_presets]]

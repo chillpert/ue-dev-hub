@@ -18,6 +18,8 @@ const t = {
   quality: "Medium",
   light: null as MapStatus | null,
   args: null as string | null,
+  /// The `package.commandlets` to run on the map, by name.
+  commandlets: new Set<string>(),
   optionsOpen: false,
   project: "",
 };
@@ -48,6 +50,7 @@ export async function loadTestMap() {
       t.query = "";
       t.bake = false;
       t.quality = store.project!.lightingQuality;
+      t.commandlets = new Set(info.commandlets.filter((c) => c.on).map((c) => c.run));
     }
     loadLight();
   } catch (e) {
@@ -55,6 +58,11 @@ export async function loadTestMap() {
     t.error = errorText(e);
   }
   rerender();
+}
+
+/// The ticked commandlets the project still lists.
+function commandlets(): string[] {
+  return (t.info?.commandlets ?? []).filter((c) => t.commandlets.has(c.run)).map((c) => c.run);
 }
 
 export function resetTestMap() {
@@ -328,6 +336,23 @@ export function testMapScreen() {
                 h("span", { class: "muted small" }, "Bakes the map and its sublevels. The baked files stay modified in your working copy."),
                 info.editorRunning && h("span", { class: "error-text small" }, "Close Unreal Editor first."),
               ),
+            info.commandlets.length > 0 && h("span", { class: "muted small" }, "Before cooking"),
+            ...info.commandlets.map((c) =>
+              h(
+                "label",
+                { class: "option" },
+                h("input", {
+                  type: "checkbox",
+                  checked: t.commandlets.has(c.run),
+                  onchange: () => {
+                    if (!t.commandlets.delete(c.run)) t.commandlets.add(c.run);
+                    rerender();
+                  },
+                }),
+                h("span", { class: "col" }, h("span", {}, c.label), h("span", { class: "muted small" }, h("span", { class: "mono" }, `-run=${c.run}`), c.maps ? " on this map" : "")),
+              ),
+            ),
+            commandlets().length > 0 && info.editorRunning && !t.bake && h("span", { class: "error-text small" }, "Close Unreal Editor first, or untick the commandlets."),
             h("span", { class: "muted small" }, "Name"),
             h("input", {
               type: "text",
@@ -359,7 +384,7 @@ export function testMapScreen() {
               "button",
               {
                 class: "btn primary block",
-                disabled: !t.selected || busy() || (t.bake && info.editorRunning),
+                disabled: !t.selected || busy() || ((t.bake || commandlets().length > 0) && info.editorRunning),
                 onclick: () =>
                   startJob(() =>
                     api.startTestMap({
@@ -368,6 +393,7 @@ export function testMapScreen() {
                       name: t.name,
                       bakeQuality: t.bake ? t.quality : null,
                       launchArgs: t.args ?? p.launchArgs,
+                      commandlets: commandlets(),
                     }),
                   ),
               },

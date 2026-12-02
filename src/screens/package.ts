@@ -22,6 +22,8 @@ const form = {
   upload: false,
   /// A note for the team, kept with the build and sent with the upload (build info only).
   note: "",
+  /// The `package.commandlets` to run, by name.
+  commandlets: new Set<string>(),
   initialized: "",
 };
 
@@ -50,6 +52,7 @@ export async function loadPackage() {
       form.soundbanks = p.soundbanks;
       form.zip = p.zip;
       form.upload = p.uploadAfterPackaging;
+      form.commandlets = new Set(info.commandlets.filter((c) => c.on).map((c) => c.run));
     }
   } catch (e) {
     if (!current(gen)) return;
@@ -69,6 +72,9 @@ function plan() {
   const steps: { title: string; note: string }[] = [{ title: "Compile the editor", note: "So the cook matches your C++" }];
   if (form.soundbanks && p.wwiseVersion && form.info?.wwiseFound) steps.push({ title: "Generate Wwise soundbanks", note: "For Windows" });
   steps.push(n > 0 ? { title: "Bake lighting", note: `${plural(n, "map")} at ${form.quality} quality` } : { title: "Skip lighting", note: "Uses the lighting already in the maps" });
+  for (const c of form.info?.commandlets ?? []) {
+    if (form.commandlets.has(c.run)) steps.push({ title: c.label, note: `-run=${c.run}${c.maps ? ", on the maps in the build" : ""}` });
+  }
   steps.push({ title: "Cook and package", note: form.forPlayers ? "Shipping, ready to share" : `${form.buildType}, with debug info` });
   if (form.zip) steps.push({ title: "Zip it", note: zipTool() });
   if (uploading()) steps.push({ title: "Upload to Nextcloud", note: store.nextcloud?.folder ?? "" });
@@ -184,6 +190,32 @@ function mapsSection() {
   );
 }
 
+/// The team's `package.commandlets`, each one ticked or not for this build.
+function commandletsSection() {
+  const list = form.info!.commandlets;
+  if (list.length === 0) return null;
+  return h(
+    "section",
+    { class: "card", "aria-labelledby": "commandlets" },
+    h("div", { class: "col gap-xs" }, h("h2", { id: "commandlets" }, "Before cooking"), h("span", { class: "muted small" }, "Editor commandlets from ue-dev-hub.toml. They run without a window after the lighting bake. What you untick stays unticked for your next build.")),
+    ...list.map((c) =>
+      h(
+        "label",
+        { class: "option" },
+        h("input", {
+          type: "checkbox",
+          checked: form.commandlets.has(c.run),
+          onchange: () => {
+            if (!form.commandlets.delete(c.run)) form.commandlets.add(c.run);
+            rerender();
+          },
+        }),
+        h("span", { class: "col" }, h("span", {}, c.label), h("span", { class: "muted small" }, h("span", { class: "mono" }, `-run=${c.run}`), c.maps ? " on the maps in the build" : "")),
+      ),
+    ),
+  );
+}
+
 function optionsSection() {
   const p = store.project!;
   const info = form.info!;
@@ -287,6 +319,7 @@ function planAside() {
               upload: uploading(),
               buildType: form.forPlayers ? "Shipping" : form.buildType,
               note: store.project?.buildInfo ? form.note.trim() || null : null,
+              commandlets: [...form.commandlets],
             }),
           ),
       },
@@ -351,6 +384,7 @@ export function packageScreen() {
             ),
             buildTypeSection(),
             mapsSection(),
+            commandletsSection(),
             optionsSection(),
           ),
           h("div", { class: "col gap grow-1 sticky" }, planAside()),

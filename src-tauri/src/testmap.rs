@@ -23,6 +23,9 @@ pub struct Options {
     /// Bakes the map's lighting at this quality before cooking. None skips the bake.
     pub bake_quality: Option<String>,
     pub launch_args: String,
+    /// The `package.commandlets` to run on this map before cooking, by name.
+    #[serde(default)]
+    pub commandlets: Vec<String>,
 }
 
 /// Splits launch options like a command line: spaces separate, "double quotes" group.
@@ -235,10 +238,16 @@ pub fn start(
         return Err(format!("Unknown lighting quality {q}."));
     }
     maps::check_map_name(&opts.map)?;
-    if opts.bake_quality.is_some() && proc::editor_running_for(&project.uproject) {
-        return Err(
-            "Unreal Editor is open. Close it first, the bake needs the map's files.".into(),
-        );
+    let commandlets = package::chosen_commandlets(&project, &opts.commandlets);
+    if (opts.bake_quality.is_some() || !commandlets.is_empty())
+        && proc::editor_running_for(&project.uproject)
+    {
+        return Err(if opts.bake_quality.is_some() {
+            "Unreal Editor is open. Close it first, the bake needs the map's files."
+        } else {
+            "Unreal Editor is open. Close it first, the commandlets need the map's files."
+        }
+        .into());
     }
     let name = maps::short_name(&opts.map);
     let id = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
@@ -277,6 +286,9 @@ pub fn start(
     if opts.bake_quality.is_some() {
         steps.push("Bake lighting".to_string());
     }
+    for c in &commandlets {
+        steps.push(c.label().to_string());
+    }
     steps.push(format!("Cook {name}"));
     steps.push("Start the game".to_string());
 
@@ -287,7 +299,7 @@ pub fn start(
         run.name.clone(),
         steps,
         move |job| {
-            let result = make_run(job, &project, &engine, &opts, &run, &dir);
+            let result = make_run(job, &project, &engine, &opts, &commandlets, &run, &dir);
             if result.is_err() {
                 // Half a build can't be played; don't leave gigabytes of it behind.
                 let _ = std::fs::remove_dir_all(&dir);
@@ -302,6 +314,7 @@ fn make_run(
     project: &Project,
     engine: &Engine,
     opts: &Options,
+    commandlets: &[crate::config::Commandlet],
     run: &Run,
     dir: &Path,
 ) -> Result<String, String> {
@@ -319,6 +332,14 @@ fn make_run(
         )?;
         job.done(1, format!("{q} quality"));
         c = 2;
+    }
+    let map = std::slice::from_ref(&opts.map);
+    for cl in commandlets {
+        job.log.check_cancel()?;
+        job.running(c, format!("-run={}", cl.run));
+        package::run_commandlet(job, project, engine, cl, map)?;
+        job.done(c, "Done");
+        c += 1;
     }
     job.running(c, format!("{} build", opts.build_type));
     let args: Vec<String> = vec![

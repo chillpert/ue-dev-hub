@@ -124,6 +124,13 @@ wwise_project = "Audio/Starfall.wproj"  # default: <Name>_WwiseProject/<Name>_Ww
 soundbanks = true                  # whether "Generate soundbanks" starts ticked
 zip = true                         # whether "Zip it" starts ticked; uploading needs the zip
 
+[[package.commandlets]]            # editor commandlets to run before the cook, in this order
+run = "BuildLevelPaths"            # runs UnrealEditor-Cmd <project> -run=BuildLevelPaths
+label = "Build level paths"        # shown on the Package page; default: run
+args = ["-nosourcecontrol"]        # extra arguments
+maps = true                        # pass -map= with the maps in the build (default true)
+on = true                          # starts ticked on Package and Test a map; each person can untick it on either
+
 [test_map]
 main_level_suffix = "_P"           # maps ending in this are listed as main levels
 
