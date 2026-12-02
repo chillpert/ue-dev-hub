@@ -118,7 +118,7 @@ function hubFor(id: string): Contract.Hub {
       return () => set.delete(fn);
     },
     // Dialogs an addon builds are its own, so its stylesheet applies in them.
-    ui: { h, icon, registerIcon, toast, modal: (build, onDismiss) => modal((close) => mark(id, build(close)), onDismiss), dialogOpen, confirmDialog, errorText, plural, contextMenu },
+    ui: { h, icon, registerIcon, toast, modal: (build, onDismiss, options) => modal((close) => mark(id, build(close)), onDismiss, { dismissible: options?.dismissible !== false }), dialogOpen, confirmDialog, errorText, plural, contextMenu },
     storage: {
       get: <T>(key: string): T | null => {
         try {

@@ -90,8 +90,13 @@ export interface Hub {
     /** Adds an icon: the inside of a 24×24 stroked SVG. Built-in names can't be replaced. */
     registerIcon(name: string, svg: string): void;
     toast(text: string, kind?: "ok" | "error"): void;
-    /** Shows a dialog. `build` gets a close function; the promise resolves with what it's given, or `onDismiss`. */
-    modal<T>(build: (close: (value: T) => void) => HTMLElement, onDismiss: T): Promise<T>;
+    /**
+     * Shows a dialog. `build` gets a close function; the promise resolves with what it's given, or
+     * `onDismiss` when Escape or a click on the dimmed background closes it. With
+     * `dismissible: false` neither closes it, so only the dialog's own buttons can. Older hubs
+     * ignore `options`.
+     */
+    modal<T>(build: (close: (value: T) => void) => HTMLElement, onDismiss: T, options?: { dismissible?: boolean }): Promise<T>;
     /** A dialog is open, the hub's or an addon's, like a question at startup. */
     dialogOpen(): boolean;
     confirmDialog(title: string, message: string, ok: string, danger?: boolean): Promise<boolean>;

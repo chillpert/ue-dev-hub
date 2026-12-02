@@ -122,6 +122,7 @@ const ICONS: Record<string, string> = {
   "sidebar-collapse": '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M16 10l-2 2 2 2"/>',
   "sidebar-expand": '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M14 10l2 2-2 2"/>',
   up: '<path d="M6 15l6-6 6 6"/>',
+  grip: '<circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/>',
   copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 0 1 1-1h10"/>',
   file: '<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5"/>',
   image: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 8"/>',
@@ -162,7 +163,12 @@ export function dialogOpen(): boolean {
 }
 
 /// Shows a modal. `build` gets a close function; the promise resolves with what close receives.
-export function modal<T>(build: (close: (value: T) => void) => HTMLElement, onDismiss: T): Promise<T> {
+/// Options for `modal`. `dismissible: false` ignores Escape and clicks on the backdrop, so only the
+/// dialog's own buttons close it.
+export type ModalOptions = { dismissible?: boolean };
+
+export function modal<T>(build: (close: (value: T) => void) => HTMLElement, onDismiss: T, options: ModalOptions = {}): Promise<T> {
+  const dismissible = options.dismissible !== false;
   return new Promise((resolve) => {
     const backdrop = h("div", { class: "backdrop" });
     const close = (value: T) => {
@@ -172,11 +178,11 @@ export function modal<T>(build: (close: (value: T) => void) => HTMLElement, onDi
     };
     // Escape closes only the topmost dialog, when one opens over another.
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && [...document.querySelectorAll(".backdrop")].pop() === backdrop) close(onDismiss);
+      if (dismissible && e.key === "Escape" && [...document.querySelectorAll(".backdrop")].pop() === backdrop) close(onDismiss);
     };
     document.addEventListener("keydown", onKey);
     backdrop.addEventListener("mousedown", (e) => {
-      if (e.target === backdrop) close(onDismiss);
+      if (dismissible && e.target === backdrop) close(onDismiss);
     });
     const dialog = build(close);
     dialog.classList.add("modal");
