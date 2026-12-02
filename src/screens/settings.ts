@@ -1,52 +1,154 @@
 // Settings: personal choices and the project list.
 import { api, type AfterLaunch } from "../api";
-import { rerender, store } from "../store";
-import { errorText, h, icon, modal, toast } from "../ui";
+import { keepHolding, rerender, store } from "../store";
+import { errorText, h, icon, toast } from "../ui";
 import { setAutoLaunch } from "./launch";
 import { checkForHubUpdate, installHub } from "../updater";
 import { loadNextcloud, nextcloudCard } from "../nextcloud";
 import { addonsCard, loadAddonsCard } from "./addons-card";
 import { addonSettingsCards } from "../addons";
-import { setHidden, sidebarEntries } from "../nav";
+import { saveSidebar, sidebarLayout, type SidebarItem } from "../nav";
 
-/// Lets the person pick which sidebar entries show for this project.
-async function chooseSidebar() {
-  const entries = sidebarEntries();
-  const shown = new Set(entries.filter((e) => !e.hidden).map((e) => e.screen as string));
-  const ok = await modal<boolean>(
-    (close) =>
-      h(
-        "div",
-        { class: "card col gap" },
-        h("h2", {}, "Sidebar"),
-        h("p", { class: "muted" }, "Pick what shows in the sidebar for this project. Setup and Settings always show."),
-        h(
-          "div",
-          { class: "col gap-2" },
-          ...entries.map((e) =>
-            h(
-              "label",
-              { class: "row gap" },
-              h("input", {
-                type: "checkbox",
-                checked: shown.has(e.screen),
-                onchange: (ev: Event) => ((ev.target as HTMLInputElement).checked ? shown.add(e.screen) : shown.delete(e.screen)),
-              }),
-              icon(e.icon, 16),
-              h("span", {}, e.label),
-            ),
-          ),
-        ),
-        h("div", { class: "actions end" }, h("button", { class: "btn", onclick: () => close(false) }, "Cancel"), h("button", { class: "btn primary", onclick: () => close(true) }, "Save")),
-      ),
-    false,
+/// The sidebar editor: drag rows by their handle (or Alt+Up/Down on it) to reorder, switch
+/// pages on or off, and add separators with an optional heading. Every change saves at once.
+function sidebarEditor() {
+  const items = sidebarLayout();
+  const rows = items.map((it, index) => ({ it, index })).filter((r) => !r.it.missing);
+  const list = h("ul", { class: "sb-edit", "aria-label": "Sidebar order" });
+
+  const save = (next: SidebarItem[], focus?: number) => {
+    saveSidebar(next);
+    if (focus !== undefined)
+      requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector<HTMLElement>(`.sb-edit [data-handle="${focus}"]`)?.focus()));
+  };
+  // Pages that aren't there now keep their place after whatever they followed before.
+  const withMissing = (shown: SidebarItem[]) => {
+    const out = [...shown];
+    items.forEach((it, n) => {
+      if (!it.missing) return;
+      const before = n > 0 ? items[n - 1] : null;
+      const at = before ? out.indexOf(before) : -1;
+      out.splice(at + 1, 0, it);
+    });
+    return out;
+  };
+  const shownNow = () => rows.map((r) => r.it);
+  const move = (from: number, to: number) => {
+    const next = shownNow();
+    const [x] = next.splice(from, 1);
+    next.splice(to, 0, x);
+    save(withMissing(next), to);
+  };
+  const replace = (pos: number, it: SidebarItem | null) => {
+    const next = shownNow();
+    if (it) next[pos] = it;
+    else next.splice(pos, 1);
+    save(withMissing(next));
+  };
+
+  const startDrag = (ev: PointerEvent, li: HTMLElement, from: number) => {
+    if (ev.button !== 0) return;
+    ev.preventDefault();
+    const handle = ev.currentTarget as HTMLElement;
+    handle.setPointerCapture(ev.pointerId);
+    li.classList.add("dragging");
+    const onMove = (e: PointerEvent) => {
+      keepHolding();
+      li.style.transform = "";
+      const others = [...list.children].filter((c) => c !== li) as HTMLElement[];
+      const after = others.find((c) => {
+        const r = c.getBoundingClientRect();
+        return e.clientY < r.top + r.height / 2;
+      });
+      if (after) list.insertBefore(li, after);
+      else list.append(li);
+      const r = li.getBoundingClientRect();
+      li.style.transform = `translateY(${Math.max(-r.height, Math.min(r.height, e.clientY - (r.top + r.height / 2))) * 0.3}px)`;
+    };
+    const onUp = () => {
+      handle.removeEventListener("pointermove", onMove);
+      handle.removeEventListener("pointerup", onUp);
+      handle.removeEventListener("pointercancel", onUp);
+      li.classList.remove("dragging");
+      li.style.transform = "";
+      const to = [...list.children].indexOf(li);
+      if (to !== from && to >= 0) move(from, to);
+    };
+    handle.addEventListener("pointermove", onMove);
+    handle.addEventListener("pointerup", onUp);
+    handle.addEventListener("pointercancel", onUp);
+  };
+
+  rows.forEach(({ it }, pos) => {
+    const handle = h(
+      "button",
+      {
+        class: "icon-btn sb-handle",
+        "data-handle": pos,
+        title: "Drag to move (or Alt+Up/Down)",
+        "aria-label": `Move ${it.kind === "screen" ? it.label : "separator"}`,
+        onkeydown: (e: KeyboardEvent) => {
+          if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+          e.preventDefault();
+          const to = pos + (e.key === "ArrowUp" ? -1 : 1);
+          if (to >= 0 && to < rows.length) move(pos, to);
+        },
+      },
+      icon("grip", 16),
+    );
+    const li =
+      it.kind === "screen"
+        ? h(
+            "li",
+            { class: `sb-row ${it.hidden ? "off" : ""}` },
+            handle,
+            icon(it.icon, 16),
+            h("span", { class: "grow" }, it.label),
+            h("input", {
+              type: "checkbox",
+              class: "switch",
+              title: it.hidden ? "Hidden" : "Shown",
+              "aria-label": `Show ${it.label}`,
+              checked: !it.hidden,
+              onchange: (e: Event) => replace(pos, { ...it, hidden: !(e.target as HTMLInputElement).checked }),
+            }),
+          )
+        : h(
+            "li",
+            { class: "sb-row sep" },
+            handle,
+            h("span", { class: "sb-line" }),
+            h("input", {
+              type: "text",
+              class: "sb-label grow",
+              value: it.kind === "sep" ? it.label : "",
+              maxlength: 40,
+              placeholder: "Separator (heading optional)",
+              "aria-label": "Separator heading",
+              onkeydown: (e: KeyboardEvent) => e.key === "Enter" && (e.target as HTMLInputElement).blur(),
+              onchange: (e: Event) => {
+                const label = (e.target as HTMLInputElement).value.replace(/[\u0000-\u001f]/g, "").trim().slice(0, 40);
+                replace(pos, { kind: "sep", token: label ? `sep:${label}` : "sep", label });
+              },
+            }),
+            h("button", { class: "icon-btn", title: "Remove separator", "aria-label": "Remove separator", onclick: () => replace(pos, null) }, icon("x", 14)),
+          );
+    handle.addEventListener("pointerdown", (e) => startDrag(e, li, pos));
+    list.append(li);
+  });
+
+  const custom = store.prefs?.sidebar != null || (store.prefs?.hidden.length ?? 0) > 0;
+  return h(
+    "div",
+    { class: "col gap" },
+    list,
+    h(
+      "div",
+      { class: "actions" },
+      h("button", { class: "btn small", onclick: () => save(withMissing([...shownNow(), { kind: "sep", token: "sep", label: "" }])) }, icon("plus", 14), "Add separator"),
+      custom && h("button", { class: "btn small", onclick: () => saveSidebar(null) }, "Reset"),
+    ),
   );
-  if (!ok) return;
-  try {
-    await setHidden(entries.filter((e) => !shown.has(e.screen)).map((e) => e.screen));
-  } catch (e) {
-    toast(errorText(e), "error");
-  }
 }
 
 async function setAfterLaunch(action: AfterLaunch) {
@@ -116,23 +218,9 @@ export function settingsScreen() {
     nextcloudCard(),
     h(
       "section",
-      { class: "card" },
-      h("h2", {}, "Home screen"),
-      h(
-        "div",
-        { class: "tool-row" },
-        h("span", { class: "accent-icon" }, icon("layout", 20)),
-        h(
-          "div",
-          { class: "col grow" },
-          h("span", { class: "strong" }, "Sidebar"),
-          h("span", { class: "muted small" }, (() => {
-            const n = sidebarEntries().filter((e) => e.hidden).length;
-            return n === 0 ? "Everything shows." : `${n} hidden for this project.`;
-          })()),
-        ),
-        h("button", { class: "btn", onclick: chooseSidebar }, "Choose"),
-      ),
+      { class: "card col gap" },
+      h("div", { class: "col gap-xs" }, h("h2", {}, "Sidebar"), h("p", { class: "muted small" }, `Your order for ${p.displayName}. Drag to move, switch off what you don't use. Setup and Settings always show.`)),
+      sidebarEditor(),
     ),
     h(
       "section",

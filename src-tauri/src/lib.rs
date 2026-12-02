@@ -215,6 +215,34 @@ async fn set_hidden(app: AppHandle, hidden: Vec<String>) -> Result<(), String> {
     .await
 }
 
+/// A sidebar separator: "sep", or "sep:" and a short heading without control characters.
+fn separator(id: &str) -> bool {
+    id == "sep"
+        || id.strip_prefix("sep:").is_some_and(|label| {
+            !label.trim().is_empty()
+                && label.chars().count() <= 40
+                && !label.chars().any(char::is_control)
+        })
+}
+
+/// The sidebar's order for the current project, with separators. None goes back to the
+/// built-in order.
+#[tauri::command]
+async fn set_sidebar_order(app: AppHandle, order: Option<Vec<String>>) -> Result<(), String> {
+    blocking(move || {
+        let p = current_project(&app)?;
+        let order = order.map(|o| {
+            let mut seen = std::collections::HashSet::new();
+            o.into_iter()
+                .filter(|x| separator(x) || (hideable(x) && seen.insert(x.clone())))
+                .take(300)
+                .collect::<Vec<_>>()
+        });
+        settings::update(&app, |s| s.prefs_mut(&p.root).sidebar = order)
+    })
+    .await
+}
+
 #[tauri::command]
 async fn set_widgets(app: AppHandle, widgets: Option<Vec<String>>) -> Result<(), String> {
     blocking(move || {
@@ -1860,6 +1888,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             deeplink::take_deep_links,
             set_hidden,
+            set_sidebar_order,
             webviews::web_show,
             webviews::web_user_agent,
             webviews::web_hide_all,

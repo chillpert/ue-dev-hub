@@ -93,6 +93,14 @@ window.addEventListener("pointerup", release, true);
 window.addEventListener("pointercancel", release, true);
 window.addEventListener("blur", release);
 
+/// Keeps repaints waiting while a held button is still in use, like during a drag that takes
+/// longer than the usual few seconds.
+export function keepHolding() {
+  if (!held) return;
+  clearTimeout(heldTimer);
+  heldTimer = window.setTimeout(release, 3000);
+}
+
 /// Repaints at most once per frame.
 export function rerender() {
   if (held) {

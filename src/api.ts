@@ -76,6 +76,8 @@ export interface Prefs {
   addons: Record<string, boolean>;
   /** Sidebar entries this person hid, by screen id. */
   hidden: string[];
+  /** Sidebar order: screen ids and separators ("sep" or "sep:Heading"). Built-in order when null. */
+  sidebar: string[] | null;
 }
 
 export type Action =
@@ -507,6 +509,7 @@ export const api = {
   setBuildSort: (sort: BuildSort) => invoke<void>("set_build_sort", { sort }),
   setWidgets: (widgets: string[] | null) => invoke<void>("set_widgets", { widgets }),
   setHidden: (hidden: string[]) => invoke<void>("set_hidden", { hidden }),
+  setSidebarOrder: (order: string[] | null) => invoke<void>("set_sidebar_order", { order }),
   getAutoLaunch: () => invoke<boolean>("get_auto_launch"),
   setAutoLaunch: (enabled: boolean) => invoke<void>("set_auto_launch", { enabled }),
   getAfterLaunch: () => invoke<AfterLaunch>("get_after_launch"),

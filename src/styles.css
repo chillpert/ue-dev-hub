@@ -2625,3 +2625,81 @@ textarea.invalid {
     min-height: 0;
   }
 }
+
+/* ---------- Sidebar separators and the sidebar editor ---------- */
+
+.nav-sep {
+  height: 1px;
+  margin: 6px 10px;
+  background: var(--border-soft);
+}
+
+.nav-sep.labeled {
+  height: auto;
+  margin: 10px 0 0;
+  background: none;
+}
+
+.sidebar.collapsed .nav-sep {
+  margin: 6px 4px;
+}
+
+.sb-edit {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sb-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px 6px 4px;
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+  background: var(--sunken);
+  user-select: none;
+}
+
+.sb-row.off > span,
+.sb-row.off > svg {
+  opacity: 0.5;
+}
+
+.sb-row.sep {
+  background: none;
+  border-style: dashed;
+}
+
+.sb-row.dragging {
+  border-color: var(--accent);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.35);
+  position: relative;
+  z-index: 1;
+}
+
+.sb-handle {
+  cursor: grab;
+  touch-action: none;
+  color: var(--faint);
+}
+
+.sb-row.dragging .sb-handle {
+  cursor: grabbing;
+}
+
+.sb-line {
+  width: 16px;
+  height: 1px;
+  background: var(--faint);
+  flex-shrink: 0;
+}
+
+.sb-row input.sb-label {
+  width: auto;
+  padding: 4px 8px;
+  font-size: 13px;
+}

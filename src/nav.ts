@@ -36,18 +36,52 @@ export function toggleSidebar() {
   rerender();
 }
 
-/// Every sidebar entry that can be hidden, in sidebar order, with whether it's hidden now.
-export function sidebarEntries(): { screen: Screen; label: string; icon: string; hidden: boolean }[] {
-  const hidden = new Set(store.prefs?.hidden ?? []);
-  const builtin: { screen: Screen; label: string; icon: string }[] = [
+export type SidebarEntry = { screen: Screen; label: string; icon: string; hidden: boolean };
+
+/// One row of the sidebar: a page, or a separator with an optional heading. `token` is how it's
+/// stored. `missing` marks a page in the saved order that isn't there now, like a turned-off
+/// addon: it isn't shown, but keeps its place for when it's back.
+export type SidebarItem =
+  | ({ kind: "screen"; token: string; missing?: false } & SidebarEntry)
+  | { kind: "sep"; token: string; label: string; missing?: false }
+  | { kind: "missing"; token: string; missing: true };
+
+function screens(): { screen: Screen; label: string; icon: string }[] {
+  return [
     { screen: "launch", label: "Launch", icon: "launch" },
     { screen: "package", label: "Package", icon: "package" },
     { screen: "builds", label: "Builds", icon: "builds" },
     { screen: "test", label: "Test a map", icon: "map" },
     { screen: "report", label: "Report a problem", icon: "bug" },
     { screen: "tools", label: "Tools", icon: "tools" },
+    ...addonItems(),
   ];
-  return [...builtin, ...addonItems()].map((e) => ({ ...e, hidden: hidden.has(e.screen) }));
+}
+
+/// Every sidebar entry that can be hidden, in sidebar order, with whether it's hidden now.
+export function sidebarEntries(): SidebarEntry[] {
+  return sidebarLayout().flatMap((i) => (i.kind === "screen" ? [i] : []));
+}
+
+/// The sidebar in this person's order, separators included. Pages the saved order doesn't
+/// know yet (a new addon) go at the end.
+export function sidebarLayout(): SidebarItem[] {
+  const hidden = new Set(store.prefs?.hidden ?? []);
+  const all = new Map(screens().map((e) => [e.screen as string, e]));
+  const order = store.prefs?.sidebar ?? [...all.keys()];
+  const placed = new Set<string>();
+  const out: SidebarItem[] = [];
+  for (const token of order) {
+    if (token === "sep" || token.startsWith("sep:")) {
+      out.push({ kind: "sep", token, label: token.slice(4) });
+    } else if (!placed.has(token)) {
+      placed.add(token);
+      const e = all.get(token);
+      out.push(e ? { kind: "screen", token, ...e, hidden: hidden.has(token) } : { kind: "missing", token, missing: true });
+    }
+  }
+  for (const [token, e] of all) if (!placed.has(token)) out.push({ kind: "screen", token, ...e, hidden: hidden.has(token) });
+  return out;
 }
 
 /// Saves which sidebar entries this person hides for the open project.
@@ -56,6 +90,25 @@ export async function setHidden(screens: string[]) {
   await api.setHidden(unique);
   if (store.prefs) store.prefs.hidden = unique;
   rerender();
+}
+
+/// Saves the sidebar's order and what it hides for the open project. Null order is the built-in one.
+export async function saveSidebar(items: SidebarItem[] | null) {
+  const order = items?.map((i) => i.token) ?? null;
+  const hidden = items?.flatMap((i) => (i.kind === "screen" && i.hidden ? [i.token] : [])) ?? [];
+  // Shown at once; a failed save is reported and put back from what's stored.
+  if (store.prefs) {
+    store.prefs.sidebar = order;
+    store.prefs.hidden = hidden;
+  }
+  rerender();
+  try {
+    await Promise.all([api.setSidebarOrder(order), api.setHidden(hidden)]);
+  } catch (e) {
+    toast(errorText(e), "error");
+    store.prefs = await api.getPrefs().catch(() => store.prefs);
+    rerender();
+  }
 }
 
 export function go(screen: Screen) {
@@ -190,6 +243,23 @@ function swapper() {
   return h("div", { class: "swapper-wrap" }, button, menu);
 }
 
+/// The pages and separators to draw: no separator first, last, or right after another (a run
+/// keeps its last one, so a heading wins over a plain line placed before it).
+function sidebarRows(shows: (s: Screen) => boolean) {
+  type Row = Extract<SidebarItem, { kind: "screen" | "sep" }>;
+  const out: Row[] = [];
+  let sep: Row | null = null;
+  for (const i of sidebarLayout()) {
+    if (i.kind === "sep") sep = i;
+    else if (i.kind === "screen" && shows(i.screen)) {
+      if (sep && out.length > 0) out.push(sep);
+      sep = null;
+      out.push(i);
+    }
+  }
+  return out;
+}
+
 function navItem(screen: Screen, ic: string, label: string, badge?: Node | false) {
   const on = store.screen === screen;
   return h(
@@ -231,15 +301,11 @@ export function sidebar() {
     h(
       "nav",
       { class: "col gap-2", "aria-label": "Main" },
-      shows("launch") && navItem("launch", "launch", "Launch"),
-      shows("package") && navItem("package", "package", "Package", busy("package")),
-      shows("builds") && navItem("builds", "builds", "Builds", busy("builds")),
-      shows("test") && navItem("test", "map", "Test a map", busy("test")),
-      shows("report") && navItem("report", "bug", "Report a problem"),
-      shows("tools") && navItem("tools", "tools", "Tools", busy("tools")),
-      ...addonItems()
-        .filter((a) => shows(a.screen))
-        .map((a) => navItem(a.screen, a.icon, a.label)),
+      ...sidebarRows(shows).map((i) =>
+        i.kind === "sep"
+          ? h("div", { class: `nav-sep ${i.label && !collapsed ? "labeled" : ""}`, role: "separator", title: collapsed && i.label ? i.label : undefined }, !collapsed && i.label ? h("span", { class: "section-label" }, i.label) : null)
+          : navItem(i.screen, i.icon, i.label, busy(i.screen)),
+      ),
     ),
     p.links.length > 0 &&
       h(

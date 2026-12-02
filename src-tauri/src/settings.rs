@@ -66,6 +66,9 @@ pub struct Prefs {
     /// Sidebar entries this person hid, by screen id ("builds", "addon:git:git"). Setup and
     /// Settings always show.
     pub hidden: Vec<String>,
+    /// The sidebar's order: screen ids and separators ("sep", or "sep:Label" for one with a
+    /// heading). Entries not in it go at the end. The built-in order when not set.
+    pub sidebar: Option<Vec<String>>,
 }
 
 pub fn key(root: &Path) -> String {
