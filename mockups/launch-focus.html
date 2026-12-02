@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="/src/styles.css" />
+    <title>Launch focus mockup</title>
+    <style>
+      html, body { height: auto; }
+      body { padding: 16px; }
+      .mock-bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 14px; }
+      .mock-note { color: var(--muted); font-size: 13px; }
+      .stage { overflow: hidden; border: 1px solid var(--border); border-radius: 14px; }
+      .frame { display: flex; transform-origin: 0 0; background: var(--bg); overflow: hidden; }
+      .fake-side { width: 248px; flex-shrink: 0; background: var(--sidebar); border-right: 1px solid #232834; padding: 16px 12px; display: flex; flex-direction: column; gap: 4px; }
+      .fake-side .proj { display: flex; gap: 10px; align-items: center; padding: 8px; border: 1px solid var(--border); border-radius: 10px; margin-bottom: 14px; }
+      .fake-side .proj b { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: var(--accent); color: #fff; }
+      .fake-side .nav-i { display: flex; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 8px; color: var(--text-2); font-size: 13.5px; }
+      .fake-side .nav-i.on { background: var(--nav-on); color: var(--text); font-weight: 600; }
+      .fake-main { flex: 1; min-width: 0; padding: 28px 40px 32px; display: flex; flex-direction: column; gap: 20px; min-height: 0; }
+
+      .body { flex: 1; min-height: 0; display: grid; gap: 20px; grid-template-columns: minmax(0, 3fr) minmax(380px, 2fr); }
+      .body.stacked { display: flex; flex-direction: column; flex: none; }
+      .colx { display: flex; flex-direction: column; gap: 20px; min-height: 0; }
+      .cardx { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; min-height: 0; }
+      .cardx.fill { flex: 1; }
+      .cardx h2 { font-size: 15px; font-weight: 600; display: flex; align-items: baseline; gap: 10px; }
+      .cardx h2 .sub { margin-left: auto; font-size: 12.5px; font-weight: 400; color: var(--muted); }
+      .scroller { overflow-y: auto; min-height: 0; flex: 1; margin: 0 -20px -18px; padding: 0 20px 12px; }
+      .stacked .scroller { max-height: 320px; flex: none; }
+
+      .hero-row { display: flex; gap: 12px; align-items: stretch; }
+      .hero-btn { flex: 1; height: 64px; border-radius: 12px; background: var(--accent); color: #fff; border: 0; font: 600 18px inherit; display: flex; align-items: center; justify-content: center; gap: 12px; cursor: pointer; }
+      .hero-btn.stop { background: var(--surface-3); color: var(--text); border: 1px solid var(--border-strong); }
+      .hero-side { display: flex; flex-direction: column; gap: 8px; justify-content: center; }
+      .hero-side .btn { justify-content: flex-start; }
+      .ide-row { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); }
+      .ide-row .select { width: auto; padding: 4px 8px; font-size: 13px; }
+
+      .checks { display: flex; flex-direction: column; }
+      .check { display: grid; grid-template-columns: 26px minmax(120px, 160px) minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 11px 0; border-top: 1px solid var(--border-soft); font-size: 13.5px; }
+      .check:first-child { border-top: 0; }
+      .check .t1 { font-weight: 600; }
+      .check .t2 { color: var(--text-2); min-width: 0; }
+      .check .t2 .muted { display: block; font-size: 12.5px; }
+      .check .act { font-size: 12.5px; color: var(--link); white-space: nowrap; }
+      .bar { height: 4px; border-radius: 2px; background: var(--surface-3); overflow: hidden; margin-top: 6px; }
+      .bar > i { display: block; height: 100%; background: var(--accent-line); }
+      .log { font: 12px/1.6 var(--mono); color: var(--text-2); background: var(--sunken); border-radius: 10px; padding: 10px 12px; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; flex: 1; min-height: 140px; }
+      .log .dim { color: var(--faint); }
+
+      .commit { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border-soft); font-size: 13px; }
+      .commit .av { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 10px; font-weight: 700; color: #fff; flex-shrink: 0; }
+      .commit .col { min-width: 0; flex: 1; }
+      .commit .when { color: var(--muted); font-size: 12px; white-space: nowrap; }
+      .daysep { font-size: 11.5px; color: var(--faint); padding: 12px 0 2px; text-transform: uppercase; letter-spacing: 0.05em; }
+      .kvs { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; font-size: 13px; }
+      .kvs span:nth-child(odd) { color: var(--muted); }
+      .files .f { display: flex; gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--border-soft); font-size: 13px; }
+      .st2 { width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center; font-size: 10.5px; font-weight: 700; background: var(--warn-pill); color: var(--warn-pill-text); flex-shrink: 0; }
+      .lockp { margin-left: auto; font-size: 11px; padding: 1px 8px; border-radius: 999px; white-space: nowrap; }
+      .lockp.mine { background: var(--accent-soft); color: var(--link); }
+      .lockp.theirs { background: var(--error-bg); color: var(--error); }
+      .lockp.none { background: var(--warn-pill); color: var(--warn-pill-text); }
+      .notice { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 10px; background: var(--error-bg); color: var(--error); font-size: 13px; }
+      .notice.warn { background: var(--warn-pill); color: var(--warn-pill-text); }
+      .notice.info { background: var(--accent-soft); color: var(--link); }
+      .small-tabs .seg { padding: 5px 11px; font-size: 13px; gap: 6px; }
+      .small-tabs .count { margin-left: 2px; }
+    </style>
+  </head>
+  <body>
+    <div class="mock-bar">
+      <div class="segmented" id="state"></div>
+      <div class="segmented" id="width"></div>
+      <label class="row gap-xs small"><input type="checkbox" id="git" checked /> Git add-on</label>
+      <label class="row gap-xs small"><input type="checkbox" id="tasks" /> Tasks add-on (example)</label>
+      <span class="mock-note" id="note"></span>
+    </div>
+    <div class="stage" id="stage"><div class="frame" id="frame"></div></div>
+    <script type="module">
+      import { h, icon } from "/src/ui.ts";
+
+      const WIDTHS = { wide: ["2000 × 1066", 2000, 1066], laptop: ["1440 × 900", 1440, 900], small: ["1100 × 800", 1100, 800] };
+      const S = { state: "ready", width: "wide", tab: "incoming" };
+      const has = (id) => document.getElementById(id).checked;
+
+      /// What add-ons contribute. The hub decides where each kind goes; add-ons only fill it.
+      /// notices: one-line warnings under the launch checklist. facts: lines in Your branch.
+      /// panels: tabs in the right column, next to the hub's own New on develop.
+      const CONTRIB = {
+        git: {
+          notices: [
+            ["error", "alert", "EArchiScaleTypes.uasset is locked by adamtgarde. You changed it, but can't commit it.", "Show in Locks"],
+            ["warn", "lock", "2 changed files aren't locked yet.", "Lock them"],
+          ],
+          facts: [["Locks", "172 held by you"], ["Pull request", "#212 approved, ready to merge"]],
+          lockState: true,
+          panels: [{ id: "prs", title: "Pull requests", count: 4 }],
+        },
+        tasks: {
+          notices: [["info", "tasks", "2 tasks assigned to you are due this week.", "Open Tasks"]],
+          facts: [],
+          panels: [{ id: "mytasks", title: "My tasks", count: 5 }],
+        },
+      };
+      const contrib = (kind) => ["git", "tasks"].filter(has).flatMap((a) => CONTRIB[a][kind] ?? []);
+
+      const commits = [
+        ["Today", "Fix door hinge collision on the catacomb gate", "adamtgarde", "#7a5cd6", "10:42", "3 files · 1 map"],
+        ["Today", "Rebake lighting in Labyrinth_Lighting", "VirpiV", "#2f9e7a", "10:05", "Labyrinth_Lighting.umap"],
+        ["Today", "Add stamina drain to the dodge roll", "Xcrimson08", "#c9643b", "09:31", "C++ · needs a compile"],
+        ["Yesterday", "Wwise: new footstep switch for wet stone", "monkeyvault", "#3b7fc9", "18:20", "Soundbanks"],
+        ["Yesterday", "Tune guardgoyle range attack telegraph", "adamtgarde", "#7a5cd6", "16:02", "2 Blueprints"],
+        ["Yesterday", "Fix crash when respawning during a cutscene", "RidgeJustice", "#b5487a", "14:47", "C++ · needs a compile"],
+        ["Nov 19", "Move PCG data assets to the shared folder", "VirpiV", "#2f9e7a", "17:12", "41 files"],
+      ];
+      const files = [["M", "GC_GuardgoyleRangeAttackHitIndicator.uasset", "mine"], ["M", "GA_GuardgoyleRangeAttack.uasset", "mine"], ["M", "EArchiScaleTypes.uasset", "theirs"], ["M", "S_ModulAqueduct_B_D48_Prim.uasset", "none"], ["M", "S_ModulAqueduct_B_G24_Prim.uasset", "none"], ["M", "MarMechanicalDoor.cpp", ""]];
+
+      const stepIcon = (cls, mark) => h("span", { class: `step-icon ${cls}` }, mark ?? (cls === "done" ? icon("check", 12, 'stroke-width="3"') : cls === "running" ? h("span", { class: "spinner" }) : ""));
+
+      function launchCard(stacked) {
+        const running = S.state === "running";
+        const editor = S.state === "editor";
+        const check = (ic, t1, t2, sub, act, bar) => h("div", { class: "check" }, ic, h("span", { class: "t1" }, t1), h("span", { class: "t2" }, t2, sub && h("span", { class: "muted" }, sub), bar !== undefined && h("div", { class: "bar" }, h("i", { style: `width:${bar}%` }))), act ? h("span", { class: "act" }, act) : h("span", {}));
+        const checks = running
+          ? [
+              check(stepIcon("done"), "Setup", "All 14 checks pass", null, null),
+              check(stepIcon("done"), "Update", "Got 7 commits from develop", "Rebased your 6 commits on top", null),
+              check(stepIcon("running"), "Compile", "Compiling 2 changed C++ modules", "MarmortalGame · 38 of 61 actions", null, 62),
+              check(stepIcon("pending"), "Unreal Editor", "Starts when the compile is done", null, null),
+            ]
+          : [
+              check(stepIcon("done"), "Setup", "All 14 checks pass", null, "Open Setup"),
+              check(stepIcon("warn", "7"), "Updates", "7 new commits on develop", "2 touch C++, so the update compiles", stacked ? null : "List on the right"),
+              check(stepIcon("done"), "Code", "Compiled today 09:12", "Your 1 changed .cpp compiles on launch", null),
+              editor ? check(stepIcon("done"), "Unreal Editor", "Running since 10:51", "Labyrinth_P · updates wait until it's closed", "Bring to front") : check(stepIcon("pending"), "Unreal Editor", "Not running", "Last opened today 09:14 · Labyrinth_P", null),
+            ];
+        return h(
+          "section",
+          { class: `cardx ${running && !stacked ? "fill" : ""}` },
+          h(
+            "div",
+            { class: "hero-row" },
+            running
+              ? h("button", { class: "hero-btn stop" }, h("span", { class: "spinner" }), "Compiling... 62%")
+              : editor
+                ? h("button", { class: "hero-btn" }, icon("launch", 20, 'fill="currentColor" stroke="none"'), "Unreal Editor is running")
+                : h("button", { class: "hero-btn" }, icon("launch", 20, 'fill="currentColor" stroke="none"'), "Update & Launch"),
+            h(
+              "div",
+              { class: "hero-side" },
+              running
+                ? h("button", { class: "btn" }, icon("x", 14), "Stop")
+                : [h("button", { class: "btn small" }, icon("launch", 13), "Launch without updating"), h("button", { class: "btn small" }, icon("download", 13), editor ? "Update when closed" : "Update & compile")],
+            ),
+          ),
+          h("div", { class: "checks" }, ...checks),
+          !running && contrib("notices").length > 0 && h("div", { class: "col gap-s" }, ...contrib("notices").map(([tone, ic, text, act]) => h("div", { class: `notice ${tone}` }, icon(ic, 15), h("span", { class: "grow" }, text), h("button", { class: "btn small" }, act)))),
+          running &&
+            h("div", { class: "log" },
+              h("span", { class: "dim" }, "[10:58:02] Update: 7 commits, rebased 6 of yours"),
+              h("span", { class: "dim" }, "[10:58:20] Build: MarmortalEditor Win64 Development"),
+              h("span", {}, "[10:58:31] [31/61] Compile Module.Marmortal.Gen.2.cpp"),
+              h("span", {}, "[10:58:34] [35/61] Compile MarStaminaComponent.cpp"),
+              h("span", {}, "[10:58:36] [38/61] Compile MarGuardgoyleAbility.cpp"),
+            ),
+          h("div", { class: "ide-row" }, h("span", { class: "accent-icon" }, icon("code", 16)), h("span", { class: "grow small" }, "Code in"), h("select", { class: "select" }, h("option", {}, "Rider"), h("option", {}, "Visual Studio 2022")), h("button", { class: "btn small" }, "Open project")),
+        );
+      }
+
+      function branchCard(stacked) {
+        const running = S.state === "running";
+        return h(
+          "section",
+          { class: `cardx ${!running && !stacked ? "fill" : ""}` },
+          h("h2", {}, "Your branch", h("span", { class: "sub mono" }, "feat/bp-migration")),
+          h("div", { class: "kvs" }, h("span", {}, "Against develop"), h("span", {}, "150 commits ahead, 7 behind"), h("span", {}, "On the server"), h("span", {}, "6 commits not pushed yet"), ...contrib("facts").flatMap(([k, v]) => [h("span", {}, k), h("span", {}, v)])),
+          !running &&
+            h("div", { class: "scroller files" }, h("div", { class: "daysep" }, "6 uncommitted files"),
+              ...files.map(([k, n, l]) => h("div", { class: "f" }, h("span", { class: "st2" }, k), h("span", { class: "ellipsis" }, n), l && has("git") && h("span", { class: `lockp ${l}` }, l === "mine" ? "locked by you" : l === "theirs" ? "adamtgarde" : "not locked")))),
+        );
+      }
+
+      function incomingCard(stacked) {
+        let day = "";
+        const rows = [];
+        for (const [d, s, who, c, when, what] of commits) {
+          if (d !== day) rows.push(h("div", { class: "daysep" }, (day = d)));
+          rows.push(h("div", { class: "commit" }, h("span", { class: "av", style: `background:${c}` }, who[0].toUpperCase()), h("span", { class: "col" }, h("span", { class: "ellipsis", style: "display:block" }, s), h("span", { class: "muted small" }, `${who} · ${what}`)), h("span", { class: "when" }, when)));
+        }
+        const panels = [{ id: "incoming", title: S.state === "running" ? "Coming in with this update" : "New on develop", count: 7 }, ...contrib("panels")];
+        if (!panels.some((p) => p.id === S.tab)) S.tab = "incoming";
+        const head =
+          panels.length === 1
+            ? h("h2", {}, panels[0].title, h("span", { class: "sub" }, "7 commits you don't have"))
+            : h("div", { class: "segmented small-tabs" }, ...panels.map((p) => h("button", { class: `seg ${S.tab === p.id ? "on" : ""}`, onclick: () => { S.tab = p.id; draw(); } }, p.title, h("span", { class: "count" }, p.count))));
+        const list = S.tab === "prs" ? prRows() : S.tab === "mytasks" ? taskRows() : rows;
+        return h("section", { class: `cardx ${stacked ? "" : "fill"}` }, head, h("div", { class: "scroller" }, ...list));
+      }
+
+      function prRows() {
+        return [["#212", "Enemy AI goal selection", "chillpert", "ok", "Approved"], ["#209", "Water globule VFX", "Xcrimson08", "warn", "Changes asked"], ["#205", "Mechanical door to C++", "chillpert", "", "Review asked"], ["#201", "Lighting pass catacombs", "VirpiV", "", "Draft"]].map(([n, t, who, cls, st]) =>
+          h("div", { class: "commit" }, h("span", { class: "mono", style: "color:var(--faint); width:42px" }, n), h("span", { class: "col" }, h("span", { class: "ellipsis", style: "display:block" }, t), h("span", { class: "muted small" }, who)), h("span", { class: `lockp ${cls === "ok" ? "mine" : cls === "warn" ? "none" : ""}`, style: cls ? "" : "background:var(--neutral-pill);color:var(--text-2)" }, st)),
+        );
+      }
+      function taskRows() {
+        return [["Fix guardgoyle stair pathing", "Due Fri"], ["Review catacomb lighting", "Due Thu"], ["Hook pause menu sounds", "Next week"], ["Profile Labyrinth_P streaming", "No date"], ["Write door Blueprint docs", "No date"]].map(([t, due]) =>
+          h("div", { class: "commit" }, h("span", { class: "accent-icon" }, icon("tasks", 14)), h("span", { class: "col" }, h("span", { class: "ellipsis", style: "display:block" }, t)), h("span", { class: "when" }, due)),
+        );
+      }
+
+      let scale = 1;
+      function draw() {
+        const [label, W, H] = WIDTHS[S.width];
+        const stacked = W - 248 - 80 < 1000;
+        const title = S.state === "running" ? "Updating..." : S.state === "editor" ? "Unreal Editor is running" : "Ready to launch";
+        const head = h("header", { class: "page-head" }, h("div", { class: "col gap-xs" }, h("div", { class: "muted small" }, "feat/bp-migration · 150 commits ahead of develop"), h("h1", {}, title)), h("button", { class: "btn" }, icon("refresh", 16), "Check for changes"));
+        const body = stacked
+          ? h("div", { class: "body stacked" }, launchCard(true), incomingCard(true), branchCard(true))
+          : h("div", { class: "body" }, h("div", { class: "colx" }, launchCard(false), branchCard(false)), h("div", { class: "colx" }, incomingCard(false)));
+        const sideItems = [["launch", "Launch", true], ["package", "Package"], ["builds", "Builds"], ["map", "Test a map"], ["bug", "Report a problem"], ["tools", "Tools"], ["git", "Git"], ["tasks", "Tasks"], ["docs", "Docs"], ["drive", "Drive"], ["lock", "LFS Locker"]];
+        const frame = document.getElementById("frame");
+        frame.replaceChildren(
+          h("aside", { class: "fake-side" }, h("div", { class: "proj" }, h("b", {}, "M"), h("span", { class: "col" }, h("span", { class: "strong" }, "Marmortal"), h("span", { class: "muted small" }, "feat/bp-migration"))), ...sideItems.map(([ic, l, on]) => h("div", { class: `nav-i ${on ? "on" : ""}` }, icon(ic, 16), l))),
+          h("main", { class: "fake-main", style: stacked ? "overflow-y:auto" : "" }, head, body),
+        );
+        frame.style.width = W + "px";
+        frame.style.height = H + "px";
+        const avail = document.getElementById("stage").clientWidth;
+        scale = Math.min(1, avail / W);
+        frame.style.transform = `scale(${scale})`;
+        document.getElementById("stage").style.height = H * scale + "px";
+        seg(document.getElementById("state"), [["ready", "Ready"], ["running", "Updating"], ["editor", "Editor open"]], S.state, (v) => (S.state = v));
+        seg(document.getElementById("width"), Object.entries(WIDTHS).map(([k, v]) => [k, v[0]]), S.width, (v) => (S.width = v));
+        document.getElementById("note").textContent = (stacked ? "Narrow window: one column, the page scrolls." : "Both columns always end at the bottom of the window.") + " Add-ons add notices under the checklist, lines in Your branch, and tabs on the right.";
+      }
+      function seg(el, options, value, set) {
+        el.replaceChildren(...options.map(([v, l]) => h("button", { class: `seg ${v === value ? "on" : ""}`, onclick: () => { set(v); draw(); } }, l)));
+      }
+      document.getElementById("git").onchange = draw;
+      document.getElementById("tasks").onchange = draw;
+      addEventListener("resize", draw);
+      draw();
+    </script>
+  </body>
+</html>

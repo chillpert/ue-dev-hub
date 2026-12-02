@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="/src/styles.css" />
+    <title>Home grid mockup</title>
+    <style>
+      html, body { height: auto; }
+      body { padding: 16px; }
+      .mock-bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 14px; }
+      .mock-bar .segmented { flex-shrink: 0; }
+      .mock-note { color: var(--muted); font-size: 13px; }
+      .stage { overflow: hidden; border: 1px solid var(--border); border-radius: 14px; }
+      .frame { display: flex; transform-origin: 0 0; background: var(--bg); }
+      .fake-side { width: 248px; flex-shrink: 0; background: var(--sidebar); border-right: 1px solid #232834; padding: 16px 12px; display: flex; flex-direction: column; gap: 4px; }
+      .fake-side .proj { display: flex; gap: 10px; align-items: center; padding: 8px; border: 1px solid var(--border); border-radius: 10px; margin-bottom: 14px; }
+      .fake-side .proj b { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: var(--accent); color: #fff; }
+      .fake-side .nav-i { display: flex; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 8px; color: var(--text-2); font-size: 13.5px; }
+      .fake-side .nav-i.on { background: var(--nav-on); color: var(--text); font-weight: 600; }
+      .fake-main { flex: 1; min-width: 0; padding: 32px 40px 40px; display: flex; flex-direction: column; gap: 22px; }
+
+      .board { display: grid; gap: 16px; grid-auto-flow: dense; grid-auto-rows: 84px; position: relative; }
+      .board.editing { background-image: linear-gradient(var(--border-soft) 1px, transparent 1px), linear-gradient(90deg, var(--border-soft) 1px, transparent 1px); background-size: var(--cellw) 100px; border-radius: 12px; outline: 1px dashed var(--border-strong); outline-offset: 8px; }
+      .t { position: relative; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; overflow: hidden; }
+      .t h3 { font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+      .t h3 .sub { margin-left: auto; font-weight: 400; font-size: 12px; color: var(--muted); }
+      .t.small { flex-direction: row; align-items: center; padding: 12px 16px; cursor: pointer; }
+      .t.small:hover { border-color: var(--border-strong); }
+      .board.editing .t { cursor: grab; user-select: none; }
+      .board.editing .t.dragging { opacity: 0.4; }
+      .board.editing .t.drop-target { outline: 2px solid var(--accent-line); outline-offset: 2px; }
+      .t-tools { display: none; position: absolute; top: 8px; right: 8px; gap: 4px; z-index: 2; }
+      .board.editing .t-tools { display: flex; }
+      .t-tools button { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 7px; border: 1px solid var(--border-strong); background: var(--surface-3); color: var(--text-2); cursor: pointer; }
+      .t-tools button:hover { color: var(--text); border-color: var(--accent-line); }
+      .t-size { display: none; position: absolute; left: 10px; bottom: 8px; font: 11px var(--mono); color: var(--faint); background: var(--surface-3); padding: 1px 6px; border-radius: 6px; z-index: 2; }
+      .board.editing .t-size { display: block; }
+      .grip-corner { display: none; position: absolute; right: 4px; bottom: 4px; width: 18px; height: 18px; cursor: nwse-resize; z-index: 3; border-right: 3px solid var(--accent-line); border-bottom: 3px solid var(--accent-line); border-radius: 0 0 8px 0; }
+      .board.editing .grip-corner { display: block; }
+
+      .hero-btn { height: 56px; border-radius: 12px; background: var(--accent); color: #fff; border: 0; font: 600 17px inherit; display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; }
+      .mini-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+      .mini-step { display: flex; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 10px; background: var(--surface-2); font-size: 12.5px; }
+      .mini-step .col span:first-child { font-weight: 600; }
+      .kv2 { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; padding: 5px 0; border-bottom: 1px solid var(--border-soft); }
+      .kv2 span:first-child { color: var(--muted); }
+      .commit { display: flex; gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--border-soft); font-size: 13px; }
+      .commit .av { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 10px; font-weight: 700; color: #fff; flex-shrink: 0; }
+      .commit .who { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
+      .bigstat { font-size: 30px; font-weight: 700; line-height: 1; }
+      .scroll-y { overflow: hidden; display: flex; flex-direction: column; min-height: 0; }
+      .pill2 { font-size: 11px; padding: 1px 8px; border-radius: 999px; background: var(--neutral-pill); color: var(--text-2); }
+      .pill2.warn { background: var(--warn-pill); color: var(--warn-pill-text); }
+      .pill2.ok { background: var(--ok-pill); color: var(--ok-pill-text); }
+      .palette { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; padding: 14px; border: 1px dashed var(--border-strong); border-radius: 12px; background: var(--sunken); }
+      .palette button { text-align: left; display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; }
+      .palette button:hover { border-color: var(--accent-line); }
+      .palette .from { margin-left: auto; font-size: 11px; color: var(--faint); }
+
+      .today-launch .hero-btn { flex: 1; }
+      .today-row { display: flex; gap: 22px; }
+      .today-row > * { flex: 1; }
+    </style>
+  </head>
+  <body>
+    <div class="mock-bar">
+      <div class="segmented" id="mode"></div>
+      <div class="segmented" id="width"></div>
+      <button class="btn" id="edit"></button>
+      <button class="btn" id="reset">Reset to team layout</button>
+      <span class="mock-note" id="note"></span>
+    </div>
+    <div class="stage" id="stage"><div class="frame" id="frame"></div></div>
+    <script type="module">
+      import { h, icon } from "/src/ui.ts";
+
+      const WIDTHS = { wide: { label: "Big screen 2000 px", w: 2000, cols: 12 }, laptop: { label: "Laptop 1440 px", w: 1440, cols: 8 }, small: { label: "Small 1100 px", w: 1100, cols: 4 } };
+      const S = { mode: "proposed", width: "wide", editing: false };
+
+      /// Every tile there is: what it shows, its smallest and default size (columns x rows of
+      /// a 12-column grid), and who provides it.
+      const TILES = {
+        launch: { title: "Update & Launch", from: "Hub", min: [4, 3], def: [6, 3] },
+        work: { title: "Your work", from: "Hub", min: [3, 2], def: [3, 3] },
+        incoming: { title: "New on develop", from: "Hub", min: [3, 2], def: [6, 4] },
+        ide: { title: "Open your IDE", from: "Hub", min: [2, 1], def: [3, 1] },
+        locks: { title: "Your locks", from: "Git add-on", min: [2, 2], def: [3, 3] },
+        prs: { title: "Pull requests", from: "Git add-on", min: [3, 2], def: [3, 4] },
+        build: { title: "Latest build", from: "Hub", min: [3, 1], def: [3, 2] },
+        maps: { title: "Recent test maps", from: "Hub", min: [3, 2], def: [3, 2] },
+        package: { title: "Package the game", from: "Shortcut", min: [2, 1], def: [3, 1], small: "package" },
+        testmap: { title: "Test a map", from: "Shortcut", min: [2, 1], def: [3, 1], small: "map" },
+        report: { title: "Report a problem", from: "Shortcut", min: [2, 1], def: [3, 1], small: "bug" },
+        terminal: { title: "Open terminal", from: "Shortcut", min: [2, 1], def: [3, 1], small: "terminal" },
+        tasks: { title: "Tasks", from: "Web pages add-on", min: [2, 1], def: [2, 1], small: "tasks" },
+        docs: { title: "Docs", from: "Web pages add-on", min: [2, 1], def: [2, 1], small: "docs" },
+        drive: { title: "Drive", from: "Web pages add-on", min: [2, 1], def: [2, 1], small: "drive" },
+      };
+      /// The team's default, as ue-dev-hub.toml would set it. Order matters; the grid packs it.
+      const TEAM = [
+        ["launch", 6, 3], ["work", 3, 3], ["locks", 3, 3],
+        ["incoming", 6, 4], ["prs", 3, 4], ["build", 3, 2], ["package", 3, 1], ["testmap", 3, 1],
+        ["ide", 3, 1], ["report", 3, 1], ["tasks", 2, 1], ["docs", 2, 1], ["drive", 2, 1],
+      ];
+      let layout = TEAM.map(([id, w, hh]) => ({ id, w, h: hh }));
+
+      const commits = [
+        ["Fix door hinge collision on the catacomb gate", "adamtgarde", "#7a5cd6", "2h"],
+        ["Rebake lighting in Labyrinth_Lighting", "VirpiV", "#2f9e7a", "3h"],
+        ["Add stamina drain to the dodge roll", "Xcrimson08", "#c9643b", "5h"],
+        ["Wwise: new footstep switch for wet stone", "monkeyvault", "#3b7fc9", "6h"],
+        ["Tune guardgoyle range attack telegraph", "adamtgarde", "#7a5cd6", "yesterday"],
+        ["Fix crash when respawning during a cutscene", "RidgeJustice", "#b5487a", "yesterday"],
+        ["Move PCG data assets to the shared folder", "VirpiV", "#2f9e7a", "2 days"],
+      ];
+      const step = (title, note, cls, mark) => h("div", { class: "mini-step" }, h("span", { class: `step-icon ${cls}` }, mark ?? (cls === "done" ? icon("check", 12, 'stroke-width="3"') : "")), h("span", { class: "col" }, h("span", {}, title), h("span", { class: "muted" }, note)));
+
+      function body(id, t, cols) {
+        switch (id) {
+          case "launch":
+            return [
+              h("button", { class: "hero-btn" }, icon("launch", 18, 'fill="currentColor" stroke="none"'), "Update & Launch"),
+              h("div", { class: "row gap-s wrap" }, h("button", { class: "btn small" }, icon("launch", 13), "Launch without updating"), h("button", { class: "btn small" }, icon("download", 13), "Update & compile")),
+              h("div", { class: "mini-steps" }, step("Setup", "All 14 checks pass", "done"), step("Updates", "7 new on develop", "warn", "7"), step("Code", "Compiled today 09:12", "done"), step("Unreal Editor", "Not running", "pending")),
+            ];
+          case "work":
+            return [["Branch", h("span", { class: "mono" }, "feat/bp-migration")], ["Ahead of develop", "150 commits"], ["On the server", "6 to push"], ["Uncommitted", "6 files"], ["Last compile", "Today, 09:12"]].map(([k, v]) => h("div", { class: "kv2" }, h("span", {}, k), h("span", {}, v)));
+          case "incoming":
+            return [h("div", { class: "scroll-y" }, ...commits.map(([s, who, c, when]) => h("div", { class: "commit" }, h("span", { class: "av", style: `background:${c}` }, who[0].toUpperCase()), h("span", { class: "ellipsis" }, s), h("span", { class: "who" }, `${who} · ${when}`))))];
+          case "locks":
+            return [
+              h("div", { class: "row gap-m" }, h("div", { class: "col" }, h("span", { class: "bigstat" }, "172"), h("span", { class: "muted small" }, "locked by you")), h("div", { class: "col" }, h("span", { class: "bigstat", style: "color:var(--error)" }, "1"), h("span", { class: "muted small" }, "you changed, theirs"))),
+              h("div", { class: "row gap-s wrap" }, h("span", { class: "pill2 warn" }, "2 changed, not locked"), h("span", { class: "pill2" }, "170 idle")),
+              h("button", { class: "btn small" }, "Open Locks"),
+            ];
+          case "prs":
+            return [
+              ...[["#212", "Enemy AI goal selection", "ok", "Approved"], ["#209", "Water globule VFX", "warn", "Changes asked"], ["#205", "Mechanical door to C++", "", "Review requested"], ["#201", "Lighting pass catacombs", "", "Draft"]].map(([n, t2, cls, st]) =>
+                h("div", { class: "kv2" }, h("span", { class: "ellipsis" }, h("span", { class: "mono", style: "color:var(--faint)" }, n + " "), t2), h("span", { class: `pill2 ${cls}` }, st)),
+              ),
+            ];
+          case "build":
+            return [h("div", { class: "row gap-s" }, h("button", { class: "btn primary small" }, icon("launch", 13, 'fill="currentColor" stroke="none"'), "Play"), h("span", { class: "col min0" }, h("span", { class: "strong ellipsis" }, "InternalOnly-Marmortal-26.11.20-11.45"), h("span", { class: "muted small" }, "Nov 20 · Shipping · Internal")))];
+          case "maps":
+            return ["Labyrinth_P", "Catacombs_Test", "GrapplingHookExperiment2"].map((m) => h("div", { class: "kv2" }, h("span", { class: "mono", style: "color:var(--text-2)" }, m), h("button", { class: "btn small" }, "Test")));
+          case "ide":
+            return [h("div", { class: "row gap-s" }, h("span", { class: "accent-icon" }, icon("code", 18)), h("span", { class: "strong grow" }, "Rider"), h("button", { class: "btn small primary" }, "Open"))];
+          default:
+            return [];
+        }
+      }
+
+      /// A tile's width at this window: its share of the 12 columns, but never narrower than its
+      /// minimum in pixels (as on a big screen), so small windows stack tiles instead of squeezing.
+      function widthAt(item, cols) {
+        const W = WIDTHS[S.width];
+        const content = W.w - 248 - 80;
+        const colPx = (content - 16 * (cols - 1)) / cols;
+        const bigColPx = (2000 - 328 - 16 * 11) / 12;
+        const minPx = TILES[item.id].min[0] * bigColPx;
+        return Math.min(cols, Math.max(Math.round((item.w * cols) / 12), Math.ceil(minPx / colPx)));
+      }
+
+      function tileEl(item, i, cols) {
+        const t = TILES[item.id];
+        const w = cols === 12 ? Math.min(item.w, cols) : widthAt(item, cols);
+        const small = !!t.small;
+        const el = h(
+          "div",
+          { class: `t ${small ? "small" : ""}`, style: `grid-column: span ${w}; grid-row: span ${item.h}`, "data-i": i },
+          S.editing && h("div", { class: "t-tools" }, h("button", { title: "Remove", onclick: () => { layout.splice(i, 1); draw(); } }, icon("x", 13))),
+          S.editing && h("span", { class: "t-size" }, `${w}×${item.h}`),
+          small
+            ? [h("span", { class: "accent-icon" }, icon(t.small, 18)), h("span", { class: "col min0" }, h("span", { class: "strong ellipsis" }, t.title), h("span", { class: "muted small ellipsis" }, t.from === "Web pages add-on" ? "Open in the hub" : "One click"))]
+            : [h("h3", {}, t.title, item.id === "incoming" && h("span", { class: "sub" }, "7 you don't have")), ...body(item.id, t, cols)],
+          S.editing && h("span", { class: "grip-corner", title: "Drag to resize", onpointerdown: (e) => startResize(e, i, cols) }),
+        );
+        if (S.editing) {
+          el.addEventListener("pointerdown", (e) => { if (!e.target.closest(".grip-corner, .t-tools")) startMove(e, i); });
+        }
+        return el;
+      }
+
+      // ---------- Editing: drag to move, corner to resize ----------
+
+      let cellW = 0;
+      function startResize(e, i, cols) {
+        e.preventDefault(); e.stopPropagation();
+        const item = layout[i];
+        const start = { x: e.clientX, y: e.clientY, w: Math.min(item.w, cols), h: item.h };
+        const scale = currentScale;
+        const move = (ev) => {
+          const dx = (ev.clientX - start.x) / scale, dy = (ev.clientY - start.y) / scale;
+          const [mw, mh] = TILES[item.id].min;
+          item.w = Math.max(Math.min(mw, cols), Math.min(cols, start.w + Math.round(dx / (cellW + 16))));
+          item.h = Math.max(mh, Math.min(6, start.h + Math.round(dy / 100)));
+          draw();
+        };
+        const up = () => { removeEventListener("pointermove", move); removeEventListener("pointerup", up); };
+        addEventListener("pointermove", move); addEventListener("pointerup", up);
+      }
+      function startMove(e, i) {
+        e.preventDefault();
+        let target = i;
+        const src = e.currentTarget; src.classList.add("dragging");
+        const move = (ev) => {
+          const over = document.elementFromPoint(ev.clientX, ev.clientY)?.closest(".t");
+          document.querySelectorAll(".t.drop-target").forEach((x) => x.classList.remove("drop-target"));
+          if (over && over !== src) { over.classList.add("drop-target"); target = +over.dataset.i; } else target = i;
+        };
+        const up = () => {
+          removeEventListener("pointermove", move); removeEventListener("pointerup", up);
+          if (target !== i) { const [x] = layout.splice(i, 1); layout.splice(target, 0, x); }
+          draw();
+        };
+        addEventListener("pointermove", move); addEventListener("pointerup", up);
+      }
+
+      // ---------- Today's layout, for comparing ----------
+
+      function today() {
+        const card = (title, ...kids) => h("section", { class: "card widget" }, h("h2", {}, title), ...kids);
+        return [
+          h("section", { class: "card launch today-launch" }, h("div", { class: "launch-buttons" }, h("button", { class: "hero-btn" }, icon("launch", 20, 'fill="currentColor" stroke="none"'), "Update & Launch"), h("div", { class: "col gap-s" }, h("button", { class: "btn small" }, "Launch without updating"), h("button", { class: "btn small" }, "Update & compile"))),
+            h("div", { class: "mini-steps", style: "grid-template-columns: repeat(4, 1fr)" }, step("Setup", "All 14 checks pass", "done"), step("Updates", "7 new on develop", "warn", "7"), step("Code", "Compiled today 09:12", "done"), step("Unreal Editor", "Not running", "pending"))),
+          h("div", { class: "today-row" }, card("New on develop", ...body("incoming")), card("Your work", ...body("work"))),
+          h("div", { class: "today-row" }, card("Open your IDE", ...body("ide"))),
+          h("section", { class: "shortcuts" }, ...["package", "testmap", "report", "terminal"].map((id) => h("button", { class: "shortcut" }, h("span", { class: "accent-icon" }, icon(TILES[id].small, 20)), h("span", { class: "strong" }, TILES[id].title)))),
+        ];
+      }
+
+      // ---------- Drawing ----------
+
+      let currentScale = 1;
+      function draw() {
+        const W = WIDTHS[S.width];
+        const cols = W.cols;
+        const head = h(
+          "header",
+          { class: "page-head" },
+          h("div", { class: "col gap-xs" }, h("div", { class: "muted small" }, "feat/bp-migration · 150 commits ahead of develop"), h("h1", {}, "Ready to launch")),
+          h("div", { class: "row gap-s" }, h("button", { class: "btn" }, icon("layout", 16), S.mode === "proposed" ? "Edit layout" : "Customize"), h("button", { class: "btn" }, icon("refresh", 16), "Check for changes")),
+        );
+        let content;
+        if (S.mode === "today") content = today();
+        else {
+          const board = h("div", { class: `board ${S.editing ? "editing" : ""}`, style: `grid-template-columns: repeat(${cols}, minmax(0, 1fr))` }, ...layout.map((it, i) => tileEl(it, i, cols)));
+          const missing = Object.keys(TILES).filter((id) => !layout.some((l) => l.id === id));
+          content = [board, S.editing && h("div", { class: "palette" }, h("strong", { style: "grid-column: 1 / -1" }, missing.length ? "Add a tile" : "Every tile is on your home screen"),
+            ...missing.map((id) => h("button", { onclick: () => { const [w, hh] = TILES[id].def; layout.push({ id, w, h: hh }); draw(); } }, icon("plus", 14), TILES[id].title, h("span", { class: "from" }, TILES[id].from))))];
+        }
+        const sideItems = [["launch", "Launch", true], ["package", "Package"], ["builds", "Builds"], ["map", "Test a map"], ["bug", "Report a problem"], ["tools", "Tools"], ["git", "Git"], ["tasks", "Tasks"], ["docs", "Docs"], ["drive", "Drive"], ["lock", "LFS Locker"]];
+        const frame = document.getElementById("frame");
+        frame.replaceChildren(
+          h("aside", { class: "fake-side" }, h("div", { class: "proj" }, h("b", {}, "M"), h("span", { class: "col" }, h("span", { class: "strong" }, "Marmortal"), h("span", { class: "muted small" }, "feat/bp-migration"))), ...sideItems.map(([ic, l, on]) => h("div", { class: `nav-i ${on ? "on" : ""}` }, icon(ic, 16), l))),
+          h("main", { class: "fake-main" }, head, ...[content].flat().filter(Boolean)),
+        );
+        frame.style.width = W.w + "px";
+        const avail = document.getElementById("stage").clientWidth;
+        currentScale = Math.min(1, avail / W.w);
+        frame.style.transform = `scale(${currentScale})`;
+        document.getElementById("stage").style.height = frame.scrollHeight * currentScale + "px";
+        const board = frame.querySelector(".board");
+        if (board) { cellW = (board.clientWidth - 16 * (cols - 1)) / cols; board.style.setProperty("--cellw", cellW + 16 + "px"); }
+        controls();
+      }
+
+      function seg(el, options, value, set) {
+        el.replaceChildren(...options.map(([v, l]) => h("button", { class: `seg ${v === value ? "on" : ""}`, onclick: () => { set(v); draw(); } }, l)));
+      }
+      function controls() {
+        seg(document.getElementById("mode"), [["today", "Today"], ["proposed", "Proposed"]], S.mode, (v) => { S.mode = v; if (v === "today") S.editing = false; });
+        seg(document.getElementById("width"), Object.entries(WIDTHS).map(([k, v]) => [k, v.label]), S.width, (v) => (S.width = v));
+        const edit = document.getElementById("edit");
+        edit.textContent = S.editing ? "Done editing" : "Edit layout";
+        edit.className = S.editing ? "btn primary" : "btn";
+        edit.style.display = S.mode === "proposed" ? "" : "none";
+        document.getElementById("reset").style.display = S.mode === "proposed" ? "" : "none";
+        document.getElementById("note").textContent = S.mode === "today" ? "How the Launch screen is laid out now." : S.editing ? "Drag tiles to move them, drag the blue corner to resize, x to remove, add more below." : `${WIDTHS[S.width].cols}-column grid at this width. Tiles keep their order and shrink to fit.`;
+      }
+      document.getElementById("edit").onclick = () => { S.editing = !S.editing; draw(); };
+      document.getElementById("reset").onclick = () => { layout = TEAM.map(([id, w, hh]) => ({ id, w, h: hh })); draw(); };
+      addEventListener("resize", draw);
+      draw();
+    </script>
+  </body>
+</html>

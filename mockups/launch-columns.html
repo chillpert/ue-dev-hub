@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="/src/styles.css" />
+    <title>Home columns mockup</title>
+    <style>
+      html, body { height: auto; }
+      body { padding: 16px; }
+      .mock-bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 14px; }
+      .mock-note { color: var(--muted); font-size: 13px; }
+      .stage { overflow: hidden; border: 1px solid var(--border); border-radius: 14px; }
+      .frame { display: flex; transform-origin: 0 0; background: var(--bg); }
+      .fake-side { width: 248px; flex-shrink: 0; background: var(--sidebar); border-right: 1px solid #232834; padding: 16px 12px; display: flex; flex-direction: column; gap: 4px; }
+      .fake-side .proj { display: flex; gap: 10px; align-items: center; padding: 8px; border: 1px solid var(--border); border-radius: 10px; margin-bottom: 14px; }
+      .fake-side .proj b { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: var(--accent); color: #fff; }
+      .fake-side .nav-i { display: flex; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 8px; color: var(--text-2); font-size: 13.5px; }
+      .fake-side .nav-i.on { background: var(--nav-on); color: var(--text); font-weight: 600; }
+      .fake-main { flex: 1; min-width: 0; padding: 32px 40px 40px; display: flex; flex-direction: column; gap: 22px; }
+
+      .cols { display: grid; gap: 20px; align-items: start; }
+      .colstack { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+      .editing .colstack { min-height: 140px; padding: 8px; margin: -8px; border: 1px dashed var(--border-strong); border-radius: 16px; }
+      .t { position: relative; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+      .t h3 { font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 8px; padding-right: 0; }
+      .t h3 .sub { margin-left: auto; font-weight: 400; font-size: 12px; color: var(--muted); }
+      .editing .t { cursor: grab; user-select: none; }
+      .editing .t h3 { padding-right: 96px; }
+      .t.dragging { opacity: 0.35; }
+      .drop-line { height: 4px; border-radius: 2px; background: var(--accent-line); margin: -12px 0; }
+      .t-tools { display: none; position: absolute; top: 10px; right: 10px; gap: 4px; z-index: 2; }
+      .editing .t-tools { display: flex; }
+      .t-tools button { height: 26px; min-width: 26px; padding: 0 7px; display: grid; place-items: center; border-radius: 7px; border: 1px solid var(--border-strong); background: var(--surface-3); color: var(--text-2); cursor: pointer; font-size: 11px; font-weight: 600; }
+      .t-tools button.on { background: var(--accent-soft); color: var(--link); border-color: var(--accent-line); }
+      .t-tools button:hover { color: var(--text); border-color: var(--accent-line); }
+      .add-here { display: none; }
+      .editing .add-here { display: flex; justify-content: center; gap: 6px; padding: 10px; border: 1px dashed var(--border-strong); border-radius: 12px; color: var(--muted); background: none; cursor: pointer; font: inherit; font-size: 13px; }
+      .editing .add-here:hover { color: var(--link); border-color: var(--accent-line); }
+      .palette { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; padding: 14px; border: 1px solid var(--accent-line); border-radius: 12px; background: var(--sunken); }
+      .palette button { text-align: left; display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; font: inherit; font-size: 13px; }
+      .palette button:hover { border-color: var(--accent-line); }
+      .palette .from { margin-left: auto; font-size: 11px; color: var(--faint); }
+      .layout-pick { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+      .layout-opt { display: flex; gap: 3px; padding: 6px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface-2); cursor: pointer; }
+      .layout-opt.on { border-color: var(--accent-line); background: var(--accent-soft); }
+      .layout-opt i { display: block; height: 22px; border-radius: 3px; background: var(--faint); }
+
+      .hero-btn { height: 56px; border-radius: 12px; background: var(--accent); color: #fff; border: 0; font: 600 17px inherit; display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; }
+      .mini-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+      .mini-step { display: flex; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 10px; background: var(--surface-2); font-size: 12.5px; }
+      .mini-step .col span:first-child { font-weight: 600; }
+      .kv2 { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; padding: 6px 0; border-bottom: 1px solid var(--border-soft); }
+      .kv2:last-child { border-bottom: 0; }
+      .kv2 span:first-child { color: var(--muted); }
+      .commit { display: flex; gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--border-soft); font-size: 13px; }
+      .commit .av { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 10px; font-weight: 700; color: #fff; flex-shrink: 0; }
+      .commit .who { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
+      .more { font-size: 12.5px; color: var(--link); }
+      .bigstat { font-size: 30px; font-weight: 700; line-height: 1; }
+      .pill2 { font-size: 11px; padding: 1px 8px; border-radius: 999px; background: var(--neutral-pill); color: var(--text-2); white-space: nowrap; }
+      .pill2.warn { background: var(--warn-pill); color: var(--warn-pill-text); }
+      .pill2.ok { background: var(--ok-pill); color: var(--ok-pill-text); }
+      .quick { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+      .quick button { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font: inherit; font-size: 13px; text-align: left; }
+      .quick .chk { margin-left: auto; }
+      .today-row { display: flex; gap: 22px; }
+      .today-row > * { flex: 1; }
+    </style>
+  </head>
+  <body>
+    <div class="mock-bar">
+      <div class="segmented" id="mode"></div>
+      <div class="segmented" id="width"></div>
+      <button class="btn" id="edit"></button>
+      <button class="btn" id="reset">Reset to team layout</button>
+      <span class="mock-note" id="note"></span>
+    </div>
+    <div class="stage" id="stage"><div class="frame" id="frame"></div></div>
+    <script type="module">
+      import { h, icon } from "/src/ui.ts";
+
+      const WIDTHS = { wide: ["Big screen 2000 px", 2000], laptop: ["Laptop 1440 px", 1440], small: ["Small 1100 px", 1100], narrow: ["Narrow 900 px", 900] };
+      /// A column never gets narrower than this; with less room, columns move under each other.
+      const MIN_COL = 340;
+      const GAP = 20;
+      const S = { mode: "proposed", width: "wide", editing: false, adding: null };
+
+      /// Layouts to pick from: relative column widths. "Wide first" gives Launch more room.
+      const LAYOUTS = { two: [1, 1], wideTwo: [2, 1], three: [1, 1, 1], wideThree: [2, 1, 1], four: [1, 1, 1, 1] };
+
+      const TILES = {
+        launch: { title: "Update & Launch", from: "Hub" },
+        work: { title: "Your work", from: "Hub" },
+        incoming: { title: "New on develop", from: "Hub", sizes: true },
+        ide: { title: "Open your IDE", from: "Hub" },
+        locks: { title: "Your locks", from: "Git add-on" },
+        prs: { title: "Pull requests", from: "Git add-on", sizes: true },
+        build: { title: "Latest build", from: "Hub" },
+        maps: { title: "Recent test maps", from: "Hub", sizes: true },
+        quick: { title: "Shortcuts", from: "Hub" },
+        pages: { title: "Team pages", from: "Web pages add-on" },
+      };
+      const TEAM = { layout: "wideThree", columns: [[{ id: "launch" }, { id: "incoming", size: "M" }], [{ id: "work" }, { id: "locks" }, { id: "ide" }], [{ id: "quick" }, { id: "prs", size: "S" }, { id: "build" }, { id: "pages" }]] };
+      let L = structuredClone(TEAM);
+
+      const commits = [
+        ["Fix door hinge collision on the catacomb gate", "adamtgarde", "#7a5cd6", "2h"],
+        ["Rebake lighting in Labyrinth_Lighting", "VirpiV", "#2f9e7a", "3h"],
+        ["Add stamina drain to the dodge roll", "Xcrimson08", "#c9643b", "5h"],
+        ["Wwise: new footstep switch for wet stone", "monkeyvault", "#3b7fc9", "6h"],
+        ["Tune guardgoyle range attack telegraph", "adamtgarde", "#7a5cd6", "yesterday"],
+        ["Fix crash when respawning during a cutscene", "RidgeJustice", "#b5487a", "yesterday"],
+        ["Move PCG data assets to the shared folder", "VirpiV", "#2f9e7a", "2 days"],
+        ["Hook up the new pause menu to CommonUI", "Xcrimson08", "#c9643b", "2 days"],
+        ["Fix guardgoyle getting stuck on stairs", "adamtgarde", "#7a5cd6", "3 days"],
+        ["Update Wwise soundbanks for the hub area", "monkeyvault", "#3b7fc9", "3 days"],
+      ];
+      const ROWS = { S: 3, M: 6, L: 10 };
+      const step = (title, note, cls, mark) => h("div", { class: "mini-step" }, h("span", { class: `step-icon ${cls}` }, mark ?? (cls === "done" ? icon("check", 12, 'stroke-width="3"') : "")), h("span", { class: "col" }, h("span", {}, title), h("span", { class: "muted" }, note)));
+
+      function body(tile) {
+        const n = ROWS[tile.size ?? "M"];
+        switch (tile.id) {
+          case "launch":
+            return [
+              h("button", { class: "hero-btn" }, icon("launch", 18, 'fill="currentColor" stroke="none"'), "Update & Launch"),
+              h("div", { class: "row gap-s wrap" }, h("button", { class: "btn small" }, icon("launch", 13), "Launch without updating"), h("button", { class: "btn small" }, icon("download", 13), "Update & compile")),
+              h("div", { class: "mini-steps" }, step("Setup", "All 14 checks pass", "done"), step("Updates", "7 new on develop", "warn", "7"), step("Code", "Compiled today 09:12", "done"), step("Unreal Editor", "Not running", "pending")),
+            ];
+          case "work":
+            return [["Branch", h("span", { class: "mono" }, "feat/bp-migration")], ["Ahead of develop", "150 commits"], ["On the server", "6 to push"], ["Uncommitted", "6 files"], ["Last compile", "Today, 09:12"]].map(([k, v]) => h("div", { class: "kv2" }, h("span", {}, k), h("span", {}, v)));
+          case "incoming":
+            return [...commits.slice(0, n).map(([s, who, c, when]) => h("div", { class: "commit" }, h("span", { class: "av", style: `background:${c}` }, who[0].toUpperCase()), h("span", { class: "ellipsis" }, s), h("span", { class: "who" }, `${who} · ${when}`))), commits.length > n && h("span", { class: "more" }, `and ${commits.length - n} more`)];
+          case "locks":
+            return [
+              h("div", { class: "row gap-m" }, h("div", { class: "col" }, h("span", { class: "bigstat" }, "172"), h("span", { class: "muted small" }, "locked by you")), h("div", { class: "col" }, h("span", { class: "bigstat", style: "color:var(--error)" }, "1"), h("span", { class: "muted small" }, "changed, theirs"))),
+              h("div", { class: "row gap-s wrap" }, h("span", { class: "pill2 warn" }, "2 changed, not locked"), h("span", { class: "pill2" }, "170 idle")),
+            ];
+          case "prs":
+            return [["#212", "Enemy AI goal selection", "ok", "Approved"], ["#209", "Water globule VFX", "warn", "Changes asked"], ["#205", "Mechanical door to C++", "", "Review asked"], ["#201", "Lighting pass catacombs", "", "Draft"], ["#198", "Grappling hook tuning", "ok", "Approved"], ["#195", "Save GUIDs for proxies", "", "Review asked"]]
+              .slice(0, Math.min(n, 6)).map(([num, t2, cls, st]) => h("div", { class: "kv2" }, h("span", { class: "ellipsis" }, h("span", { class: "mono", style: "color:var(--faint)" }, num + " "), t2), h("span", { class: `pill2 ${cls}` }, st)));
+          case "build":
+            return [h("div", { class: "row gap-s" }, h("button", { class: "btn primary small" }, icon("launch", 13, 'fill="currentColor" stroke="none"'), "Play"), h("span", { class: "col min0" }, h("span", { class: "strong ellipsis" }, "InternalOnly-Marmortal-26.11.20-11.45"), h("span", { class: "muted small" }, "Nov 20 · Shipping · Internal")))];
+          case "maps":
+            return ["Labyrinth_P", "Catacombs_Test", "GrapplingHookExperiment2", "HubArea_P", "Boss_Arena"].slice(0, n).map((m) => h("div", { class: "kv2" }, h("span", { class: "mono", style: "color:var(--text-2)" }, m), h("button", { class: "btn small" }, "Test")));
+          case "ide":
+            return [h("div", { class: "row gap-s" }, h("span", { class: "accent-icon" }, icon("code", 18)), h("span", { class: "strong grow" }, "Rider"), h("button", { class: "btn small primary" }, "Open"))];
+          case "quick":
+            return [h("div", { class: "quick" }, ...[["package", "Package"], ["map", "Test a map"], ["bug", "Report a problem"], ["terminal", "Terminal"]].map(([ic, l]) => h("button", {}, icon(ic, 16), l)))];
+          case "pages":
+            return [h("div", { class: "quick" }, ...[["tasks", "Tasks"], ["docs", "Docs"], ["drive", "Drive"], ["lock", "LFS Locker"]].map(([ic, l]) => h("button", {}, icon(ic, 16), l)))];
+        }
+        return [];
+      }
+
+      function tileEl(tile, c, r) {
+        const t = TILES[tile.id];
+        const el = h(
+          "div",
+          { class: "t", "data-c": c, "data-r": r },
+          S.editing &&
+            h(
+              "div",
+              { class: "t-tools" },
+              ...(t.sizes ? ["S", "M", "L"].map((s) => h("button", { class: (tile.size ?? "M") === s ? "on" : "", title: `${ROWS[s]} rows`, onclick: () => { tile.size = s; draw(); } }, s)) : []),
+              h("button", { title: "Remove", onclick: () => { L.columns[c].splice(r, 1); draw(); } }, icon("x", 13)),
+            ),
+          h("h3", {}, t.title, tile.id === "incoming" && h("span", { class: "sub" }, "7 you don't have")),
+          ...body(tile),
+        );
+        if (S.editing) el.addEventListener("pointerdown", (e) => { if (!e.target.closest(".t-tools")) startMove(e, c, r); });
+        return el;
+      }
+
+      // ---------- Moving tiles between and within columns ----------
+
+      function startMove(e, c, r) {
+        e.preventDefault();
+        const src = e.currentTarget;
+        src.classList.add("dragging");
+        let to = null;
+        const line = h("div", { class: "drop-line" });
+        const move = (ev) => {
+          line.remove();
+          to = null;
+          const stack = document.elementsFromPoint(ev.clientX, ev.clientY).find((x) => x.classList?.contains("colstack"));
+          if (!stack) return;
+          const col = +stack.dataset.c;
+          const tiles = [...stack.querySelectorAll(":scope > .t")];
+          let row = tiles.findIndex((t) => ev.clientY < t.getBoundingClientRect().top + t.getBoundingClientRect().height / 2);
+          if (row < 0) row = tiles.length;
+          to = [col, row];
+          stack.insertBefore(line, tiles[row] ?? stack.querySelector(":scope > .add-here"));
+        };
+        const up = () => {
+          removeEventListener("pointermove", move); removeEventListener("pointerup", up);
+          if (to) {
+            const [tile] = L.columns[c].splice(r, 1);
+            let [col, row] = to;
+            if (col === c && row > r) row--;
+            L.columns[col].splice(row, 0, tile);
+          }
+          draw();
+        };
+        addEventListener("pointermove", move); addEventListener("pointerup", up);
+      }
+
+      // ---------- Today's layout, for comparing ----------
+
+      function today() {
+        const card = (title, ...kids) => h("section", { class: "card widget" }, h("h2", {}, title), ...kids);
+        return [
+          h("section", { class: "card launch" }, h("div", { class: "launch-buttons" }, h("button", { class: "hero-btn", style: "flex:1" }, icon("launch", 20, 'fill="currentColor" stroke="none"'), "Update & Launch"), h("div", { class: "col gap-s" }, h("button", { class: "btn small" }, "Launch without updating"), h("button", { class: "btn small" }, "Update & compile"))),
+            h("div", { class: "mini-steps", style: "grid-template-columns: repeat(4, 1fr)" }, step("Setup", "All 14 checks pass", "done"), step("Updates", "7 new on develop", "warn", "7"), step("Code", "Compiled today 09:12", "done"), step("Unreal Editor", "Not running", "pending"))),
+          h("div", { class: "today-row" }, card("New on develop", ...body({ id: "incoming", size: "M" })), card("Your work", ...body({ id: "work" }))),
+          h("div", { class: "today-row" }, card("Open your IDE", ...body({ id: "ide" }))),
+          h("section", { class: "shortcuts" }, ...[["package", "Package the game"], ["map", "Test a map"], ["bug", "Report a problem"], ["terminal", "Open terminal"]].map(([ic, l]) => h("button", { class: "shortcut" }, h("span", { class: "accent-icon" }, icon(ic, 20)), h("span", { class: "strong" }, l)))),
+        ];
+      }
+
+      /// About how tall a tile is, in rows, for deciding where columns that don't fit go.
+      function weight(tile) {
+        const base = { launch: 3.5, work: 2.5, locks: 2, ide: 1, quick: 1.6, pages: 1.6, build: 1.2 }[tile.id];
+        return base ?? 1 + ROWS[tile.size ?? "M"] * 0.45;
+      }
+
+      // ---------- Drawing ----------
+
+      /// How many columns fit, and which of your columns go where: with fewer columns than you
+      /// set up, the extra ones move under the first ones, in order, so nothing leaves a hole.
+      function fit(widthPx) {
+        const content = widthPx - 248 - 80;
+        const want = LAYOUTS[L.layout];
+        const n = Math.max(1, Math.min(want.length, Math.floor((content + GAP) / (MIN_COL + GAP))));
+        const ratios = n === want.length ? want : Array(n).fill(1);
+        const shown = Array.from({ length: n }, () => []);
+        const heights = Array(n).fill(0);
+        // Your first columns stay where they are. Tiles from columns that don't fit follow in
+        // order, each under the column that's shortest at that point (by each tile's usual
+        // height, so the result is the same every time for the same layout).
+        L.columns.forEach((col, c) =>
+          col.forEach((tile, r) => {
+            const target = c < n ? c : heights.indexOf(Math.min(...heights));
+            shown[target].push([tile, c, r]);
+            heights[target] += weight(tile);
+          }),
+        );
+        return { n, ratios, shown };
+      }
+
+      let scale = 1;
+      function draw() {
+        const [label, W] = WIDTHS[S.width];
+        const head = h(
+          "header",
+          { class: "page-head" },
+          h("div", { class: "col gap-xs" }, h("div", { class: "muted small" }, "feat/bp-migration · 150 commits ahead of develop"), h("h1", {}, "Ready to launch")),
+          h("div", { class: "row gap-s" }, h("button", { class: "btn" }, icon("layout", 16), S.mode === "proposed" ? "Edit layout" : "Customize"), h("button", { class: "btn" }, icon("refresh", 16), "Check for changes")),
+        );
+        let content;
+        if (S.mode === "today") content = today();
+        else {
+          while (L.columns.length < LAYOUTS[L.layout].length) L.columns.push([]);
+          while (L.columns.length > LAYOUTS[L.layout].length) L.columns[L.columns.length - 2].push(...L.columns.pop());
+          const f = S.editing ? { n: L.columns.length, ratios: LAYOUTS[L.layout], shown: L.columns.map((col, c) => col.map((tile, r) => [tile, c, r])) } : fit(W);
+          const used = new Set(L.columns.flat().map((t) => t.id));
+          const missing = Object.keys(TILES).filter((id) => !used.has(id));
+          content = [
+            S.editing &&
+              h("div", { class: "layout-pick" }, h("span", { class: "small muted", style: "margin-right:6px" }, "Columns"),
+                ...Object.entries(LAYOUTS).map(([k, r]) => h("button", { class: `layout-opt ${L.layout === k ? "on" : ""}`, title: r.join(" : "), onclick: () => { L.layout = k; draw(); } }, ...r.map((x) => h("i", { style: `width:${x * 12}px` })))),
+                h("span", { class: "small muted", style: "margin-left:auto" }, "Narrower windows move the last columns under the first ones.")),
+            h(
+              "div",
+              { class: `cols ${S.editing ? "editing" : ""}`, style: `grid-template-columns: ${f.ratios.map((x) => `minmax(0, ${x}fr)`).join(" ")}` },
+              ...f.shown.map((col, i) =>
+                h("div", { class: "colstack", "data-c": i },
+                  ...col.map(([tile, c, r]) => tileEl(tile, c, r)),
+                  S.editing && h("button", { class: "add-here", onclick: () => { S.adding = S.adding === i ? null : i; draw(); } }, icon("plus", 14), "Add a tile"),
+                  S.editing && S.adding === i && h("div", { class: "palette" }, ...(missing.length ? missing.map((id) => h("button", { onclick: () => { L.columns[i].push({ id, size: TILES[id].sizes ? "M" : undefined }); S.adding = null; draw(); } }, icon("plus", 13), TILES[id].title, h("span", { class: "from" }, TILES[id].from))) : [h("span", { class: "small muted" }, "Every tile is on your home screen.")])),
+                ),
+              ),
+            ),
+          ];
+        }
+        const sideItems = [["launch", "Launch", true], ["package", "Package"], ["builds", "Builds"], ["map", "Test a map"], ["bug", "Report a problem"], ["tools", "Tools"], ["git", "Git"], ["tasks", "Tasks"], ["docs", "Docs"], ["drive", "Drive"], ["lock", "LFS Locker"]];
+        const frame = document.getElementById("frame");
+        frame.replaceChildren(
+          h("aside", { class: "fake-side" }, h("div", { class: "proj" }, h("b", {}, "M"), h("span", { class: "col" }, h("span", { class: "strong" }, "Marmortal"), h("span", { class: "muted small" }, "feat/bp-migration"))), ...sideItems.map(([ic, l, on]) => h("div", { class: `nav-i ${on ? "on" : ""}` }, icon(ic, 16), l))),
+          h("main", { class: "fake-main" }, head, ...[content].flat().filter(Boolean)),
+        );
+        frame.style.width = W + "px";
+        const avail = document.getElementById("stage").clientWidth;
+        scale = Math.min(1, avail / W);
+        frame.style.transform = `scale(${scale})`;
+        document.getElementById("stage").style.height = frame.scrollHeight * scale + "px";
+        controls(label, W);
+      }
+
+      function seg(el, options, value, set) {
+        el.replaceChildren(...options.map(([v, l]) => h("button", { class: `seg ${v === value ? "on" : ""}`, onclick: () => { set(v); draw(); } }, l)));
+      }
+      function controls(label, W) {
+        seg(document.getElementById("mode"), [["today", "Today"], ["proposed", "Proposed"]], S.mode, (v) => { S.mode = v; if (v === "today") S.editing = false; });
+        seg(document.getElementById("width"), Object.entries(WIDTHS).map(([k, v]) => [k, v[0]]), S.width, (v) => (S.width = v));
+        const edit = document.getElementById("edit");
+        edit.textContent = S.editing ? "Done editing" : "Edit layout";
+        edit.className = S.editing ? "btn primary" : "btn";
+        edit.style.display = S.mode === "proposed" ? "" : "none";
+        document.getElementById("reset").style.display = S.mode === "proposed" ? "" : "none";
+        const n = fit(W).n;
+        document.getElementById("note").textContent = S.mode === "today" ? "How the Launch screen is laid out now." : S.editing ? "Drag tiles within or between columns. S / M / L sets how many rows a list shows. Pick a column layout above." : `${n} of your ${LAYOUTS[L.layout].length} columns fit at this width.`;
+      }
+      document.getElementById("edit").onclick = () => { S.editing = !S.editing; S.adding = null; draw(); };
+      document.getElementById("reset").onclick = () => { L = structuredClone(TEAM); draw(); };
+      addEventListener("resize", draw);
+      draw();
+    </script>
+  </body>
+</html>
