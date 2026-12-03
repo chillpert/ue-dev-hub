@@ -5,6 +5,7 @@ use crate::log::Log;
 use crate::proc;
 use crate::project::Project;
 use serde::Serialize;
+use std::path::{Path, PathBuf};
 
 /// Options for Git commands the hub runs without being asked to, like reading the status
 /// of a project that was just opened: no file monitor and no hooks, which a repository's own
@@ -53,8 +54,16 @@ pub(crate) fn git_ok(
 pub struct Hooks {
     /// As written in ue-dev-hub.toml, like "Hooks".
     pub folder: String,
-    /// The value core.hooksPath gets: the full path with forward slashes.
+    /// The value core.hooksPath gets: the folder relative to the top of the working tree, with
+    /// forward slashes. Git resolves a relative value in each worktree, so every linked worktree
+    /// uses its own checkout of the folder. Local settings are shared by all worktrees, so a full
+    /// path would point all of them at one worktree's folder.
     pub wanted: String,
+    /// The full path to this worktree's folder, which older hubs set.
+    pub absolute: String,
+    /// The local value is a full path an older hub set for another worktree of this repository,
+    /// or for a folder that's gone (a worktree removed since).
+    pub legacy: bool,
     /// core.hooksPath in this repository's own settings, or empty.
     pub local: String,
     /// core.hooksPath for all of this person's repositories, or empty.
@@ -62,13 +71,24 @@ pub struct Hooks {
 }
 
 impl Hooks {
+    /// The project's folder is used in this worktree, as `wanted` or as an older full path.
     pub fn in_use(&self) -> bool {
         self.local == self.wanted
+            || (!self.local.is_empty()
+                && crate::settings::same_path(Path::new(&self.local), Path::new(&self.absolute)))
     }
 
-    /// The hub may set or remove the local value: it's empty, or the one the hub set.
+    /// In use, but as a full path that breaks in the repository's other worktrees.
+    pub fn outdated(&self) -> bool {
+        self.in_use() && self.local != self.wanted
+    }
+
+    /// The hub may set or remove the local value: it's empty, or one the hub set.
     pub fn hub_may_change(&self, hub_set: Option<&str>) -> bool {
-        self.local.is_empty() || self.in_use() || hub_set == Some(self.local.as_str())
+        self.local.is_empty()
+            || self.in_use()
+            || self.legacy
+            || hub_set == Some(self.local.as_str())
     }
 }
 
@@ -91,17 +111,148 @@ pub fn hooks(project: &Project) -> Option<Hooks> {
         .git_hooks_path
         .clone()
         .filter(|h| !h.is_empty())?;
-    let wanted = project
+    let absolute = project
         .root
         .join(&folder)
         .to_string_lossy()
         .replace('\\', "/");
+    let top = project.git(&["rev-parse", "--show-toplevel"]);
+    let inside = top
+        .as_deref()
+        .and_then(|t| relative_to(&project.root, Path::new(t)));
+    let rel = |under: &str| {
+        let f = folder.replace('\\', "/");
+        let f = f.trim_start_matches("./").trim_matches('/');
+        if under.is_empty() {
+            f.to_string()
+        } else {
+            format!("{under}/{f}")
+        }
+    };
+    // Outside the working tree (a symlinked folder, say), only a full path works.
+    let wanted = inside
+        .as_deref()
+        .map(rel)
+        .unwrap_or_else(|| absolute.clone());
+    let local = config_value(project, "--local");
+    let legacy = inside.is_some_and(|under| older_full_path(project, &local, &rel(&under)));
     Some(Hooks {
         folder,
         wanted,
-        local: config_value(project, "--local"),
+        absolute,
+        local,
         global: config_value(project, "--global"),
+        legacy,
     })
+}
+
+/// `path` relative to `top`, with forward slashes ("" for `top` itself), if it's inside it.
+fn relative_to(path: &Path, top: &Path) -> Option<String> {
+    // Canonical, so a short 8.3 name or a different spelling still matches Git's path.
+    let norm = |p: &Path| {
+        let full = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        let full = full.to_string_lossy();
+        let full = PathBuf::from(full.strip_prefix(r"\\?\").unwrap_or(&full));
+        let clean: PathBuf = full.components().collect();
+        clean
+            .to_string_lossy()
+            .replace('\\', "/")
+            .trim_end_matches('/')
+            .to_string()
+    };
+    let (path, top) = (norm(path), norm(top));
+    let (pc, tc) = if cfg!(windows) {
+        (path.to_lowercase(), top.to_lowercase())
+    } else {
+        (path.clone(), top.clone())
+    };
+    if pc == tc {
+        return Some(String::new());
+    }
+    pc.strip_prefix(&format!("{tc}/"))
+        .map(|_| path[top.len() + 1..].to_string())
+}
+
+/// Whether `local` is a full path an older hub set: the hooks folder (`rel`, relative to the top of
+/// a working tree) in one of this repository's worktrees, or a folder of that name that's gone.
+fn older_full_path(project: &Project, local: &str, rel: &str) -> bool {
+    let path = Path::new(local);
+    if local.is_empty() || !path.is_absolute() {
+        return false;
+    }
+    let ends = |s: &str| {
+        let s = s.replace('\\', "/");
+        let s = s.trim_end_matches('/');
+        if cfg!(windows) {
+            s.to_lowercase()
+                .ends_with(&format!("/{}", rel.to_lowercase()))
+        } else {
+            s.ends_with(&format!("/{rel}"))
+        }
+    };
+    if !ends(local) {
+        return false;
+    }
+    if !path.exists() {
+        return true;
+    }
+    worktrees(project)
+        .iter()
+        .any(|w| same_dir(&w.path.join(rel), path))
+}
+
+/// Whether two paths are the same folder, also when one is written with short (8.3) names or
+/// differently from how Git prints it.
+fn same_dir(a: &Path, b: &Path) -> bool {
+    let full = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    crate::settings::same_path(a, b) || crate::settings::same_path(&full(a), &full(b))
+}
+
+/// One checkout of the repository, from `git worktree list --porcelain`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Worktree {
+    pub path: PathBuf,
+    /// The branch checked out, like "develop"; None on a detached HEAD.
+    pub branch: Option<String>,
+}
+
+/// The repository's worktrees, the main one first. Empty if Git can't list them.
+pub fn worktrees(project: &Project) -> Vec<Worktree> {
+    parse_worktrees(
+        &project
+            .git(&["worktree", "list", "--porcelain"])
+            .unwrap_or_default(),
+    )
+}
+
+fn parse_worktrees(out: &str) -> Vec<Worktree> {
+    out.split("\n\n")
+        .filter_map(|block| {
+            let mut path = None;
+            let mut branch = None;
+            for line in block.lines() {
+                if let Some(p) = line.strip_prefix("worktree ") {
+                    path = Some(PathBuf::from(p));
+                } else if let Some(b) = line.strip_prefix("branch refs/heads/") {
+                    branch = Some(b.to_string());
+                }
+            }
+            Some(Worktree {
+                path: path?,
+                branch,
+            })
+        })
+        .collect()
+}
+
+/// The other worktree that has `branch` checked out, if one does. Git refuses to move a branch
+/// that's checked out elsewhere, since that would change another worktree's files under it.
+pub fn checked_out_elsewhere(project: &Project, branch: &str) -> Option<PathBuf> {
+    let here = project.git(&["rev-parse", "--show-toplevel"])?;
+    worktrees(project)
+        .into_iter()
+        .find(|w| w.branch.as_deref() == Some(branch) && !same_dir(&w.path, Path::new(&here)))
+        .map(|w| w.path)
 }
 
 /// Points this repository's core.hooksPath at the project's hooks folder.
@@ -153,7 +304,11 @@ pub fn prepare(
     let mut set = None;
     match hooks(project) {
         Some(h) if use_project_hooks == Some(true) => {
-            if h.in_use() {
+            if h.outdated() {
+                // An older hub's full path: the relative one works in every worktree.
+                use_hooks(log, project, &h)?;
+                set = Some(h.wanted.clone());
+            } else if h.in_use() {
                 // Already set up.
             } else if h.hub_may_change(hub_set) {
                 // The folder moved, or the setting was lost: point it at the project's folder again.
@@ -186,7 +341,7 @@ fn merge_in(
     info: &UpdateInfo,
     target: &str,
     backup: &str,
-    stashed: bool,
+    stash: Option<&str>,
 ) -> Result<(), String> {
     let mut sources = vec![];
     if info.server_has_more > 0 {
@@ -215,7 +370,9 @@ fn merge_in(
                 recovery_hint(backup)
             ));
         }
-        if stashed && !restore_stash(log, project)? {
+        if let Some(sha) = stash
+            && !restore_stash(log, project, sha)?
+        {
             return Err(format!(
                 "The update didn't work, and your uncommitted changes couldn't be put back automatically. {}",
                 recovery_hint(backup)
@@ -364,6 +521,9 @@ pub struct UpdateInfo {
     pub branch: String,
     pub default_branch: String,
     pub on_default_branch: bool,
+    /// The base branch is checked out in another worktree, so its local copy can't be
+    /// fast-forwarded: the update brings in the server's copy instead.
+    pub base_from_server: bool,
     /// New commits on the default branch that the current branch doesn't have yet.
     pub commits: Vec<Commit>,
     /// Your commits that get rebased onto the default branch.
@@ -469,7 +629,10 @@ fn local_changes(log: &Log, project: &Project) -> Result<Vec<String>, String> {
 }
 
 fn upstream_target(info: &UpdateInfo) -> String {
-    update_target(info.on_default_branch, &info.default_branch)
+    update_target(
+        info.on_default_branch || info.base_from_server,
+        &info.default_branch,
+    )
 }
 
 /// What an update brings in: the server's base branch when you're on it, otherwise your local
@@ -539,11 +702,13 @@ fn check(log: &Log, project: &Project, fetch: bool) -> Result<UpdateInfo, String
     }
     let default_branch = project.default_branch();
     let on_default_branch = branch == default_branch;
+    let base_from_server =
+        !on_default_branch && checked_out_elsewhere(project, &default_branch).is_some();
     let _fetching = FETCH.lock().unwrap_or_else(|e| e.into_inner());
 
     if !fetch {
         log.info("Something else is running, so this shows what was downloaded last.");
-    } else if on_default_branch {
+    } else if on_default_branch || base_from_server {
         git_ok(
             log,
             project,
@@ -570,6 +735,7 @@ fn check(log: &Log, project: &Project, fetch: bool) -> Result<UpdateInfo, String
         branch: branch.clone(),
         default_branch: default_branch.clone(),
         on_default_branch,
+        base_from_server,
         commits: vec![],
         my_commits: 0,
         has_local_changes: false,
@@ -654,17 +820,28 @@ fn check(log: &Log, project: &Project, fetch: bool) -> Result<UpdateInfo, String
     Ok(info)
 }
 
-fn stash_count(log: &Log, project: &Project) -> Result<usize, String> {
+/// The stash entries: sha and position, newest first.
+fn stash_list(log: &Log, project: &Project) -> Result<Vec<(String, String)>, String> {
     Ok(git_ok(
         log,
         project,
-        &["stash", "list"],
+        &["stash", "list", "--format=%H%x09%gs"],
         "Couldn't read the Git stash.",
     )?
     .stdout
     .lines()
-    .filter(|l| !l.is_empty())
-    .count())
+    .filter_map(|l| l.split_once('\t'))
+    .map(|(sha, subject)| (sha.to_string(), subject.to_string()))
+    .collect())
+}
+
+/// The sha of the stash entry whose message is `message`, if `git stash push` saved one.
+fn find_stash(log: &Log, project: &Project, message: &str) -> Result<Option<String>, String> {
+    // The subject is "On <branch>: <message>".
+    Ok(stash_list(log, project)?
+        .into_iter()
+        .find(|(_, subject)| subject.ends_with(&format!(": {message}")))
+        .map(|(sha, _)| sha))
 }
 
 /// One fetch at a time: the home screen's "Check for changes" and an update can overlap.
@@ -828,10 +1005,16 @@ fn marks_server_commits(log: &Log, project: &Project, branch: &str, point: &str)
 /// Puts the stashed changes back. If that conflicts, the half-applied changes are undone so the
 /// files match the updated commit, and the stash stays (Git keeps it on a failed pop). The
 /// changes are in the backup too, so they can't get lost.
-fn restore_stash(log: &Log, project: &Project) -> Result<bool, String> {
-    if git(log, project, &["stash", "pop", "--index"])?.ok
-        || git(log, project, &["stash", "pop"])?.ok
+///
+/// Applies the stash by its sha, never stash@{0}: another worktree may have stashed since.
+fn restore_stash(log: &Log, project: &Project, sha: &str) -> Result<bool, String> {
+    if git(log, project, &["stash", "apply", "--index", sha])?.ok
+        || git(log, project, &["stash", "apply", sha])?.ok
     {
+        // Drop that entry, wherever it is in the list now.
+        if let Some(i) = stash_list(log, project)?.iter().position(|(s, _)| s == sha) {
+            git(log, project, &["stash", "drop", &format!("stash@{{{i}}}")])?;
+        }
         return Ok(true);
     }
     git(log, project, &["reset", "--hard", "HEAD"])?;
@@ -897,36 +1080,26 @@ pub fn apply_update(log: &Log, project: &Project, push: bool) -> Result<UpdateRe
         ));
     }
 
-    // Only trust a stash the hub just made. `git stash push` succeeds without saving anything
-    // when the only changes are inside submodules, and then stash@{0} would be an older stash.
-    let mut stashed = false;
+    // Only trust the stash the hub just made, found by its own message. `git stash push`
+    // succeeds without saving anything when the only changes are inside submodules, and the
+    // stash is shared by all worktrees, so stash@{0} may be an older one or another worktree's.
     let mut stash_sha = None;
     if info.has_local_changes {
-        let before = stash_count(log, project)?;
+        let message = format!("ue-dev-hub: before update ({})", crate::jobs::now_ms());
         git_ok(
             log,
             project,
-            &["stash", "push", "-m", "ue-dev-hub: before update"],
+            &["stash", "push", "-m", &message],
             "Couldn't set your changes aside before updating. Nothing was changed.",
         )?;
-        if stash_count(log, project)? > before {
-            stashed = true;
-            stash_sha = Some(
-                git_ok(
-                    log,
-                    project,
-                    &["rev-parse", "stash@{0}"],
-                    "Couldn't find the stashed changes.",
-                )?
-                .stdout,
-            );
-        }
+        stash_sha = find_stash(log, project, &message)?;
     }
-    let backup = match backup(log, project, &info.branch, stash_sha.as_deref()) {
+    let stash = stash_sha.as_deref();
+    let backup = match backup(log, project, &info.branch, stash) {
         Ok(b) => b,
         Err(e) => {
-            if stashed {
-                let _ = restore_stash(log, project);
+            if let Some(sha) = stash {
+                let _ = restore_stash(log, project, sha);
             }
             return Err(e);
         }
@@ -935,7 +1108,9 @@ pub fn apply_update(log: &Log, project: &Project, push: bool) -> Result<UpdateRe
 
     // The last moment to back out: the editor may have been started while the dialog was open.
     if proc::editor_running_for(&project.uproject) {
-        if stashed && !restore_stash(log, project)? {
+        if let Some(sha) = stash
+            && !restore_stash(log, project, sha)?
+        {
             return Err(format!(
                 "Unreal Editor was started, so the update was cancelled. {}",
                 recovery_hint(&backup)
@@ -947,7 +1122,7 @@ pub fn apply_update(log: &Log, project: &Project, push: bool) -> Result<UpdateRe
     }
 
     if merging {
-        merge_in(log, project, &info, &target, &backup, stashed)?;
+        merge_in(log, project, &info, &target, &backup, stash)?;
     }
     let rebase = if merging {
         None
@@ -970,7 +1145,9 @@ pub fn apply_update(log: &Log, project: &Project, push: bool) -> Result<UpdateRe
                 recovery_hint(&backup)
             ));
         }
-        if stashed && !restore_stash(log, project)? {
+        if let Some(sha) = stash
+            && !restore_stash(log, project, sha)?
+        {
             return Err(format!(
                 "The update didn't work, and your uncommitted changes couldn't be put back automatically. {}",
                 recovery_hint(&backup)
@@ -1000,7 +1177,9 @@ pub fn apply_update(log: &Log, project: &Project, push: bool) -> Result<UpdateRe
 
     let warnings = update_submodules(log, project);
 
-    if stashed && !restore_stash(log, project)? {
+    if let Some(sha) = stash
+        && !restore_stash(log, project, sha)?
+    {
         return Err(format!(
             "Updated, but your uncommitted changes couldn't be put back automatically. {}",
             recovery_hint(&backup)
@@ -1213,7 +1392,7 @@ mod tests {
 
         let h = hooks(&p).unwrap();
         assert_eq!(h.folder, "Hooks");
-        assert!(h.wanted.ends_with("/Hooks") && !h.wanted.contains('\\'));
+        assert_eq!(h.wanted, "Hooks");
         assert!(!h.in_use() && h.hub_may_change(None));
 
         // Not asked yet, or declined: the repository's folder isn't set.
@@ -1728,5 +1907,212 @@ mod tests {
         assert!(!r.pushed);
         sh(&work, &["fetch", "-q", "origin"]);
         assert_eq!(sh(&work, &["rev-parse", "origin/feat/x"]), server);
+    }
+
+    /// A repository with a hooks folder and a linked worktree on `feat/wt`. Returns both roots.
+    fn hooks_with_worktree(name: &str) -> (PathBuf, PathBuf) {
+        let root =
+            std::env::temp_dir().join(format!("ue-dev-hub-test-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let main = root.join("main");
+        std::fs::create_dir_all(main.join("Hooks")).unwrap();
+        sh(&main, &["init", "-q", "-b", "develop"]);
+        configure(&main);
+        write(&main, "Game.uproject", br#"{"EngineAssociation":"5.8"}"#);
+        write(
+            &main,
+            "ue-dev-hub.toml",
+            b"[project]\ngit_hooks_path = \"Hooks\"\n",
+        );
+        write(&main, "Hooks/pre-commit", b"#!/bin/sh\nexit 0\n");
+        sh(&main, &["add", "-A"]);
+        sh(&main, &["commit", "-qm", "Initial"]);
+        let wt = root.join("wt");
+        sh(
+            &main,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                "feat/wt",
+                wt.to_str().unwrap(),
+            ],
+        );
+        (main, wt)
+    }
+
+    #[test]
+    fn hooks_path_is_relative_so_every_worktree_uses_its_own_folder() {
+        let (main, wt) = hooks_with_worktree("hooks-wt");
+        let log = Log::none();
+        let local = || sh(&main, &["config", "--local", "--get", "core.hooksPath"]);
+
+        // Set from the linked worktree: one relative value, right for both worktrees.
+        let w = project(&wt);
+        assert_eq!(hooks(&w).unwrap().wanted, "Hooks");
+        assert_eq!(
+            prepare(&log, &w, Some(true), None).unwrap(),
+            Some("Hooks".into())
+        );
+        assert_eq!(local(), "Hooks");
+        assert!(hooks(&project(&main)).unwrap().in_use());
+        assert!(hooks(&w).unwrap().in_use());
+        let resolved = sh(&wt, &["rev-parse", "--git-path", "hooks"]);
+        assert!(
+            resolved == "Hooks" || resolved.replace('\\', "/").ends_with("wt/Hooks"),
+            "{resolved}"
+        );
+
+        // An older hub's full path to this worktree's folder: in use, and rewritten to relative.
+        let abs = main.join("Hooks").to_string_lossy().replace('\\', "/");
+        sh(&main, &["config", "core.hooksPath", &abs]);
+        let m = project(&main);
+        let h = hooks(&m).unwrap();
+        assert!(h.in_use() && h.outdated());
+        assert_eq!(
+            prepare(&log, &m, Some(true), None).unwrap(),
+            Some("Hooks".into())
+        );
+        assert_eq!(local(), "Hooks");
+
+        // An older hub's full path to the other worktree's folder: the hub may replace it.
+        let other = wt.join("Hooks").to_string_lossy().replace('\\', "/");
+        sh(&main, &["config", "core.hooksPath", &other]);
+        let h = hooks(&m).unwrap();
+        assert!(!h.in_use() && h.legacy && h.hub_may_change(None));
+        assert_eq!(
+            prepare(&log, &m, Some(true), None).unwrap(),
+            Some("Hooks".into())
+        );
+
+        // One for a worktree that's gone, too; but not someone else's folder.
+        let gone = main
+            .parent()
+            .unwrap()
+            .join("gone/Hooks")
+            .to_string_lossy()
+            .replace('\\', "/");
+        sh(&main, &["config", "core.hooksPath", &gone]);
+        assert!(hooks(&m).unwrap().legacy);
+        let theirs = main.parent().unwrap().join("tools/githooks");
+        std::fs::create_dir_all(&theirs).unwrap();
+        sh(
+            &main,
+            &["config", "core.hooksPath", &theirs.to_string_lossy()],
+        );
+        let h = hooks(&m).unwrap();
+        assert!(!h.legacy && !h.hub_may_change(None));
+        let _ = std::fs::remove_dir_all(main.parent().unwrap());
+    }
+
+    #[test]
+    fn lists_worktrees_and_finds_branches_checked_out_elsewhere() {
+        let (main, wt) = hooks_with_worktree("worktrees");
+        let list = worktrees(&project(&main));
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].branch.as_deref(), Some("develop"));
+        assert_eq!(list[1].branch.as_deref(), Some("feat/wt"));
+        let m = project(&main);
+        assert!(checked_out_elsewhere(&m, "develop").is_none());
+        assert!(checked_out_elsewhere(&m, "feat/wt").is_some_and(|p| same_dir(&p, &wt)));
+        assert!(checked_out_elsewhere(&project(&wt), "develop").is_some());
+        assert_eq!(
+            parse_worktrees(
+                "worktree /a\nHEAD 1\nbranch refs/heads/x/y\n\nworktree /b\nHEAD 2\ndetached\n\n"
+            ),
+            vec![
+                Worktree {
+                    path: "/a".into(),
+                    branch: Some("x/y".into())
+                },
+                Worktree {
+                    path: "/b".into(),
+                    branch: None
+                },
+            ]
+        );
+        let _ = std::fs::remove_dir_all(main.parent().unwrap());
+    }
+
+    #[test]
+    fn updates_when_the_base_branch_is_checked_out_in_another_worktree() {
+        let work = scenario("basewt");
+        let base_wt = work.parent().unwrap().join("base-wt");
+        sh(&work, &["fetch", "-q", "origin", "develop:develop"]);
+        sh(
+            &work,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                base_wt.to_str().unwrap(),
+                "develop",
+            ],
+        );
+        // The teammate pushes again, so the local develop (checked out over there) is behind.
+        let seed = work.parent().unwrap().join("seed");
+        write(&seed, "Other.txt", b"v2\n");
+        sh(&seed, &["commit", "-qam", "Second change"]);
+        sh(&seed, &["push", "-q", "origin", "develop"]);
+
+        let log = Log::none();
+        let p = project(&work);
+        let info = check_updates(&log, &p).unwrap();
+        assert!(info.base_from_server);
+        assert_eq!(
+            info.commits.len(),
+            2,
+            "both commits from the server's develop"
+        );
+        apply_update(&log, &p, false).unwrap();
+        assert_eq!(std::fs::read(work.join("Other.txt")).unwrap(), b"v2\n");
+        // The other worktree's develop wasn't touched.
+        assert_eq!(std::fs::read(base_wt.join("Other.txt")).unwrap(), b"v1\n");
+        let _ = std::fs::remove_dir_all(work.parent().unwrap());
+    }
+
+    #[test]
+    fn restores_its_own_stash_even_when_another_worktree_stashed_since() {
+        let work = scenario("stashwt");
+        let other = work.parent().unwrap().join("other-wt");
+        sh(
+            &work,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                "feat/other",
+                other.to_str().unwrap(),
+            ],
+        );
+        let log = Log::none();
+        let p = project(&work);
+
+        write(&work, "Other.txt", b"mine\n");
+        sh(
+            &work,
+            &["stash", "push", "-qm", "ue-dev-hub: before update (1)"],
+        );
+        let sha = find_stash(&log, &p, "ue-dev-hub: before update (1)")
+            .unwrap()
+            .unwrap();
+        assert!(
+            find_stash(&log, &p, "ue-dev-hub: before update (2)")
+                .unwrap()
+                .is_none()
+        );
+
+        // Meanwhile an agent stashes in the other worktree: that's stash@{0} now.
+        write(&other, "Other.txt", b"theirs\n");
+        sh(&other, &["stash", "push", "-qm", "agent"]);
+
+        assert!(restore_stash(&log, &p, &sha).unwrap());
+        assert_eq!(std::fs::read(work.join("Other.txt")).unwrap(), b"mine\n");
+        let left = sh(&work, &["stash", "list"]);
+        assert_eq!(left.lines().count(), 1);
+        assert!(left.contains("agent"));
+        let _ = std::fs::remove_dir_all(work.parent().unwrap());
     }
 }

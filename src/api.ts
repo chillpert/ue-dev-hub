@@ -109,6 +109,8 @@ export interface UpdateInfo {
   branch: string;
   defaultBranch: string;
   onDefaultBranch: boolean;
+  /** The base branch is checked out in another worktree, so the update brings in the server's copy. */
+  baseFromServer: boolean;
   commits: Commit[];
   myCommits: number;
   hasLocalChanges: boolean;

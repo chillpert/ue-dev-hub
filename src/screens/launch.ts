@@ -434,7 +434,7 @@ async function run(mode: Mode) {
 /// update still leaves something to do.
 function askToUpdate(info: UpdateInfo, thenLaunch: boolean): Promise<{ push: boolean } | "skip" | "cancel"> {
   const n = info.commits.length;
-  const base = info.onDefaultBranch ? `origin/${info.defaultBranch}` : info.defaultBranch;
+  const base = info.onDefaultBranch || info.baseFromServer ? `origin/${info.defaultBranch}` : info.defaultBranch;
   const merging = info.strategy === "merge";
   const askPush = info.canPush && info.pushPolicy === "ask";
   let push = info.canPush && info.pushPolicy !== "never";

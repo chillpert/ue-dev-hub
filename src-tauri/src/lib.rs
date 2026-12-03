@@ -417,7 +417,7 @@ async fn set_git_hooks(app: AppHandle, yes: bool) -> Result<(), String> {
             ));
         }
         let set = if yes {
-            if !h.in_use() {
+            if !h.in_use() || h.outdated() {
                 git::use_hooks(&log, &p, &h)?;
             }
             Some(h.wanted.clone())
