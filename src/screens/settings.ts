@@ -49,10 +49,13 @@ function sidebarEditor() {
   const startDrag = (ev: PointerEvent, li: HTMLElement, from: number) => {
     if (ev.button !== 0) return;
     ev.preventDefault();
-    const handle = ev.currentTarget as HTMLElement;
-    handle.setPointerCapture(ev.pointerId);
+    const id = ev.pointerId;
+    // Captured by the list, not the handle: moving the row detaches the handle for a moment,
+    // which would drop its capture and with it every later move and the release.
+    list.setPointerCapture(id);
     li.classList.add("dragging");
     const onMove = (e: PointerEvent) => {
+      if (e.pointerId !== id) return;
       keepHolding();
       li.style.transform = "";
       const others = [...list.children].filter((c) => c !== li) as HTMLElement[];
@@ -60,23 +63,26 @@ function sidebarEditor() {
         const r = c.getBoundingClientRect();
         return e.clientY < r.top + r.height / 2;
       });
-      if (after) list.insertBefore(li, after);
-      else list.append(li);
+      if (after) {
+        if (li.nextElementSibling !== after) list.insertBefore(li, after);
+      } else if (list.lastElementChild !== li) list.append(li);
       const r = li.getBoundingClientRect();
       li.style.transform = `translateY(${Math.max(-r.height, Math.min(r.height, e.clientY - (r.top + r.height / 2))) * 0.3}px)`;
     };
-    const onUp = () => {
-      handle.removeEventListener("pointermove", onMove);
-      handle.removeEventListener("pointerup", onUp);
-      handle.removeEventListener("pointercancel", onUp);
+    const onUp = (e: PointerEvent) => {
+      if (e.pointerId !== id) return;
+      if (list.hasPointerCapture(id)) list.releasePointerCapture(id);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
       li.classList.remove("dragging");
       li.style.transform = "";
       const to = [...list.children].indexOf(li);
       if (to !== from && to >= 0) move(from, to);
     };
-    handle.addEventListener("pointermove", onMove);
-    handle.addEventListener("pointerup", onUp);
-    handle.addEventListener("pointercancel", onUp);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
   };
 
   rows.forEach(({ it }, pos) => {
