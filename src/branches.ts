@@ -12,6 +12,10 @@ const P = {
   query: "",
   hi: 0,
   showServer: false,
+  /// Other branches beyond the newest few.
+  showOlder: false,
+  /// Bring the highlighted row into view after the next drawing (it moved by keyboard).
+  reveal: false,
   data: null as Picker | null,
   loading: false,
 };
@@ -53,6 +57,7 @@ function open(palette: boolean) {
   P.query = "";
   P.hi = 0;
   P.showServer = false;
+  P.showOlder = false;
   rerender();
   focusFind();
   // What's known right away, then again after asking the server.
@@ -83,8 +88,13 @@ function focusFind() {
     const el = document.querySelector<HTMLInputElement>(".bp-find");
     el?.focus();
     el?.setSelectionRange(el.value.length, el.value.length);
+    if (P.reveal) document.querySelector(".bp-row.hi")?.scrollIntoView({ block: "nearest" });
+    P.reveal = false;
   });
 }
+
+/// Other branches shown before "Show older": the newest ones.
+const RECENT = 8;
 
 // ---------- Helpers ----------
 
@@ -625,18 +635,31 @@ function branchItem(b: BranchRow, n: number) {
 
 /// The rows in the order they show, for the keyboard.
 function rows(): (["f", PickerFolder] | ["b", BranchRow])[] {
-  const { folders, local, server } = model();
-  const showServer = P.showServer || !!P.query;
+  const v = visible();
   return [
-    ...folders.map((f) => ["f", f] as ["f", PickerFolder]),
-    ...local.map((b) => ["b", b] as ["b", BranchRow]),
-    ...(showServer ? server.map((b) => ["b", b] as ["b", BranchRow]) : []),
+    ...v.folders.map((f) => ["f", f] as ["f", PickerFolder]),
+    ...v.local.map((b) => ["b", b] as ["b", BranchRow]),
+    ...v.server.map((b) => ["b", b] as ["b", BranchRow]),
   ];
 }
 
-function list() {
+/// What the list shows: searching shows everything; otherwise the newest other branches, and
+/// the older ones and the server's only when asked.
+function visible() {
   const { folders, local, server } = model();
-  const showServer = P.showServer || !!P.query;
+  const all = !!P.query;
+  const shownLocal = all || P.showOlder ? local : local.slice(0, RECENT);
+  return {
+    folders,
+    local: shownLocal,
+    older: local.length - shownLocal.length,
+    server: all || P.showServer ? server : [],
+    serverHidden: all || P.showServer ? 0 : server.length,
+  };
+}
+
+function list() {
+  const v = visible();
   P.hi = Math.min(P.hi, Math.max(0, rows().length - 1));
   let n = 0;
   const find = h("input", {
@@ -657,6 +680,7 @@ function list() {
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
         P.hi = Math.max(0, Math.min(flat.length - 1, P.hi + (e.key === "ArrowDown" ? 1 : -1)));
+        P.reveal = true;
         rerender();
         focusFind();
       } else if (e.key === "Enter" && flat[P.hi]) {
@@ -673,35 +697,46 @@ function list() {
     },
   });
   const f = here();
+  const more = (text: string, onclick: () => void) =>
+    h(
+      "button",
+      {
+        class: "bp-more",
+        onclick: () => {
+          onclick();
+          rerender();
+          focusFind();
+        },
+      },
+      text,
+    );
+  const nothing = P.query && !v.folders.length && !v.local.length && !v.server.length;
   return h(
     "div",
     { class: `bp-list ${P.palette ? "palette" : ""}`, role: "dialog", "aria-label": "Branches and folders" },
-    find,
-    P.loading && h("div", { class: "bp-empty" }, h("span", { class: "spinner small" }), "Reading branches..."),
-    folders.length > 0 && h("div", { class: "bp-sec" }, "Open in a folder", h("span", { class: "bp-why" }, "click to go there")),
-    ...folders.map((x) => folderItem(x, n++)),
-    local.length > 0 && h("div", { class: "bp-sec" }, "Other branches", h("span", { class: "bp-why" }, `click to switch ${f ? folderLabel(f) : "this folder"} to it`)),
-    ...local.map((b) => branchItem(b, n++)),
-    showServer && server.length > 0 && h("div", { class: "bp-sec" }, "On the server", h("span", { class: "bp-why" }, "teammates' branches")),
-    ...(showServer ? server.map((b) => branchItem(b, n++)) : []),
-    !showServer &&
-      server.length > 0 &&
-      h(
-        "button",
-        {
-          class: "bp-more",
-          onclick: () => {
-            P.showServer = true;
-            rerender();
-          },
-        },
-        `Show ${server.length} branches that are only on the server`,
-      ),
+    // Always in view: finding and making a branch.
+    h("div", { class: "bp-head" }, find, h("button", { class: "btn primary bp-new", title: "Make a branch, here or in a new folder", onclick: () => newBranchDialog() }, icon("plus", 15), "New branch")),
+    h(
+      "div",
+      { class: "bp-body", "data-keep-scroll": "branch-picker" },
+      P.loading && h("div", { class: "bp-empty" }, h("span", { class: "spinner small" }), "Reading branches..."),
+      nothing && h("div", { class: "bp-empty" }, `No branch or folder matches "${P.query}".`),
+      v.folders.length > 0 && h("div", { class: "bp-sec" }, "Open in a folder", h("span", { class: "bp-why" }, "click to go there")),
+      ...v.folders.map((x) => folderItem(x, n++)),
+      v.local.length > 0 && h("div", { class: "bp-sec" }, "Other branches", h("span", { class: "bp-why" }, `click to switch ${f ? folderLabel(f) : "this folder"} to it`)),
+      ...v.local.map((b) => branchItem(b, n++)),
+      v.older > 0 && more(`Show ${v.older} older branches`, () => (P.showOlder = true)),
+      v.server.length > 0 && h("div", { class: "bp-sec" }, "On the server", h("span", { class: "bp-why" }, "teammates' branches")),
+      ...v.server.map((b) => branchItem(b, n++)),
+      v.serverHidden > 0 && more(`Show ${v.serverHidden} branches that are only on the server`, () => (P.showServer = true)),
+    ),
     h(
       "div",
       { class: "bp-foot" },
-      h("button", { class: "btn small primary", onclick: () => newBranchDialog() }, icon("plus", 14), "New branch..."),
-      h("span", { class: "bp-hint" }, h("span", { class: "bp-kbd" }, "Enter"), " switch here  ", h("span", { class: "bp-kbd" }, "Alt Enter"), " new folder"),
+      h("span", {}, h("span", { class: "bp-kbd" }, "↑↓"), " choose"),
+      h("span", {}, h("span", { class: "bp-kbd" }, "Enter"), " go there or switch here"),
+      h("span", {}, h("span", { class: "bp-kbd" }, "Alt Enter"), " new folder"),
+      h("span", {}, h("span", { class: "bp-kbd" }, "Esc"), " close"),
     ),
   );
 }

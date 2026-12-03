@@ -30,6 +30,8 @@
           { name: "feat/inventory-ui", local: true, onServer: false, ahead: 7, behind: 15, time: now() - 345600, subject: "Inventory grid" },
           { name: "feat/guardgoyle-ai", local: false, onServer: true, ahead: 4, behind: 2, time: now() - 18000, subject: "Guardgoyle patrols" },
         ];
+        // Enough branches to scroll, like a real project.
+        for (let i = 1; i <= 24; i++) branches.push({ name: `feat/old-work-${i}`, local: i % 3 !== 0, onServer: i % 2 === 0, ahead: i, behind: i * 2, time: now() - i * 86400 * 2, subject: `Old work ${i}` });
         let here = MAIN;
         const folderAt = (r) => folders.find((f) => f.root === r);
         const project = () => {
