@@ -294,7 +294,7 @@ pub fn default_offers(app: &AppHandle, project: &Project) -> DefaultsOffer {
         .into_iter()
         .map(|a| a.manifest.id)
         .collect();
-    let prefs = crate::settings::load(app).prefs(&project.root);
+    let prefs = crate::settings::load(app).prefs(&project.main_root);
     let wanted: Vec<&String> = project
         .config
         .addons
@@ -346,7 +346,7 @@ pub fn answer_defaults(
         .collect();
     if !install_them {
         crate::settings::update(app, |s| {
-            let prefs = s.prefs_mut(&project.root);
+            let prefs = s.prefs_mut(&project.main_root);
             for id in &ids {
                 prefs.addons.insert((*id).clone(), false);
             }

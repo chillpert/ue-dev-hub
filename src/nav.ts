@@ -3,6 +3,7 @@ import { api, type Link } from "./api";
 import { problemCount, rerender, store, type Screen, jobRunning, screenForJob } from "./store";
 import { errorText, h, hue, icon, toast } from "./ui";
 import { openLinkOr } from "./links";
+import { branchControl } from "./branches";
 
 const enterHooks: Partial<Record<Screen, () => void>> = {};
 
@@ -152,7 +153,7 @@ function swapper() {
     {
       class: "swapper",
       "aria-label": "Switch project",
-      title: collapsed ? `${p.displayName} · ${p.branch ?? "?"} · UE ${p.engineVersion}` : undefined,
+      title: collapsed ? `${p.displayName} · UE ${p.engineVersion}` : undefined,
       "aria-expanded": store.swapperOpen ? "true" : "false",
       onclick: async () => {
         store.swapperOpen = !store.swapperOpen;
@@ -169,7 +170,7 @@ function swapper() {
         "span",
         { class: "col grow min0" },
         h("span", { class: "strong ellipsis" }, p.displayName),
-        h("span", { class: "row gap-xs muted small ellipsis" }, icon("branch", 13), `${p.branch ?? "?"} · UE ${p.engineVersion}`),
+        h("span", { class: "muted small ellipsis" }, `UE ${p.engineVersion}`),
       ),
     !collapsed && icon("updown", 16),
   );
@@ -297,7 +298,7 @@ export function sidebar() {
   return h(
     "aside",
     { class: `sidebar ${collapsed ? "collapsed" : ""}` },
-    swapper(),
+    h("div", { class: "col gap-s" }, swapper(), branchControl()),
     h(
       "nav",
       { class: "col gap-2", "aria-label": "Main" },

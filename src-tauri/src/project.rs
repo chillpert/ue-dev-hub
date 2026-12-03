@@ -8,6 +8,9 @@ use std::path::{Path, PathBuf};
 #[derive(Debug, Clone)]
 pub struct Project {
     pub root: PathBuf,
+    /// The project in the repository's main folder. The same as `root` unless this is a second
+    /// copy (a worktree). Personal choices are kept under it, so they follow every copy.
+    pub main_root: PathBuf,
     /// The .uproject's name, used for targets and file names.
     pub name: String,
     pub uproject: PathBuf,
@@ -53,6 +56,19 @@ pub struct ProjectInfo {
     pub build_info: bool,
     /// Each addon's settings from `[addons.<id>]`.
     pub addon_settings: std::collections::BTreeMap<String, serde_json::Value>,
+    /// Which copy of the project this is.
+    pub folder: FolderInfo,
+}
+
+/// Which copy of the project is open: the main folder, or another one (a Git worktree).
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderInfo {
+    /// The project in the repository's main folder.
+    pub main_root: PathBuf,
+    pub main: bool,
+    /// The copy's folder name, like "level-path-progress".
+    pub name: String,
 }
 
 /// The .uproject in `root`, if there is one.
@@ -85,7 +101,9 @@ impl Project {
         let uproject = find_uproject(root)
             .ok_or("This folder doesn't contain an Unreal project (.uproject file).")?;
         let name = uproject.file_stem().unwrap().to_string_lossy().to_string();
-        let loaded = config::load(root);
+        let vcs = crate::vcs::detect(root);
+        let main_root = vcs.main_folder(root).unwrap_or_else(|| root.to_path_buf());
+        let loaded = config::load_in(root, &main_root);
 
         let association = std::fs::read_to_string(&uproject)
             .ok()
@@ -117,7 +135,8 @@ impl Project {
             has_config: loaded.has_file,
             has_local_config: loaded.has_local_file,
             config_git_problem: loaded.git_problem,
-            vcs: crate::vcs::detect(root),
+            vcs,
+            main_root,
         })
     }
 
@@ -184,6 +203,16 @@ impl Project {
             upload_configured: c.upload.nextcloud_url.is_some(),
             upload_after_packaging: c.upload.after_packaging,
             build_info: c.upload.build_info,
+            folder: FolderInfo {
+                main_root: self.main_root.clone(),
+                main: crate::settings::same_path(&self.root, &self.main_root),
+                name: self
+                    .root
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .to_string(),
+            },
             addon_settings: c
                 .addons
                 .settings

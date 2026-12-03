@@ -252,7 +252,7 @@ fn run(
         .map_err(|e| format!("Couldn't move the build into {}: {e}", dest.display()))?;
     let now = chrono::Utc::now().timestamp();
     let _ = crate::settings::update(app, |s| {
-        s.prefs_mut(&project.root)
+        s.prefs_mut(&project.main_root)
             .downloaded
             .insert(name.to_string(), now)
     });

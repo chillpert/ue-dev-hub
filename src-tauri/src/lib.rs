@@ -78,23 +78,51 @@ struct ProjectEntry {
     selected: bool,
 }
 
+/// Each stored project with the project in its repository's main folder, once each: a copy
+/// (worktree) added on its own counts as its main folder's.
+fn project_list(s: &settings::Settings) -> Vec<(PathBuf, Result<Project, String>)> {
+    let mut out: Vec<(PathBuf, Result<Project, String>)> = vec![];
+    for root in &s.projects {
+        let loaded = Project::load(root).and_then(|p| {
+            if settings::same_path(&p.main_root, &p.root) {
+                Ok(p)
+            } else {
+                Project::load(&p.main_root)
+            }
+        });
+        let key = loaded
+            .as_ref()
+            .map(|p| p.root.clone())
+            .unwrap_or_else(|_| root.clone());
+        if !out.iter().any(|(k, _)| settings::same_path(k, &key)) {
+            out.push((key, loaded));
+        }
+    }
+    out
+}
+
 #[tauri::command]
 async fn list_projects(app: AppHandle) -> Result<Vec<ProjectEntry>, String> {
     blocking(move || {
         let s = settings::load(&app);
-        Ok(s.projects
-            .iter()
-            .map(|root| {
-                let selected = s
-                    .selected
-                    .as_deref()
-                    .is_some_and(|sel| settings::same_path(sel, root));
-                match Project::load(root) {
+        let open = s
+            .selected
+            .as_deref()
+            .and_then(|sel| Project::load(sel).ok());
+        Ok(project_list(&s)
+            .into_iter()
+            .map(|(root, loaded)| {
+                let open = open
+                    .as_ref()
+                    .filter(|o| settings::same_path(&o.main_root, &root));
+                let selected = open.is_some();
+                match loaded {
                     Ok(p) => ProjectEntry {
                         root: root.clone(),
                         display_name: p.display_name(),
                         color: p.config.project.color.clone(),
-                        branch: p.current_branch(),
+                        // The branch of the copy that's open, for the open project.
+                        branch: open.unwrap_or(&p).current_branch(),
                         engine_version: Some(p.engine_version.clone()),
                         missing: false,
                         selected,
@@ -114,6 +142,248 @@ async fn list_projects(app: AppHandle) -> Result<Vec<ProjectEntry>, String> {
                 }
             })
             .collect())
+    })
+    .await
+}
+
+// ---------- Branches and folders ----------
+
+/// A copy of the project on disk (a worktree), for the branch picker.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PickerFolder {
+    #[serde(flatten)]
+    folder: vcs::Folder,
+    /// The folder's own name, like "level-path-progress".
+    name: String,
+    /// The one the hub has open.
+    here: bool,
+    /// Made by Claude Code (under .claude/worktrees).
+    claude: bool,
+    changed: usize,
+    /// Has Binaries, so it was compiled at least once.
+    compiled: bool,
+    /// Unreal Editor has this copy's project open.
+    editor: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Picker {
+    base_branch: String,
+    folders: Vec<PickerFolder>,
+    branches: Vec<vcs::Branch>,
+    /// Where new folders go by default: next to the main folder, in `<name>.folders`.
+    new_folder_parent: PathBuf,
+}
+
+#[tauri::command]
+async fn branch_picker(app: AppHandle, fetch: bool) -> Result<Picker, String> {
+    blocking(move || {
+        let p = current_project(&app)?;
+        let vcs = p.vcs();
+        let folders = vcs.folders(&p);
+        let uprojects: Vec<PathBuf> = folders
+            .iter()
+            .map(|f| project::find_uproject(&f.root).unwrap_or_default())
+            .collect();
+        let editors = proc::editors_open_for(&uprojects);
+        let changed: Vec<usize> = std::thread::scope(|s| {
+            let jobs: Vec<_> = folders
+                .iter()
+                .map(|f| s.spawn(|| vcs.changed_count(&f.root)))
+                .collect();
+            jobs.into_iter().map(|j| j.join().unwrap_or(0)).collect()
+        });
+        let main_top = folders
+            .iter()
+            .find(|f| f.main)
+            .map(|f| f.top.clone())
+            .unwrap_or_else(|| p.main_root.clone());
+        let new_folder_parent = main_top.with_file_name(format!(
+            "{}.folders",
+            main_top.file_name().unwrap_or_default().to_string_lossy()
+        ));
+        let branches = vcs.branches(&Log::new(&app), &p, fetch)?;
+        let folders = folders
+            .into_iter()
+            .zip(editors)
+            .zip(changed)
+            .map(|((folder, editor), changed)| PickerFolder {
+                name: folder
+                    .top
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .to_string(),
+                here: settings::same_path(&folder.root, &p.root)
+                    || vcs::git::same_dir(&folder.root, &p.root),
+                claude: folder
+                    .top
+                    .to_string_lossy()
+                    .replace('\\', "/")
+                    .contains("/.claude/worktrees/"),
+                compiled: folder.root.join("Binaries").is_dir(),
+                changed,
+                editor,
+                folder,
+            })
+            .collect();
+        Ok(Picker {
+            base_branch: p.default_branch(),
+            folders,
+            branches,
+            new_folder_parent,
+        })
+    })
+    .await
+}
+
+/// Opens another copy of the open project (a worktree) in the hub.
+#[tauri::command]
+async fn go_to_folder(app: AppHandle, root: PathBuf) -> Result<ProjectInfo, String> {
+    if let Some(what) = jobs::busy_with() {
+        return Err(format!(
+            "{what} is still running. Wait for it to finish first."
+        ));
+    }
+    blocking(move || {
+        let p = current_project(&app)?;
+        let target = Project::load(&root)?;
+        if !settings::same_path(&target.main_root, &p.main_root) {
+            return Err("That folder isn't a copy of this project.".into());
+        }
+        settings::update(&app, |s| {
+            s.open_in(target.main_root.clone(), target.root.clone());
+            if settings::same_path(&target.root, &target.main_root) {
+                s.prefs_mut(&target.main_root).last_folder = None;
+            }
+        })?;
+        Ok(target.info())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn switch_branch(
+    app: AppHandle,
+    name: String,
+    stash: Option<String>,
+) -> Result<ProjectInfo, String> {
+    blocking(move || {
+        let _busy = jobs::begin("Switching branches", false)?;
+        let p = current_project(&app)?;
+        p.vcs()
+            .switch_branch(&Log::new(&app), &p, &name, stash.as_deref())?;
+        Ok(current_project(&app)?.info())
+    })
+    .await
+}
+
+/// Makes a branch. With `folder`, in a new folder there, which the hub then opens; otherwise
+/// this folder switches to it.
+#[tauri::command]
+async fn create_branch(
+    app: AppHandle,
+    name: String,
+    from: String,
+    folder: Option<PathBuf>,
+) -> Result<ProjectInfo, String> {
+    blocking(move || {
+        let _busy = jobs::begin("Making a branch", false)?;
+        let p = current_project(&app)?;
+        let log = Log::new(&app);
+        match folder {
+            Some(top) => {
+                let root = p.vcs().add_folder(&log, &p, &name, &top, Some(&from))?;
+                open_folder(&app, &root)
+            }
+            None => {
+                p.vcs().create_branch(&log, &p, &name, &from)?;
+                Ok(current_project(&app)?.info())
+            }
+        }
+    })
+    .await
+}
+
+/// Opens `branch` in a new folder at `folder`, and the hub there.
+#[tauri::command]
+async fn open_in_new_folder(
+    app: AppHandle,
+    branch: String,
+    folder: PathBuf,
+) -> Result<ProjectInfo, String> {
+    blocking(move || {
+        let _busy = jobs::begin("Making a folder", false)?;
+        let p = current_project(&app)?;
+        let root = p
+            .vcs()
+            .add_folder(&Log::new(&app), &p, &branch, &folder, None)?;
+        open_folder(&app, &root)
+    })
+    .await
+}
+
+fn open_folder(app: &AppHandle, root: &Path) -> Result<ProjectInfo, String> {
+    let target = Project::load(root)?;
+    settings::update(app, |s| {
+        s.open_in(target.main_root.clone(), target.root.clone())
+    })?;
+    Ok(target.info())
+}
+
+/// Removes a copy of the project (a worktree); its branch stays. When it's the open one, the
+/// hub goes to the main folder.
+#[tauri::command]
+async fn remove_folder(app: AppHandle, root: PathBuf, force: bool) -> Result<ProjectInfo, String> {
+    blocking(move || {
+        let _busy = jobs::begin("Removing a folder", false)?;
+        let p = current_project(&app)?;
+        p.vcs().remove_folder(&Log::new(&app), &p, &root, force)?;
+        if vcs::git::same_dir(&root, &p.root) || settings::same_path(&root, &p.root) {
+            return open_folder(&app, &p.main_root);
+        }
+        Ok(p.info())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn delete_check(app: AppHandle, name: String) -> Result<vcs::DeleteCheck, String> {
+    blocking(move || {
+        let p = current_project(&app)?;
+        p.vcs().delete_check(&p, &name)
+    })
+    .await
+}
+
+/// Deletes a branch. `with_folder`: the person confirmed that the other folder it's open in
+/// goes too, uncommitted changes included.
+#[tauri::command]
+async fn delete_branch(
+    app: AppHandle,
+    name: String,
+    server: bool,
+    allow_loss: bool,
+    expect_server: Option<String>,
+    with_folder: bool,
+) -> Result<(), String> {
+    blocking(move || {
+        let _busy = jobs::begin("Deleting a branch", false)?;
+        let p = current_project(&app)?;
+        let log = Log::new(&app);
+        if with_folder && let Some(folder) = p.vcs().delete_check(&p, &name)?.folder {
+            p.vcs().remove_folder(&log, &p, &folder, true)?;
+        }
+        p.vcs().delete_branch(
+            &log,
+            &p,
+            &name,
+            server,
+            allow_loss,
+            expect_server.as_deref(),
+        )
     })
     .await
 }
@@ -141,12 +411,13 @@ async fn add_project(app: AppHandle, path: PathBuf) -> Result<ProjectInfo, Strin
         let root = project::find_root(&path)
             .ok_or("This folder isn't inside an Unreal project (no .uproject file found).")?;
         let p = Project::load(&root)?;
-        settings::update(&app, |s| s.open(p.root.clone()))?;
+        settings::update(&app, |s| s.open_in(p.main_root.clone(), p.root.clone()))?;
         Ok(p.info())
     })
     .await
 }
 
+/// Opens a project from the list, in the copy of it (worktree) that was open last.
 #[tauri::command]
 async fn select_project(app: AppHandle, path: PathBuf) -> Result<ProjectInfo, String> {
     if let Some(what) = jobs::busy_with() {
@@ -154,17 +425,25 @@ async fn select_project(app: AppHandle, path: PathBuf) -> Result<ProjectInfo, St
             "{what} is still running. Wait for it to finish before switching projects."
         ));
     }
-    add_project(app, path).await
+    let last = settings::load(&app)
+        .prefs(&path)
+        .last_folder
+        .filter(|f| Project::load(f).is_ok_and(|p| settings::same_path(&p.main_root, &path)));
+    add_project(app, last.unwrap_or(path)).await
 }
 
 #[tauri::command]
 async fn remove_project(app: AppHandle, path: PathBuf) -> Result<(), String> {
     blocking(move || {
+        let open_main = settings::load(&app)
+            .selected
+            .and_then(|sel| Project::load(&sel).ok())
+            .map(|p| p.main_root);
         settings::update(&app, |s| {
             s.projects.retain(|p| !settings::same_path(p, &path));
-            if s.selected
+            if open_main
                 .as_deref()
-                .is_some_and(|sel| settings::same_path(sel, &path))
+                .is_some_and(|m| settings::same_path(m, &path))
             {
                 s.selected = s.projects.first().cloned();
             }
@@ -177,7 +456,7 @@ async fn remove_project(app: AppHandle, path: PathBuf) -> Result<(), String> {
 async fn get_prefs(app: AppHandle) -> Result<Prefs, String> {
     blocking(move || {
         let p = current_project(&app)?;
-        Ok(settings::load(&app).prefs(&p.root))
+        Ok(settings::load(&app).prefs(&p.main_root))
     })
     .await
 }
@@ -210,7 +489,7 @@ async fn set_hidden(app: AppHandle, hidden: Vec<String>) -> Result<(), String> {
             .collect();
         hidden.sort();
         hidden.dedup();
-        settings::update(&app, |s| s.prefs_mut(&p.root).hidden = hidden)
+        settings::update(&app, |s| s.prefs_mut(&p.main_root).hidden = hidden)
     })
     .await
 }
@@ -238,7 +517,7 @@ async fn set_sidebar_order(app: AppHandle, order: Option<Vec<String>>) -> Result
                 .take(300)
                 .collect::<Vec<_>>()
         });
-        settings::update(&app, |s| s.prefs_mut(&p.root).sidebar = order)
+        settings::update(&app, |s| s.prefs_mut(&p.main_root).sidebar = order)
     })
     .await
 }
@@ -252,7 +531,7 @@ async fn set_widgets(app: AppHandle, widgets: Option<Vec<String>>) -> Result<(),
                 .filter(|x| config::WIDGETS.contains(&x.as_str()))
                 .collect()
         });
-        settings::update(&app, |s| s.prefs_mut(&p.root).widgets = widgets)
+        settings::update(&app, |s| s.prefs_mut(&p.main_root).widgets = widgets)
     })
     .await
 }
@@ -306,7 +585,7 @@ async fn set_app_choice(app: AppHandle, kind: String, id: String) -> Result<(), 
     blocking(move || {
         let p = current_project(&app)?;
         settings::update(&app, |s| {
-            let prefs = s.prefs_mut(&p.root);
+            let prefs = s.prefs_mut(&p.main_root);
             match kind.as_str() {
                 "ide" => prefs.ide = Some(id),
                 _ => prefs.terminal = Some(id),
@@ -393,12 +672,12 @@ async fn prepare_repo(app: AppHandle) -> Result<(), String> {
 
 /// `Vcs::prepare` with the person's answer about the project's Git hooks.
 fn prepare(app: &AppHandle, log: &Log, p: &Project) -> Result<(), String> {
-    let prefs = settings::load(app).prefs(&p.root);
+    let prefs = settings::load(app).prefs(&p.main_root);
     if let Some(set) = p
         .vcs()
         .prepare(log, p, prefs.git_hooks, prefs.git_hooks_set.as_deref())?
     {
-        settings::update(app, |s| s.prefs_mut(&p.root).git_hooks_set = Some(set))?;
+        settings::update(app, |s| s.prefs_mut(&p.main_root).git_hooks_set = Some(set))?;
     }
     Ok(())
 }
@@ -414,7 +693,7 @@ async fn set_git_hooks(app: AppHandle, yes: bool) -> Result<(), String> {
             .vcs()
             .hooks(&p)
             .ok_or("This project doesn't name a Git hooks folder.")?;
-        let hub_set = settings::load(&app).prefs(&p.root).git_hooks_set;
+        let hub_set = settings::load(&app).prefs(&p.main_root).git_hooks_set;
         let log = Log::new(&app);
         if !h.hub_may_change(hub_set.as_deref()) {
             return Err(format!(
@@ -434,7 +713,7 @@ async fn set_git_hooks(app: AppHandle, yes: bool) -> Result<(), String> {
             None
         };
         settings::update(&app, |s| {
-            let prefs = s.prefs_mut(&p.root);
+            let prefs = s.prefs_mut(&p.main_root);
             prefs.git_hooks = Some(yes);
             prefs.git_hooks_set = set;
         })
@@ -513,7 +792,7 @@ async fn addon_set_enabled(app: AppHandle, id: String, enabled: bool) -> Result<
             Some(addon_host::stop_when_idle(&addon.manifest.name, &id)?)
         };
         settings::update(&app, |s| {
-            s.prefs_mut(&project.root)
+            s.prefs_mut(&project.main_root)
                 .addons
                 .insert(id.clone(), enabled);
         })
@@ -754,7 +1033,7 @@ fn remember_ticks(
 async fn package_info(app: AppHandle) -> Result<PackageInfo, String> {
     blocking(move || {
         let p = current_project(&app)?;
-        let prefs = settings::load(&app).prefs(&p.root);
+        let prefs = settings::load(&app).prefs(&p.main_root);
         let commandlets = commandlet_ticks(&p, &prefs.package_commandlets);
         Ok(PackageInfo {
             maps: lighting::statuses(&p),
@@ -788,7 +1067,7 @@ struct BuildsInfo {
 async fn list_builds(app: AppHandle) -> Result<BuildsInfo, String> {
     blocking(move || {
         let p = current_project(&app)?;
-        let prefs = settings::load(&app).prefs(&p.root);
+        let prefs = settings::load(&app).prefs(&p.main_root);
         let mut builds = package::builds(&p);
         for b in &mut builds {
             if let Some(&t) = prefs.downloaded.get(&b.name) {
@@ -813,7 +1092,7 @@ async fn run_build(app: AppHandle, path: PathBuf, args: Option<String>) -> Resul
         // restart, and so is when each build was last played.
         let name = path.file_name().map(|n| n.to_string_lossy().to_string());
         settings::update(&app, |s| {
-            let prefs = s.prefs_mut(&p.root);
+            let prefs = s.prefs_mut(&p.main_root);
             if let Some(args) = args {
                 prefs.build_args = args;
             }
@@ -836,7 +1115,7 @@ async fn start_package(
         let e = current_engine(&app, &p)?;
         let build_type = (!options.for_players).then(|| options.build_type().to_string());
         settings::update(&app, |s| {
-            let prefs = s.prefs_mut(&p.root);
+            let prefs = s.prefs_mut(&p.main_root);
             if let Some(t) = build_type {
                 prefs.package_build_type = Some(t);
             }
@@ -905,7 +1184,7 @@ async fn test_map_info(app: AppHandle) -> Result<TestMapInfo, String> {
         let p = current_project(&app)?;
         let s = settings::load(&app);
         let e = engine::locate(&p, &s);
-        let prefs = s.prefs(&p.root);
+        let prefs = s.prefs(&p.main_root);
         Ok(TestMapInfo {
             maps: maps::list_all(&p),
             recent: prefs.recent_maps,
@@ -967,7 +1246,7 @@ async fn start_test_map(
         let snap = testmap::start(&app, p.clone(), e, options)?;
         // The job runs already; failing to remember the map shouldn't look like it didn't start.
         let _ = settings::update(&app, |s| {
-            let prefs = s.prefs_mut(&p.root);
+            let prefs = s.prefs_mut(&p.main_root);
             prefs.recent_maps.retain(|m| *m != map);
             prefs.recent_maps.insert(0, map);
             prefs.recent_maps.truncate(6);
@@ -1073,7 +1352,7 @@ async fn delete_build(app: AppHandle, path: PathBuf) -> Result<String, String> {
         }
         let name = package::delete_build(&p, &path)?;
         let _ = settings::update(&app, |s| {
-            let prefs = s.prefs_mut(&p.root);
+            let prefs = s.prefs_mut(&p.main_root);
             prefs.downloaded.remove(&name);
             prefs.played.remove(&name);
         });
@@ -1090,7 +1369,7 @@ async fn set_build_sort(app: AppHandle, sort: String) -> Result<(), String> {
         let sort = ["newest", "oldest", "downloaded", "played"]
             .contains(&sort.as_str())
             .then_some(sort);
-        settings::update(&app, |s| s.prefs_mut(&p.root).build_sort = sort)
+        settings::update(&app, |s| s.prefs_mut(&p.main_root).build_sort = sort)
     })
     .await
 }
@@ -1201,7 +1480,7 @@ struct ToolsInfo {
 async fn tools_info(app: AppHandle) -> Result<ToolsInfo, String> {
     blocking(move || {
         let p = current_project(&app)?;
-        let prefs = settings::load(&app).prefs(&p.root);
+        let prefs = settings::load(&app).prefs(&p.main_root);
         Ok(ToolsInfo {
             terminals: tools::terminals(),
             ides: tools::ides(),
@@ -1233,7 +1512,7 @@ async fn ide_choices(app: AppHandle) -> Result<IdeChoices, String> {
         let p = current_project(&app)?;
         let ides = tools::ides();
         let chosen = settings::load(&app)
-            .prefs(&p.root)
+            .prefs(&p.main_root)
             .ide
             .filter(|id| ides.iter().any(|i| &i.id == id));
         Ok(IdeChoices {
@@ -1425,6 +1704,8 @@ fn allowed_path(app: &AppHandle, path: &Path) -> Result<PathBuf, String> {
     if let Ok(p) = current_project(app) {
         roots.push(p.root.clone());
         roots.extend(git_top_level(&p));
+        // The project's other copies (worktrees), which the branch picker shows.
+        roots.extend(p.vcs().folders(&p).into_iter().map(|f| f.root));
     }
     if let Ok(d) = app.path().app_config_dir() {
         roots.push(d);
@@ -1629,7 +1910,10 @@ fn open_from_args(app: &AppHandle, args: &[String], cwd: &Path) {
     if let Some(root) = project_arg(args, cwd)
         && jobs::busy_with().is_none()
     {
-        let _ = settings::update(app, |s| s.open(root));
+        let main = Project::load(&root)
+            .map(|p| p.main_root)
+            .unwrap_or_else(|_| root.clone());
+        let _ = settings::update(app, |s| s.open_in(main, root));
         let _ = app.emit("project-changed", ());
     }
 }
@@ -1911,6 +2195,14 @@ pub fn run() {
             add_project,
             select_project,
             remove_project,
+            branch_picker,
+            go_to_folder,
+            switch_branch,
+            create_branch,
+            open_in_new_folder,
+            remove_folder,
+            delete_check,
+            delete_branch,
             get_prefs,
             set_build_sort,
             set_widgets,

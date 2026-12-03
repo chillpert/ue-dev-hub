@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="/src/styles.css" />
+    <title>UE Dev Hub (fake backend)</title>
+    <!--
+      The real hub frontend in a browser, answered by a stand-in for the Rust side, to try the UI
+      without building the app: npm run dev, then open /mockups/fake-backend.html. Only what the
+      sidebar, Launch and the branch picker need is answered; other calls get null.
+    -->
+    <script>
+      (() => {
+        const now = () => Math.floor(Date.now() / 1000);
+        const MAIN = "C:/Users/chillpert/Repos/Marmortal";
+        const WT = MAIN + "/.claude/worktrees/";
+        const folders = [
+          { root: MAIN, top: MAIN, branch: "feat/bp-migration", commit: "a899533", main: true, name: "Marmortal", claude: false, changed: 3, compiled: true, editor: false },
+          { root: WT + "level-path-progress", top: WT + "level-path-progress", branch: "feat/level-path-progress", commit: "7783a17", main: false, name: "level-path-progress", claude: true, changed: 14, compiled: true, editor: true },
+          { root: WT + "asset-naming-validator", top: WT + "asset-naming-validator", branch: "feat/asset-naming-validator", commit: "7f2c246", main: false, name: "asset-naming-validator", claude: true, changed: 2, compiled: false, editor: false },
+          { root: WT + "aggro-test-crash-bbf79c", top: WT + "aggro-test-crash-bbf79c", branch: null, commit: "f8ff3fa", main: false, name: "aggro-test-crash-bbf79c", claude: true, changed: 0, compiled: true, editor: false },
+        ];
+        const branches = [
+          { name: "develop", local: true, onServer: true, ahead: 0, behind: 6, time: now() - 1800, subject: "Merge pull request #212" },
+          { name: "feat/bp-migration", local: true, onServer: true, ahead: 12, behind: 4, time: now() - 5700, subject: "Move door logic to C++" },
+          { name: "feat/level-path-progress", local: true, onServer: true, ahead: 6, behind: 0, time: now() - 240, subject: "Track path progress" },
+          { name: "feat/asset-naming-validator", local: true, onServer: false, ahead: 5, behind: 1, time: now() - 1200, subject: "Validate prefixes" },
+          { name: "fix/door-hinge", local: true, onServer: true, ahead: 2, behind: 0, time: now() - 10800, subject: "Fix the hinge" },
+          { name: "feat/inventory-ui", local: true, onServer: false, ahead: 7, behind: 15, time: now() - 345600, subject: "Inventory grid" },
+          { name: "feat/guardgoyle-ai", local: false, onServer: true, ahead: 4, behind: 2, time: now() - 18000, subject: "Guardgoyle patrols" },
+        ];
+        let here = MAIN;
+        const folderAt = (r) => folders.find((f) => f.root === r);
+        const project = () => {
+          const f = folderAt(here);
+          return {
+            root: f.root, name: "Marmortal", displayName: "Marmortal", engineVersion: "5.6", branch: f.branch ?? "HEAD", baseBranch: "develop",
+            folder: { mainRoot: MAIN, main: f.main, name: f.name },
+            hasConfig: true, color: "#7a5cd6", links: [], tools: [], defaultWidgets: ["incoming", "branch"], checklistUrl: null, issueUrl: null,
+            launchArgs: "", launchPresets: [], mainLevelSuffix: "_P", lightingQuality: "Production", wwiseVersion: null, soundbanks: false, zip: false,
+            hasDependencies: false, uploadConfigured: false, uploadAfterPackaging: false, buildInfo: false, addonSettings: {},
+          };
+        };
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        const handlers = {
+          hub_info: () => ({ version: "0.2.0", installed: true, packageManaged: false, offerInstall: false, platform: "windows", addonApi: 1 }),
+          get_project: project,
+          list_projects: () => [{ root: MAIN, displayName: "Marmortal", color: "#7a5cd6", branch: folderAt(here).branch, engineVersion: "5.6", missing: false, selected: true }],
+          get_prefs: () => ({ widgets: null, ide: null, terminal: null, recentMaps: [], lastBuildType: null, buildArgs: "", buildSort: null, addons: {}, hidden: [], sidebar: null }),
+          get_auto_launch: () => false,
+          get_after_launch: () => "keep",
+          addons_list: () => ({ installed: [], platform: "windows" }),
+          addon_default_offers: () => ({ offers: [], missing: [] }),
+          run_checks: () => [],
+          job_state: () => null,
+          list_downloads: () => [],
+          deep_link_take: () => [],
+          take_deep_links: () => [],
+          nextcloud_status: () => ({ configured: false, connected: false }),
+          ide_choices: () => ({ ides: [], ide: null }),
+          editor_running: () => folderAt(here).editor,
+          home_status: () => {
+            const f = folderAt(here);
+            return { branch: f.branch ?? "HEAD", baseBranch: "develop", onBaseBranch: f.branch === "develop", ahead: 2, incoming: [], incomingTotal: 0, server: "upToDate", unsavedFiles: f.changed, changed: [], mine: [], lastCompile: null, lastCompileFailed: null, editorRunning: f.editor, fetchError: null };
+          },
+          branch_picker: async ({ fetch }) => {
+            await wait(fetch ? 600 : 150);
+            return { baseBranch: "develop", folders: folders.map((f) => ({ ...f, here: f.root === here })), branches, newFolderParent: "C:/Users/chillpert/Repos/Marmortal.folders" };
+          },
+          go_to_folder: ({ root }) => { here = root; return project(); },
+          switch_branch: async ({ name, stash }) => {
+            await wait(800);
+            const f = folderAt(here);
+            if (f.changed && !stash) throw "This folder has uncommitted changes.";
+            if (!branches.find((b) => b.name === name)) throw `There's no branch called ${name}.`;
+            branches.find((b) => b.name === name).local = true;
+            f.branch = name;
+            f.changed = 0;
+            return project();
+          },
+          create_branch: async ({ name, from, folder }) => {
+            await wait(1000);
+            branches.push({ name, local: true, onServer: false, ahead: 0, behind: 0, time: now(), subject: "" });
+            if (folder) {
+              const slug = folder.split(/[\\/]/).pop();
+              folders.push({ root: folder, top: folder, branch: name, commit: "0000000", main: false, name: slug, claude: false, changed: 0, compiled: false, editor: false });
+              here = folder;
+            } else {
+              folderAt(here).branch = name;
+            }
+            return project();
+          },
+          open_in_new_folder: async ({ branch, folder }) => {
+            await wait(1500);
+            const b = branches.find((x) => x.name === branch);
+            if (b) b.local = true;
+            folders.push({ root: folder, top: folder, branch, commit: "1234567", main: false, name: folder.split(/[\\/]/).pop(), claude: false, changed: 0, compiled: false, editor: false });
+            here = folder;
+            return project();
+          },
+          remove_folder: async ({ root }) => {
+            await wait(700);
+            const i = folders.findIndex((f) => f.root === root);
+            if (folders[i].main) throw "The main folder can't be removed.";
+            folders.splice(i, 1);
+            if (here === root) here = MAIN;
+            return project();
+          },
+          delete_check: ({ name }) => {
+            const b = branches.find((x) => x.name === name);
+            const f = folders.find((x) => x.branch === name && x.root !== here);
+            return { local: b.local, onServer: b.onServer, unpushed: b.onServer ? 0 : b.ahead, serverOnly: 0, others: 0, serverSha: b.onServer ? "abc" : null, folder: f ? f.root : null };
+          },
+          delete_branch: async ({ name, withFolder }) => {
+            await wait(500);
+            const i = branches.findIndex((b) => b.name === name);
+            branches.splice(i, 1);
+            const f = folders.findIndex((x) => x.branch === name);
+            if (withFolder && f >= 0) folders.splice(f, 1);
+          },
+        };
+        let cb = 0;
+        window.__TAURI_INTERNALS__ = {
+          metadata: { currentWindow: { label: "main" }, currentWebview: { windowLabel: "main", label: "main" } },
+          transformCallback: () => ++cb,
+          unregisterCallback: () => {},
+          convertFileSrc: (p) => p,
+          invoke: async (cmd, args) => {
+            if (cmd.startsWith("plugin:")) return cmd.endsWith("|listen") ? ++cb : null;
+            const fn = handlers[cmd];
+            if (!fn) return null;
+            try {
+              return await fn(args ?? {});
+            } catch (e) {
+              throw typeof e === "string" ? e : String(e);
+            }
+          },
+        };
+        window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
+      })();
+    </script>
+    <script type="module" src="/src/main.ts" defer></script>
+  </head>
+  <body>
+    <div id="app"></div>
+  </body>
+</html>

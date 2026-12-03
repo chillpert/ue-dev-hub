@@ -237,7 +237,7 @@ pub fn find(app: &AppHandle, id: &str) -> Result<Installed, String> {
 pub fn enabled_for(settings: &Settings, project: Option<&Project>, id: &str) -> bool {
     let Some(p) = project else { return false };
     settings
-        .prefs(&p.root)
+        .prefs(&p.main_root)
         .addons
         .get(id)
         .copied()
@@ -277,7 +277,7 @@ pub fn infos(app: &AppHandle, project: Option<&Project>) -> Result<Vec<AddonInfo
         .map(|a| {
             let m = a.manifest;
             let problem = m.problem(&version);
-            let chosen = project.is_some_and(|p| s.prefs(&p.root).addons.contains_key(&m.id));
+            let chosen = project.is_some_and(|p| s.prefs(&p.main_root).addons.contains_key(&m.id));
             AddonInfo {
                 enabled: problem.is_none() && enabled_for(&s, project, &m.id),
                 chosen,
@@ -749,8 +749,10 @@ mod tests {
         assert!(enabled_for(&s, Some(&p), "git"));
         assert!(!enabled_for(&s, Some(&p), "other"));
         assert!(!enabled_for(&s, None, "git"));
-        s.prefs_mut(&p.root).addons.insert("git".into(), false);
-        s.prefs_mut(&p.root).addons.insert("other".into(), true);
+        s.prefs_mut(&p.main_root).addons.insert("git".into(), false);
+        s.prefs_mut(&p.main_root)
+            .addons
+            .insert("other".into(), true);
         assert!(!enabled_for(&s, Some(&p), "git"));
         assert!(enabled_for(&s, Some(&p), "other"));
         let _ = std::fs::remove_dir_all(&root);

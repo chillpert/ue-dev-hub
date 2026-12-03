@@ -3,6 +3,7 @@ import { api, type DownloadSnapshot, type JobSnapshot, type Progress } from "./a
 import { appendJobLine, onJobEvent, refreshJob } from "./job";
 import { go, onEnter, onEnterAddon, onLeaveLaunch, setAddonNavItems, setProjectHandlers, sidebar, toggleSidebar } from "./nav";
 import { startDeepLinks } from "./deeplinks";
+import { branchPalette, onFolderChanged, resetPicker } from "./branches";
 import { addonCover, addonLog, addonNavItems, addonScreen, enterAddon, installDefaults, projectChangedAddons, refreshAddons, resetAddons } from "./addons";
 import { busy, current, jobRunning, renderNow, setRenderer, store, type BuiltinScreen } from "./store";
 import { errorText, h, setPlatform, toast } from "./ui";
@@ -137,7 +138,7 @@ function render() {
   const view = store.screen.startsWith("addon:") ? addonScreen(store.screen) : builtinScreen(screens[store.screen as BuiltinScreen]);
   // Built after the page, which may have just added or removed its cover.
   const cover = store.screen.startsWith("addon:") ? addonCover(store.screen) : null;
-  app.replaceChildren(h("div", { class: "shell" }, sidebar(), cover ? h("div", { class: "page-area" }, view, cover) : view));
+  app.replaceChildren(h("div", { class: "shell" }, sidebar(), cover ? h("div", { class: "page-area" }, view, cover) : view, branchPalette()));
   const next = document.querySelector(".main");
   if (next) next.scrollTop = scroll;
   restoreScrolls(lists);
@@ -186,6 +187,7 @@ async function loadProject(opened = false) {
   if (!current(token)) return;
   store.project = project;
   store.projectError = error;
+  resetPicker();
   resetLaunch();
   resetPackage();
   resetBuilds();
@@ -281,6 +283,8 @@ async function addProject() {
 }
 
 setProjectHandlers(switchProject, addProject);
+// Another copy of the project, or another branch in this one: same screen, new data.
+onFolderChanged(() => loadProject());
 onEnterAddon(enterAddon);
 setAddonNavItems(addonNavItems);
 onLeaveLaunch(cancelCountdown);

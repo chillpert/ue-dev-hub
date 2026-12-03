@@ -672,6 +672,25 @@ pub fn editor_running_for(uproject: &Path) -> bool {
         })
 }
 
+/// For each of `uprojects`, whether an Unreal Editor has exactly that project open. For showing
+/// which copy of a project is open; checks before changing files use `editor_running_for`.
+pub fn editors_open_for(uprojects: &[std::path::PathBuf]) -> Vec<bool> {
+    let lines = if editor_running() {
+        editor_command_lines().unwrap_or_default()
+    } else {
+        vec![]
+    };
+    let norm = |s: &str| s.replace('/', "\\").to_lowercase();
+    let lines: Vec<String> = lines.iter().map(|l| norm(l)).collect();
+    uprojects
+        .iter()
+        .map(|u| {
+            let wanted = norm(&u.to_string_lossy());
+            lines.iter().any(|l| l.contains(&wanted))
+        })
+        .collect()
+}
+
 /// The command lines of running Unreal Editors, or None if they can't be read.
 fn editor_command_lines() -> Option<Vec<String>> {
     if cfg!(windows) {

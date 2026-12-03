@@ -11,6 +11,8 @@ export interface Link {
 
 export interface ProjectInfo {
   root: string;
+  /** Which copy of the project this is: the main folder or another (a Git worktree). */
+  folder: { mainRoot: string; main: boolean; name: string };
   name: string;
   displayName: string;
   engineVersion: string;
@@ -501,12 +503,67 @@ async function installAddon(cmd: string, args: Record<string, unknown>): Promise
   }
 }
 
+/** A copy of the project on disk with a branch open in it (a Git worktree). */
+export interface PickerFolder {
+  /** Where the project is in it. */
+  root: string;
+  top: string;
+  /** Null on a detached commit. */
+  branch: string | null;
+  commit: string;
+  main: boolean;
+  name: string;
+  /** The one the hub has open. */
+  here: boolean;
+  claude: boolean;
+  changed: number;
+  compiled: boolean;
+  editor: boolean;
+}
+
+export interface BranchRow {
+  name: string;
+  local: boolean;
+  onServer: boolean;
+  ahead: number;
+  behind: number;
+  /** Seconds since the epoch. */
+  time: number;
+  subject: string;
+}
+
+export interface Picker {
+  baseBranch: string;
+  folders: PickerFolder[];
+  branches: BranchRow[];
+  newFolderParent: string;
+}
+
+export interface DeleteCheck {
+  local: boolean;
+  onServer: boolean;
+  unpushed: number;
+  serverOnly: number;
+  others: number;
+  serverSha: string | null;
+  folder: string | null;
+}
+
 export const api = {
   listProjects: () => invoke<ProjectEntry[]>("list_projects"),
   getProject: () => invoke<ProjectInfo | null>("get_project"),
   addProject: (path: string) => invoke<ProjectInfo>("add_project", { path }),
   selectProject: (path: string) => invoke<ProjectInfo>("select_project", { path }),
   removeProject: (path: string) => invoke<void>("remove_project", { path }),
+  branchPicker: (fetch: boolean) => invoke<Picker>("branch_picker", { fetch }),
+  goToFolder: (root: string) => invoke<ProjectInfo>("go_to_folder", { root }),
+  switchBranch: (name: string, stash: string | null) => invoke<ProjectInfo>("switch_branch", { name, stash }),
+  createBranch: (name: string, from: string, folder: string | null) => invoke<ProjectInfo>("create_branch", { name, from, folder }),
+  openInNewFolder: (branch: string, folder: string) => invoke<ProjectInfo>("open_in_new_folder", { branch, folder }),
+  removeFolder: (root: string, force: boolean) => invoke<ProjectInfo>("remove_folder", { root, force }),
+  deleteCheck: (name: string) => invoke<DeleteCheck>("delete_check", { name }),
+  deleteBranch: (name: string, server: boolean, allowLoss: boolean, expectServer: string | null, withFolder: boolean) =>
+    invoke<void>("delete_branch", { name, server, allowLoss, expectServer, withFolder }),
   getPrefs: () => invoke<Prefs>("get_prefs"),
   setBuildSort: (sort: BuildSort) => invoke<void>("set_build_sort", { sort }),
   setWidgets: (widgets: string[] | null) => invoke<void>("set_widgets", { widgets }),

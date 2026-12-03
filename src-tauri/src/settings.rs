@@ -66,6 +66,8 @@ pub struct Prefs {
     /// Sidebar entries this person hid, by screen id ("builds", "addon:git:git"). Setup and
     /// Settings always show.
     pub hidden: Vec<String>,
+    /// The copy of the project (a worktree) last opened, to open again from the project list.
+    pub last_folder: Option<PathBuf>,
     /// The sidebar's order: screen ids and separators ("sep", or "sep:Label" for one with a
     /// heading). Entries not in it go at the end. The built-in order when not set.
     pub sidebar: Option<Vec<String>>,
@@ -104,17 +106,31 @@ impl Settings {
 
     /// Adds `root` to the front of the list and selects it. A project that's already in the list
     /// keeps the spelling it was stored with, so the prefs keyed by it still match.
+    #[cfg(test)]
     pub fn open(&mut self, root: PathBuf) {
-        let root: PathBuf = root.components().collect();
+        self.open_in(root.clone(), root);
+    }
+
+    /// Like `open`, for `folder`, a copy of the project at `main` (a worktree): the list keeps
+    /// `main`, and `folder` is selected. Entries for other copies of it are folded into `main`.
+    pub fn open_in(&mut self, main: PathBuf, folder: PathBuf) {
+        let folder: PathBuf = folder.components().collect();
+        let root: PathBuf = main.components().collect();
         let root = self
             .projects
             .iter()
             .find(|p| same_path(p, &root))
             .cloned()
             .unwrap_or(root);
-        self.projects.retain(|p| !same_path(p, &root));
+        self.projects
+            .retain(|p| !same_path(p, &root) && !same_path(p, &folder));
         self.projects.insert(0, root.clone());
-        self.selected = Some(root);
+        if same_path(&folder, &root) {
+            self.selected = Some(root);
+        } else {
+            self.prefs_mut(&root).last_folder = Some(folder.clone());
+            self.selected = Some(folder);
+        }
     }
 }
 

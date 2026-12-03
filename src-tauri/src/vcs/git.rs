@@ -206,7 +206,7 @@ fn older_full_path(project: &Project, local: &str, rel: &str) -> bool {
 
 /// Whether two paths are the same folder, also when one is written with short (8.3) names or
 /// differently from how Git prints it.
-fn same_dir(a: &Path, b: &Path) -> bool {
+pub(crate) fn same_dir(a: &Path, b: &Path) -> bool {
     let full = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
     crate::settings::same_path(a, b) || crate::settings::same_path(&full(a), &full(b))
 }
@@ -1534,6 +1534,73 @@ impl Vcs for Git {
 
     fn stop_using_hooks(&self, log: &Log, p: &Project) -> Result<(), String> {
         stop_using_hooks(log, p)
+    }
+
+    fn main_folder(&self, root: &Path) -> Option<PathBuf> {
+        super::git_branches::main_folder(root)
+    }
+
+    fn folders(&self, p: &Project) -> Vec<super::Folder> {
+        super::git_branches::folders(p)
+    }
+
+    fn changed_count(&self, root: &Path) -> usize {
+        super::git_branches::changed_count(root)
+    }
+
+    fn branches(&self, log: &Log, p: &Project, fetch: bool) -> Result<Vec<super::Branch>, String> {
+        super::git_branches::branches(log, p, fetch)
+    }
+
+    fn switch_branch(
+        &self,
+        log: &Log,
+        p: &Project,
+        name: &str,
+        stash: Option<&str>,
+    ) -> Result<(), String> {
+        super::git_branches::switch_branch(log, p, name, stash)
+    }
+
+    fn create_branch(&self, log: &Log, p: &Project, name: &str, from: &str) -> Result<(), String> {
+        super::git_branches::create_branch(log, p, name, from)
+    }
+
+    fn add_folder(
+        &self,
+        log: &Log,
+        p: &Project,
+        branch: &str,
+        top: &Path,
+        new_from: Option<&str>,
+    ) -> Result<PathBuf, String> {
+        super::git_branches::add_folder(log, p, branch, top, new_from)
+    }
+
+    fn remove_folder(
+        &self,
+        log: &Log,
+        p: &Project,
+        root: &Path,
+        force: bool,
+    ) -> Result<(), String> {
+        super::git_branches::remove_folder(log, p, root, force)
+    }
+
+    fn delete_check(&self, p: &Project, name: &str) -> Result<super::DeleteCheck, String> {
+        super::git_branches::delete_check(p, name)
+    }
+
+    fn delete_branch(
+        &self,
+        log: &Log,
+        p: &Project,
+        name: &str,
+        server: bool,
+        allow_loss: bool,
+        expect_server: Option<&str>,
+    ) -> Result<(), String> {
+        super::git_branches::delete_branch(log, p, name, server, allow_loss, expect_server)
     }
 }
 

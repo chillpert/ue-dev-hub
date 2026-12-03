@@ -238,7 +238,7 @@ fn requirement(r: crate::vcs::Requirement) -> Check {
 /// from the repository that Git runs on commit and push.
 fn git_hooks(project: &Project, settings: &Settings) -> Option<Check> {
     let h = project.vcs().hooks(project)?;
-    let prefs = settings.prefs(&project.root);
+    let prefs = settings.prefs(&project.main_root);
     let mk = |status, detail: String, fixes| Check {
         id: "gitHooks",
         title: "Git hooks".into(),

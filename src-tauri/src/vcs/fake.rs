@@ -1,11 +1,14 @@
 //! A stand-in version control for tests of the core's own logic: answers from fields, runs
 //! nothing. Leak one per test (`Box::leak`) and put it in `Project::vcs`.
 
-use super::{Head, Hooks, RepoStatus, Requirement, UpdateInfo, UpdateResult, Vcs};
+use super::{
+    Branch, DeleteCheck, Folder, Head, Hooks, RepoStatus, Requirement, UpdateInfo, UpdateResult,
+    Vcs,
+};
 use crate::log::Log;
 use crate::project::Project;
 use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Default)]
 pub struct Fake {
@@ -131,6 +134,61 @@ impl Vcs for Fake {
     }
 
     fn stop_using_hooks(&self, _: &Log, _: &Project) -> Result<(), String> {
+        Err(NOT_HERE.into())
+    }
+
+    fn main_folder(&self, _: &Path) -> Option<PathBuf> {
+        None
+    }
+
+    fn folders(&self, _: &Project) -> Vec<Folder> {
+        vec![]
+    }
+
+    fn changed_count(&self, _: &Path) -> usize {
+        0
+    }
+
+    fn branches(&self, _: &Log, _: &Project, _: bool) -> Result<Vec<Branch>, String> {
+        Ok(vec![])
+    }
+
+    fn switch_branch(&self, _: &Log, _: &Project, _: &str, _: Option<&str>) -> Result<(), String> {
+        Err(NOT_HERE.into())
+    }
+
+    fn create_branch(&self, _: &Log, _: &Project, _: &str, _: &str) -> Result<(), String> {
+        Err(NOT_HERE.into())
+    }
+
+    fn add_folder(
+        &self,
+        _: &Log,
+        _: &Project,
+        _: &str,
+        _: &Path,
+        _: Option<&str>,
+    ) -> Result<PathBuf, String> {
+        Err(NOT_HERE.into())
+    }
+
+    fn remove_folder(&self, _: &Log, _: &Project, _: &Path, _: bool) -> Result<(), String> {
+        Err(NOT_HERE.into())
+    }
+
+    fn delete_check(&self, _: &Project, _: &str) -> Result<DeleteCheck, String> {
+        Err(NOT_HERE.into())
+    }
+
+    fn delete_branch(
+        &self,
+        _: &Log,
+        _: &Project,
+        _: &str,
+        _: bool,
+        _: bool,
+        _: Option<&str>,
+    ) -> Result<(), String> {
         Err(NOT_HERE.into())
     }
 }

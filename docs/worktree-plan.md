@@ -1,9 +1,9 @@
 # Branches and folders (worktree support): plan
 
-Status: decided 2026-12-03 (see Decisions at the end). Phases 1 and 2 are done on `feat/worktrees`
-(phase 1 in both repos).
+Status: decided 2026-12-03 (see Decisions at the end). Phases 1 to 3 are done on `feat/worktrees`
+(phase 1 in both repos); see "Phase 3 as built".
 The picker is prototyped in `mockups/branches.html` (`mockups/branches-standalone.html` opens without the
-dev server). Nothing of phases 3 to 6 is built yet.
+dev server). Nothing of phases 4 to 6 is built yet.
 
 Claude Code agents work in linked Git worktrees, each with its own branch (Marmortal has 9 today: the main
 folder, 7 under `.claude/worktrees/`, one sibling folder, one of them on a detached HEAD). The hub should let
@@ -196,6 +196,22 @@ Key finished/skipped state by `folder.mainRoot` (fall back to `root` on hubs wit
 ## Webviews
 
 Nothing required. On a `"folder"` change, reload pages only if the settings changed.
+
+## Phase 3 as built
+
+- Backend: `vcs/git_branches.rs` (folders, branches with ahead/behind from one `for-each-ref`, switch with a
+  named stash, new branch here or in a new folder, remove folder, delete branch with the server checks and
+  restore points under `refs/ue-dev-hub/deleted/`). `Project::main_root`; prefs, the last folder opened and
+  the local config are keyed by or fall back to the main folder. Tauri commands: `branch_picker`,
+  `go_to_folder`, `switch_branch`, `create_branch`, `open_in_new_folder`, `remove_folder`, `delete_check`,
+  `delete_branch`.
+- UI: `src/branches.ts`, the control under the project name, its drop-down and `Ctrl+K`, and the dialogs
+  from the prototype. Going to a folder or switching a branch keeps the screen.
+- `mockups/fake-backend.html` runs the real frontend in a browser against a stand-in backend, to try the UI
+  without building the app.
+- Left for later: checks still all re-run after going to another folder (the per-engine/per-folder split);
+  the branch code still exists in the Git addon until phase 5; no "restore a deleted branch" list in the
+  core yet; launch and terminal from a row are phase 4.
 
 ## Phases
 

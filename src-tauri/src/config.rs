@@ -395,10 +395,30 @@ pub struct Loaded {
 
 /// Reads both files from `root`. Never fails: problems become issues and the defaults are used.
 /// Each top-level section is read on its own, so a wrong value only resets its own section.
+#[cfg(test)]
 pub fn load(root: &Path) -> Loaded {
+    load_in(root, root)
+}
+
+/// Like `load`, for a project folder that's a second copy of the one at `main` (a worktree).
+/// The local file is personal and never committed, so a copy without its own uses `main`'s.
+pub fn load_in(root: &Path, main: &Path) -> Loaded {
     let mut issues = Vec::new();
     let mut git_problem = None;
-    let mut read = |name: &'static str| match read_table(&root.join(name), name) {
+    let local_dir = if root.join(LOCAL_FILE_NAME).exists() {
+        root
+    } else {
+        main
+    };
+    let read = |name: &'static str| {
+        let dir = if name == LOCAL_FILE_NAME {
+            local_dir
+        } else {
+            root
+        };
+        read_table(&dir.join(name), name)
+    };
+    let mut read = |name: &'static str| match read(name) {
         Ok(t) => t,
         Err(e) => {
             issues.push(Issue::error(e));

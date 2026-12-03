@@ -9,6 +9,7 @@
 #[cfg(test)]
 pub mod fake;
 pub mod git;
+pub mod git_branches;
 
 use crate::config::{PushPolicy, UpdateStrategy};
 use crate::log::Log;
@@ -85,6 +86,53 @@ pub trait Vcs: Sync + std::fmt::Debug {
     fn hooks(&self, p: &Project) -> Option<Hooks>;
     fn use_hooks(&self, log: &Log, p: &Project, hooks: &Hooks) -> Result<(), String>;
     fn stop_using_hooks(&self, log: &Log, p: &Project) -> Result<(), String>;
+
+    // ---------- Branches and folders ----------
+
+    /// The project's folder in the repository's main folder, for the one at `root`. None when
+    /// `root` isn't in a repository this knows.
+    fn main_folder(&self, root: &Path) -> Option<PathBuf>;
+    /// Every folder with this project in it, the main one first.
+    fn folders(&self, p: &Project) -> Vec<Folder>;
+    /// How many uncommitted changes the folder at `root` has.
+    fn changed_count(&self, root: &Path) -> usize;
+    /// Every branch here and on the server, newest first. `fetch`: ask the server first.
+    fn branches(&self, log: &Log, p: &Project, fetch: bool) -> Result<Vec<Branch>, String>;
+    /// Switches this folder to `name`. Uncommitted changes go to a stash called `stash` first;
+    /// without a name they block the switch.
+    fn switch_branch(
+        &self,
+        log: &Log,
+        p: &Project,
+        name: &str,
+        stash: Option<&str>,
+    ) -> Result<(), String>;
+    /// Makes `name` from `from` and switches this folder to it; uncommitted changes come along.
+    fn create_branch(&self, log: &Log, p: &Project, name: &str, from: &str) -> Result<(), String>;
+    /// Opens `branch` in a new folder at `top` (made from `new_from` when given). Returns the
+    /// project's folder in it.
+    fn add_folder(
+        &self,
+        log: &Log,
+        p: &Project,
+        branch: &str,
+        top: &Path,
+        new_from: Option<&str>,
+    ) -> Result<PathBuf, String>;
+    /// Removes the folder whose project is at `root`. `force`: its uncommitted changes may go.
+    fn remove_folder(&self, log: &Log, p: &Project, root: &Path, force: bool)
+    -> Result<(), String>;
+    /// What deleting `name` would lose or touch.
+    fn delete_check(&self, p: &Project, name: &str) -> Result<DeleteCheck, String>;
+    fn delete_branch(
+        &self,
+        log: &Log,
+        p: &Project,
+        name: &str,
+        server: bool,
+        allow_loss: bool,
+        expect_server: Option<&str>,
+    ) -> Result<(), String>;
 }
 
 /// The version control a project folder uses. Git is the only one so far.
@@ -100,6 +148,54 @@ pub struct Requirement {
     /// Why it's needed, shown when it's missing.
     pub why: &'static str,
     pub download: (&'static str, &'static str),
+}
+
+/// One copy of the project on disk with a branch open in it (a Git worktree).
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Folder {
+    /// Where the project is in it: the folder with the .uproject.
+    pub root: PathBuf,
+    /// The top of the copy, which may be above `root`.
+    pub top: PathBuf,
+    /// None on a detached commit.
+    pub branch: Option<String>,
+    /// The commit it's on, short.
+    pub commit: String,
+    pub main: bool,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Branch {
+    pub name: String,
+    /// On this computer, and on the server.
+    pub local: bool,
+    pub on_server: bool,
+    /// Commits not on the base branch, and commits on it this one doesn't have.
+    pub ahead: usize,
+    pub behind: usize,
+    /// The newest commit: when (seconds since the epoch), and its summary.
+    pub time: i64,
+    pub subject: String,
+}
+
+/// What deleting a branch would lose or touch.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DeleteCheck {
+    pub local: bool,
+    pub on_server: bool,
+    /// Commits only on this computer: not on the server, not on the base branch.
+    pub unpushed: usize,
+    /// Commits only on the server, not here and not on the base branch; `others` of them by
+    /// someone else.
+    pub server_only: usize,
+    pub others: usize,
+    /// The server's commit now, to delete only that.
+    pub server_sha: Option<String>,
+    /// The other folder that has it open.
+    pub folder: Option<PathBuf>,
 }
 
 /// A commit, by its full and short id, with its subject.
