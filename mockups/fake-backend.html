@@ -62,7 +62,9 @@
           editor_running: () => folderAt(here).editor,
           home_status: () => {
             const f = folderAt(here);
-            return { branch: f.branch ?? "HEAD", baseBranch: "develop", onBaseBranch: f.branch === "develop", ahead: 2, incoming: [], incomingTotal: 0, server: "upToDate", unsavedFiles: f.changed, changed: [], mine: [], lastCompile: null, lastCompileFailed: null, editorRunning: f.editor, fetchError: null };
+            const c = (hash, subject, when) => ({ hash, author: "Me", email: "me@example.com", when, subject });
+            const mine = [c("04d9563", "Stop Groundgoyle reposition once it has a clear shot", "2 hours ago"), c("4c71bd6", "Move Groundgoyle reposition spot search", "5 hours ago"), c("a899533", "Rank Garcher wall jump above shooting", "6 hours ago"), c("9daeff5", "Ignore shadow rendering in agent visibility", "1 day ago")];
+            return { branch: f.branch ?? "HEAD", baseBranch: "develop", onBaseBranch: f.branch === "develop", ahead: 4, incoming: [], incomingTotal: 6, server: "ahead", unpushed: ["04d9563", "4c71bd6"], unpushedTotal: 2, serverOnly: 0, unsavedFiles: f.changed, changed: [], mine, lastCompile: "Yesterday, 11:26", lastCompileFailed: false, editorRunning: f.editor, fetchError: null };
           },
           branch_picker: async ({ fetch }) => {
             await wait(fetch ? 600 : 150);

@@ -727,35 +727,49 @@ function commitDay(when: string) {
   return "Earlier";
 }
 
-/// Your own commits, newest first, under Today / Yesterday / This week / Earlier headings.
-function mineRows(mine: HomeStatus["mine"]) {
+/// Your own commits, newest first, under Today / Yesterday / This week / Earlier headings. The
+/// ones the server doesn't have yet say so.
+function mineRows(mine: HomeStatus["mine"], unpushed: string[]) {
   const rows: Node[] = [];
+  const notPushed = new Set(unpushed);
   let last = "";
   for (const c of mine) {
     const day = commitDay(c.when);
     if (day !== last) rows.push(h("li", { class: "branch-day" }, day));
     last = day;
-    rows.push(h("li", { class: "change-row", title: `${c.hash}  ${c.subject}` }, h("span", { class: "branch-hash" }, c.hash), h("span", { class: "ellipsis grow" }, c.subject), h("span", { class: "branch-when" }, c.when.replace(/ ago$/, ""))));
+    const local = notPushed.has(c.hash);
+    rows.push(
+      h(
+        "li",
+        { class: `change-row ${local ? "unpushed" : ""}`, title: `${c.hash}  ${c.subject}${local ? " (not pushed: only on this computer)" : ""}` },
+        h("span", { class: "branch-hash" }, c.hash),
+        h("span", { class: "ellipsis grow" }, c.subject),
+        local && h("span", { class: "branch-unpushed", title: "Not pushed: only on this computer" }, "not pushed"),
+        h("span", { class: "branch-when" }, c.when.replace(/ ago$/, "")),
+      ),
+    );
   }
   return rows;
 }
 
 function branchCard(compact: boolean) {
   const s = launch.status;
-  const server: Record<string, [string, string]> = {
-    upToDate: ["Up to date", "on the server"],
-    ahead: ["Not pushed", "commits only you have"],
-    behind: ["Behind", "the server has newer commits"],
-    diverged: ["Different", "from the server"],
-    notOnServer: ["Not on the server", "push to share it"],
-  };
+  const server: Record<string, [string, string]> = s
+    ? {
+        upToDate: ["All pushed", "the server has your commits"],
+        ahead: [`${s.unpushedTotal} not pushed`, "only on this computer"],
+        behind: [`${s.serverOnly} new on the server`, "that you don't have yet"],
+        diverged: [`${s.unpushedTotal} not pushed`, `and ${s.serverOnly} new on the server`],
+        notOnServer: ["Not on the server", "only on this computer"],
+      }
+    : {};
   const stat = (ic: string, big: string, small: string, tone = "") =>
     h("div", { class: `branch-stat ${tone}` }, h("span", { class: "branch-stat-ico" }, icon(ic, 17)), h("span", { class: "col min0" }, h("span", { class: "strong ellipsis" }, big), h("span", { class: "muted small ellipsis" }, small)));
-  const panel = (title: string, count: number, tone: string, body: Node, empty: string, items: number) =>
+  const panel = (title: string, count: number, tone: string, body: Node, empty: string, items: number, note?: Node | false) =>
     h(
       "div",
       { class: "branch-panel" },
-      h("div", { class: "branch-panel-head" }, h("h3", {}, title), h("span", { class: `branch-count ${count ? tone : ""}` }, String(count))),
+      h("div", { class: "branch-panel-head" }, h("h3", {}, title), h("span", { class: `branch-count ${count ? tone : ""}` }, String(count)), note),
       items ? body : h("div", { class: "branch-empty" }, h("span", { class: "branch-empty-ico" }, icon("check", 18)), h("span", {}, empty)),
     );
   const behind = s ? s.incomingTotal || s.incoming.length : 0;
@@ -794,9 +808,10 @@ function branchCard(compact: boolean) {
                       "Your commits",
                       s.ahead,
                       "",
-                      h("ul", { class: "branch-scroll", "data-keep-scroll": "mine" }, ...mineRows(s.mine), s.ahead > s.mine.length && h("li", { class: "branch-more" }, `and ${s.ahead - s.mine.length} older ones`)),
+                      h("ul", { class: "branch-scroll", "data-keep-scroll": "mine" }, ...mineRows(s.mine, s.unpushed), s.ahead > s.mine.length && h("li", { class: "branch-more" }, `and ${s.ahead - s.mine.length} older ones`)),
                       "No commits of your own yet.",
                       s.mine.length,
+                      s.unpushedTotal > 0 && h("span", { class: "branch-unpushed" }, s.server === "notOnServer" ? "none pushed" : `${s.unpushedTotal} not pushed`),
                     ),
                 ),
               ]),

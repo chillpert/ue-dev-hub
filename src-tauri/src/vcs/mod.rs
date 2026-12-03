@@ -220,6 +220,12 @@ pub struct RepoStatus {
     pub incoming_total: usize,
     /// "upToDate", "ahead", "behind", "diverged" or "notOnServer".
     pub server: String,
+    /// Of `mine`, the ones the server doesn't have yet (all of them when the branch isn't on the
+    /// server), by their short hash.
+    pub unpushed: Vec<String>,
+    /// How many commits here the server doesn't have, and how many there you don't.
+    pub unpushed_total: usize,
+    pub server_only: usize,
     pub unsaved_files: usize,
     /// The uncommitted files, for the home screen's list: at most a few hundred.
     pub changed: Vec<ChangedFile>,

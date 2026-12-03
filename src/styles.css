@@ -2755,3 +2755,7 @@ textarea.invalid {
 .bp-chip { font: 12px var(--mono); padding: 2px 9px; border-radius: 999px; border: 1px solid var(--border-strong); background: none; color: var(--text-2); cursor: pointer; }
 .bp-explain { display: flex; gap: 10px; padding: 10px 12px; border-radius: 10px; background: var(--sunken); color: var(--text-2); font-size: 12.5px; line-height: 1.5; }
 .bp-form[hidden] { display: none; }
+
+/* A commit the server doesn't have yet, on the Launch screen's Your commits. */
+.branch-unpushed { font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--warn-pill); color: var(--warn-pill-text); white-space: nowrap; }
+.branch-panel-head .branch-unpushed { margin-left: 6px; }

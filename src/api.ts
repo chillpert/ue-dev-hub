@@ -210,6 +210,11 @@ export interface HomeStatus {
   incoming: Commit[];
   incomingTotal: number;
   server: "upToDate" | "ahead" | "behind" | "diverged" | "notOnServer";
+  /** Of `mine`, the short hashes of the ones the server doesn't have yet. */
+  unpushed: string[];
+  /** Commits here the server doesn't have, and commits there you don't. */
+  unpushedTotal: number;
+  serverOnly: number;
   unsavedFiles: number;
   /** The uncommitted files, at most 200. `kind`: M, A, D, R, or U (new). */
   changed: { kind: "M" | "A" | "D" | "R" | "U"; path: string }[];

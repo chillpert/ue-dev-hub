@@ -961,17 +961,38 @@ pub fn status(project: &Project, fetch: bool) -> Result<RepoStatus, String> {
     };
 
     let remote_ref = format!("refs/remotes/origin/{branch}");
-    let server = if read(project, &["rev-parse", "--verify", "--quiet", &remote_ref]).is_none() {
-        "notOnServer"
+    let on_server = read(project, &["rev-parse", "--verify", "--quiet", &remote_ref]).is_some();
+    // Commits here that the server's copy of the branch doesn't have, and the other way round.
+    let (unpushed_total, server_only) = if on_server {
+        (
+            count_quiet(project, &format!("{remote_ref}..HEAD")),
+            count_quiet(project, &format!("HEAD..{remote_ref}")),
+        )
     } else {
-        let mine = count_quiet(project, &format!("{remote_ref}..HEAD"));
-        let theirs = count_quiet(project, &format!("HEAD..{remote_ref}"));
-        match (mine, theirs) {
-            (0, 0) => "upToDate",
-            (_, 0) => "ahead",
-            (0, _) => "behind",
-            _ => "diverged",
-        }
+        (count_quiet(project, &format!("{upstream}..HEAD")), 0)
+    };
+    let server = match (on_server, unpushed_total, server_only) {
+        (false, _, _) => "notOnServer",
+        (true, 0, 0) => "upToDate",
+        (true, _, 0) => "ahead",
+        (true, 0, _) => "behind",
+        _ => "diverged",
+    };
+    // Which of the listed commits those are, by the same short hash.
+    let unpushed = if unpushed_total == 0 {
+        vec![]
+    } else {
+        let range = if on_server {
+            format!("{remote_ref}..HEAD")
+        } else {
+            format!("{upstream}..HEAD")
+        };
+        read(
+            project,
+            &["log", "--format=%h", "-n", &MINE_LIMIT.to_string(), &range],
+        )
+        .map(|o| o.lines().map(str::to_string).collect())
+        .unwrap_or_default()
     };
 
     let changed_all = read(
@@ -1001,6 +1022,9 @@ pub fn status(project: &Project, fetch: bool) -> Result<RepoStatus, String> {
         incoming,
         incoming_total,
         server: server.into(),
+        unpushed,
+        unpushed_total,
+        server_only,
         unsaved_files,
         changed,
         mine,
