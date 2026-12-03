@@ -46,7 +46,42 @@ outside `Plugins/` and `Content/`, and `.claude/` is gitignored.
 - Config: the worktree's own `ue-dev-hub.toml` (it's tracked, so it matches that branch). The local file falls
   back to the main worktree's when the worktree has none.
 
-## UI/UX
+## Branches and folders: one picker (chosen 2026-12-03)
+
+The sidebar picker won over the Worktrees page and the home widget. To keep branches and worktrees from
+blurring together, the hub never shows them as two lists. Prototype: `mockups/branches.html`
+(`mockups/branches-standalone.html` opens without the dev server).
+
+**Words.** A *branch* is your line of work. A *folder* is a copy of the project on disk with one branch open
+in it; "worktree" appears only in explanations ("Git calls this a worktree"). Every folder has exactly one
+branch (or a detached commit), and a branch is open in at most one folder, as Git enforces.
+
+**The control.** Under the project name: the branch, and under it the folder ("main folder" or the folder's
+name), with a badge for uncommitted changes. Clicking it (or `Ctrl+K` anywhere) opens one list:
+
+1. **Open in a folder:** one row per folder, the one you're in first. Click: go to that folder. The hub
+   retargets and stays on the same screen.
+2. **Other branches:** local branches not open anywhere. Click: switch *this* folder to it. Hover shows
+   both choices: *Switch here* and *New folder*. Keyboard: `Enter` switches here, `Alt+Enter` opens a new folder.
+3. **On the server:** teammates' branches, behind "Show N branches that are only on the server", or when
+   searching. Same two choices; the local branch is made on the way.
+
+**Actions** (row hover, right-click menu):
+
+| Action | Where | What happens |
+| --- | --- | --- |
+| Switch here | branch not open | Refused while Unreal Editor runs from this folder. With uncommitted changes, asks: open it in a new folder instead, or stash and switch. |
+| Open in a new folder | branch not open | Dialog: folder path (default `<repo>.folders/<name>`), copy `ue-dev-hub.local.toml`, compile in the background. Then goes there. |
+| Go there | open row | Retargets the hub to that folder. |
+| New branch | picker footer | Name (prefix chips), starts from (base or current), and **where**: "In this folder" (uncommitted changes come along) or "In a new folder" (this folder stays as it is). Defaults to a new folder when this one has uncommitted changes. |
+| Remove folder | open row, not the main folder | Deletes the folder; the branch and its commits stay and can be opened again. Refused while its editor runs; warns about uncommitted changes and recent Claude activity. A detached folder's commit is kept as a restore point. |
+| Delete branch | any branch but the base | Not the branch open in this folder. If it's open in another folder, the dialog says that folder goes too ("Delete branch and folder"). Restore point kept; optional "also on the server". |
+| Launch, file explorer, terminal | open row menu | Act on that folder without going there. |
+
+**Git addon.** Its branch drop-down and its Delete branches dialog open this picker (new
+`hub.app.openBranchPicker()`), so there is one place for branches, not two.
+
+## UI/UX (first draft; the section above replaces the picker, page and widget parts)
 
 **Worktree picker in the sidebar header.** The second line under the project name (`branch · UE 5.x`) becomes a
 button that opens the worktree menu. Each row: branch (or short sha), folder name, Claude tag, changed-file
@@ -154,6 +189,6 @@ changed `ue-dev-hub.toml`; compare and reload only then).
 2. Packaged builds go to the main worktree's builds folder, one list. `<build>.json` already records branch and
    commit and the Builds page already shows both as tags and searches them; add the worktree folder too.
 3. Update & Launch is the same in every worktree.
-4. The overview gets prototyped three ways (sidebar picker, Worktrees page, home widget) in
-   `mockups/worktrees.html` before deciding.
+4. The overview was prototyped three ways in `mockups/worktrees.html`; the sidebar picker won, and grew into
+   one picker for branches and folders (see above).
 5. Prefs are shared across all worktrees of a project.

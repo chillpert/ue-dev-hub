@@ -1,0 +1,476 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="/src/styles.css" />
+    <title>Branches and folders mockup</title>
+    <style>
+      html, body { height: auto; }
+      body { padding: 16px; }
+      .mock-bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 14px; }
+      .mock-note { color: var(--muted); font-size: 13px; max-width: 900px; line-height: 1.5; }
+      .stage { border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
+      .frame { display: flex; height: 860px; background: var(--bg); position: relative; }
+      .frame .sidebar { overflow: visible; }
+
+      .where { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 8px; padding: 7px 8px; border-radius: 8px; border: 1px solid transparent; background: none; color: var(--text); font: inherit; cursor: pointer; text-align: left; }
+      .where:hover, .where.open { border-color: var(--border-strong); background: #151922; }
+      .where .l2 { color: var(--muted); font-size: 11.5px; display: flex; gap: 4px; align-items: center; }
+      .kbd { font: 11px var(--mono); padding: 1px 5px; border-radius: 4px; border: 1px solid var(--border-strong); color: var(--muted); white-space: nowrap; }
+
+      .picker { position: absolute; z-index: 30; left: 0; top: calc(100% + 6px); width: 500px; max-height: 720px; overflow-y: auto; background: #151922; border: 1px solid var(--border-strong); border-radius: 12px; box-shadow: 0 12px 40px rgba(0,0,0,.5); padding: 8px; display: flex; flex-direction: column; gap: 2px; }
+      .picker input.find { width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--sunken); color: var(--text); font: inherit; margin-bottom: 4px; }
+      .sec { display: flex; align-items: baseline; gap: 8px; padding: 10px 8px 4px; font-size: 11.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--faint); font-weight: 600; }
+      .sec .why { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--muted); }
+      .br { display: grid; grid-template-columns: 18px minmax(0,1fr) auto; gap: 10px; align-items: center; padding: 7px 8px; border-radius: 8px; cursor: pointer; position: relative; }
+      .br:hover, .br.hi { background: var(--nav-on); }
+      .br.cur { background: #1a2235; }
+      .br .t { display: flex; gap: 6px; align-items: center; min-width: 0; }
+      .br .s { color: var(--muted); font-size: 12px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+      .br .r { display: flex; gap: 6px; align-items: center; color: var(--muted); font-size: 12px; white-space: nowrap; }
+      .br .acts { display: none; gap: 4px; }
+      .br:hover .acts, .br.hi .acts { display: flex; }
+      .br:hover .meta, .br.hi .meta { display: none; }
+      .folder-ico { color: var(--link); display: inline-flex; }
+      .foot { display: flex; gap: 6px; border-top: 1px solid var(--border-soft); margin-top: 6px; padding-top: 8px; align-items: center; }
+      .foot .hint { margin-left: auto; color: var(--faint); font-size: 12px; }
+      .more { color: var(--link); background: none; border: 0; font: inherit; font-size: 12.5px; padding: 6px 8px; cursor: pointer; text-align: left; }
+
+      .tag { font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--neutral-pill); color: var(--text-2); white-space: nowrap; }
+      .tag.claude { background: #2a2140; color: #c8b4ff; }
+      .tag.base { background: var(--accent-soft); color: var(--link); }
+      .tag.warn { background: var(--warn-pill); color: var(--warn-pill-text); }
+      .tag.ok { background: var(--ok-pill); color: var(--ok-pill-text); }
+      .editor-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); display: inline-block; flex-shrink: 0; }
+      .ahead { color: var(--ok-pill-text); } .behind { color: var(--warn-pill-text); }
+      .num { font-variant-numeric: tabular-nums; }
+
+      .palette-wrap { position: absolute; inset: 0; background: rgba(0,0,0,.45); display: flex; justify-content: center; padding-top: 80px; z-index: 40; }
+      .palette-wrap .picker { position: static; width: 560px; }
+
+      .fake-row { display: flex; gap: 10px; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--border-soft); font-size: 13px; }
+      .fake-row .when { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
+      .flash { animation: flash .7s ease-out; }
+      @keyframes flash { from { background: var(--accent-soft); } to { background: var(--surface); } }
+
+      .choice-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+      .choice-card { text-align: left; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border); background: var(--sunken); color: var(--text); font: inherit; cursor: pointer; display: flex; flex-direction: column; gap: 4px; }
+      .choice-card.on { border-color: var(--accent-line); background: var(--accent-soft); }
+      .choice-card:disabled { opacity: .5; cursor: default; }
+      .choice-card .t { font-weight: 600; display: flex; gap: 8px; align-items: center; }
+      .choice-card .d { color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+      .form-grid { display: grid; grid-template-columns: max-content 1fr; gap: 10px 14px; align-items: center; font-size: 13.5px; }
+      .form-grid input[type=text], .form-grid select { padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--sunken); color: var(--text); font: inherit; width: 100%; }
+      .chips-row { display: flex; gap: 6px; flex-wrap: wrap; }
+      .chip-btn { font-size: 12px; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--border-strong); background: none; color: var(--text-2); cursor: pointer; font-family: var(--mono); }
+      .warn-list { display: flex; flex-direction: column; gap: 6px; }
+      .explain { display: flex; gap: 10px; padding: 10px 12px; border-radius: 10px; background: var(--sunken); color: var(--text-2); font-size: 12.5px; line-height: 1.5; }
+    </style>
+  </head>
+  <body>
+    <div class="mock-bar">
+      <span class="mock-note">
+        One picker for branches and folders. A <b>branch</b> is your line of work; a <b>folder</b> is a copy of the project on disk
+        that has one branch open. Every folder has exactly one branch, and a branch is open in at most one folder.
+        Click the branch under the project name, or press <span class="kbd">Ctrl K</span>. Hover a row for its actions, right-click for more.
+      </span>
+      <button class="btn small" id="reset">Reset</button>
+    </div>
+    <div class="stage"><div class="frame" id="frame"></div></div>
+    <script type="module">
+      import { h, icon, modal, toast } from "/src/ui.ts";
+      import { contextMenu } from "/src/menu.ts";
+
+      const NOW = Date.now();
+      const min = (m) => NOW - m * 60000;
+      const BASE = "develop";
+
+      // Folders: copies of the project on disk (Git worktrees). Marmortal's real ones, made-up numbers.
+      let FOLDERS, BRANCHES, S;
+      function reset() {
+        FOLDERS = [
+          { id: "main", label: "Marmortal", path: "C:/Users/chillpert/Repos/Marmortal", main: true, branch: "feat/bp-migration", changed: 3, built: true },
+          { id: "lpp", label: "level-path-progress", path: ".claude/worktrees/level-path-progress", claude: true, branch: "feat/level-path-progress", changed: 14, built: true, editor: true },
+          { id: "anv", label: "asset-naming-validator", path: ".claude/worktrees/asset-naming-validator", claude: true, branch: "feat/asset-naming-validator", changed: 2, built: false },
+          { id: "rgw", label: "rungoyle-walk", path: ".claude/worktrees/rungoyle-walk", claude: true, branch: "feat/rungoyle-walk", changed: 0, built: true },
+          { id: "atc", label: "aggro-test-crash-bbf79c", path: ".claude/worktrees/aggro-test-crash-bbf79c", claude: true, branch: null, sha: "f8ff3fa", changed: 0, built: true },
+        ];
+        // Branches: local ones, plus some only on the server.
+        BRANCHES = [
+          { name: "develop", local: true, server: true, ahead: 0, behind: 6, last: min(30) },
+          { name: "feat/bp-migration", local: true, server: true, ahead: 12, behind: 4, last: min(95) },
+          { name: "feat/level-path-progress", local: true, server: true, ahead: 6, behind: 0, last: min(4) },
+          { name: "feat/asset-naming-validator", local: true, server: false, ahead: 5, behind: 1, last: min(20) },
+          { name: "feat/rungoyle-walk", local: true, server: true, ahead: 3, behind: 9, last: min(60 * 26) },
+          { name: "fix/door-hinge", local: true, server: true, ahead: 2, behind: 0, last: min(60 * 3) },
+          { name: "feat/inventory-ui", local: true, server: false, ahead: 7, behind: 15, last: min(60 * 24 * 4) },
+          { name: "wip/engine-docs", local: true, server: false, ahead: 2, behind: 30, last: min(60 * 24 * 9) },
+          { name: "feat/asset-locks", local: true, server: true, ahead: 0, behind: 22, last: min(60 * 24 * 12), merged: true },
+          { name: "feat/guardgoyle-ai", local: false, server: true, ahead: 4, behind: 2, last: min(60 * 5), by: "adamtgarde" },
+          { name: "fix/wwise-footsteps", local: false, server: true, ahead: 1, behind: 0, last: min(60 * 30), by: "monkeyvault" },
+          { name: "feat/pcg-shared-folder", local: false, server: true, ahead: 9, behind: 3, last: min(60 * 24 * 2), by: "VirpiV" },
+        ];
+        S = { here: "main", open: false, palette: false, query: "", hi: -1, showServer: false, flash: false };
+      }
+      reset();
+
+      const here = () => FOLDERS.find((f) => f.id === S.here);
+      const folderOf = (name) => FOLDERS.find((f) => f.branch === name);
+      const branch = (name) => BRANCHES.find((b) => b.name === name);
+      const label = (f) => f.branch ?? `detached at ${f.sha}`;
+      const folderName = (f) => (f.main ? "main folder" : f.label);
+      function ago(t) {
+        const m = Math.round((NOW - t) / 60000);
+        if (m < 60) return `${m}m ago`;
+        if (m < 1440) return `${Math.round(m / 60)}h ago`;
+        return `${Math.round(m / 1440)}d ago`;
+      }
+      const ab = (b) => b && h("span", { class: "num", title: `${b.ahead} commits not on ${BASE}, ${b.behind} new on ${BASE}` }, h("span", { class: "ahead" }, `↑${b.ahead}`), " ", h("span", { class: "behind" }, `↓${b.behind}`));
+
+      // ---------- Actions ----------
+
+      function jump(folder, how) {
+        S.here = folder.id;
+        S.open = S.palette = false;
+        S.flash = true;
+        render();
+        S.flash = false;
+        toast(how ?? `Now in ${folderName(folder)}: ${label(folder)}`);
+      }
+
+      function switchHere(name) {
+        const f = here();
+        S.open = S.palette = false;
+        render();
+        if (f.editor) return toast("Close Unreal Editor first: switching changes the files it has open.", "error");
+        if (f.changed > 0) return blockedSwitch(name);
+        const b = branch(name);
+        if (!b.local) { b.local = true; }
+        f.branch = name;
+        f.sha = undefined;
+        jump(f, `Switched ${folderName(f)} to ${name}`);
+      }
+
+      function blockedSwitch(name) {
+        const f = here();
+        modal((close) =>
+          h("div", { class: "card", style: "width: 520px" },
+            h("h2", {}, `Switch to ${name}?`),
+            h("p", { class: "muted" }, `This folder has ${f.changed} uncommitted changes on ${label(f)}. Switching here would mix them into ${name}.`),
+            h("div", { class: "choice-cards" },
+              h("button", { class: "choice-card", onclick: () => { close(); openInNewFolder(name); } },
+                h("span", { class: "t" }, icon("folder", 16), "Open it in a new folder"), h("span", { class: "d" }, `Your changes stay here on ${label(f)}. Both are open at once.`)),
+              h("button", { class: "choice-card", onclick: () => { close(); const n = f.changed, was = label(f); f.changed = 0; switchHere(name); toast(`Stashed ${n} changes from ${was}, then switched`); } },
+                h("span", { class: "t" }, icon("box", 16), "Stash them, then switch"), h("span", { class: "d" }, "Set aside on the Stashes tab, to bring back later.")),
+            ),
+            h("div", { class: "actions end" }, h("button", { class: "btn", onclick: () => close() }, "Cancel")),
+          ), undefined);
+      }
+
+      function openInNewFolder(name, fresh = false) {
+        S.open = S.palette = false;
+        render();
+        const slug = name.split("/").pop();
+        modal((close) => {
+          const path = h("input", { type: "text", value: `C:/Users/chillpert/Repos/Marmortal.folders/${slug}` });
+          return h("div", { class: "card", style: "width: 560px" },
+            h("h2", {}, `Open ${name} in a new folder`),
+            h("div", { class: "explain" }, icon("folder", 16), h("span", {}, `A second copy of Marmortal on disk, with ${name} open in it. It shares history and downloaded files with your other folders, but has its own Content, Binaries and Saved: expect a full compile and several GB. Git calls this a worktree.`)),
+            h("div", { class: "form-grid" },
+              h("span", {}, "Folder"), path,
+              h("span", {}), h("label", { class: "row gap-xs small" }, h("input", { type: "checkbox", checked: true }), "Copy my ue-dev-hub.local.toml"),
+              h("span", {}), h("label", { class: "row gap-xs small" }, h("input", { type: "checkbox", checked: true }), "Compile it in the background"),
+            ),
+            h("div", { class: "actions end" },
+              h("button", { class: "btn", onclick: () => close() }, "Cancel"),
+              h("button", { class: "btn primary", onclick: () => {
+                close();
+                const b = branch(name);
+                if (b) b.local = true;
+                const f = { id: `f${Date.now()}`, label: slug, path: path.value, branch: name, changed: 0, built: false };
+                FOLDERS.push(f);
+                jump(f, `Opened ${name} in a new folder`);
+              } }, "Create folder"),
+            ),
+          );
+        }, undefined);
+      }
+
+      function newBranch() {
+        const f = here();
+        modal((close) => {
+          let where = f.changed > 0 ? "new" : "here";
+          const name = h("input", { type: "text", value: "feat/", placeholder: "feat/my-change" });
+          const from = h("select", {}, h("option", {}, BASE), f.branch && f.branch !== BASE && h("option", {}, f.branch));
+          const cards = h("div", { class: "choice-cards" });
+          const drawCards = () => cards.replaceChildren(
+            h("button", { class: `choice-card ${where === "here" ? "on" : ""}`, onclick: () => { where = "here"; drawCards(); } },
+              h("span", { class: "t" }, icon("branch", 16), "In this folder"),
+              h("span", { class: "d" }, f.changed > 0 ? `${folderName(f)} switches to the new branch. Your ${f.changed} uncommitted changes come along.` : `${folderName(f)} switches to the new branch.`)),
+            h("button", { class: `choice-card ${where === "new" ? "on" : ""}`, onclick: () => { where = "new"; drawCards(); } },
+              h("span", { class: "t" }, icon("folder", 16), "In a new folder"),
+              h("span", { class: "d" }, `${folderName(f)} stays on ${label(f)}. Work on both at once; needs a full compile.`)),
+          );
+          drawCards();
+          return h("div", { class: "card", style: "width: 580px" },
+            h("h2", {}, "New branch"),
+            h("div", { class: "form-grid" },
+              h("span", {}, "Name"), h("div", { class: "col gap-s" }, name, h("div", { class: "chips-row" }, ...["feat/", "fix/", "wip/"].map((p) => h("button", { class: "chip-btn", onclick: () => { name.value = p + name.value.replace(/^[a-z]+\//, ""); name.focus(); } }, p)))),
+              h("span", {}, "Starts from"), from,
+            ),
+            h("div", { class: "col gap-s" }, h("span", { class: "small muted" }, "Where do you want to work on it?"), cards),
+            h("div", { class: "actions end" },
+              h("button", { class: "btn", onclick: () => close() }, "Cancel"),
+              h("button", { class: "btn primary", onclick: () => {
+                const n = name.value.trim();
+                if (!/^[a-z]+\/[\w.-]+$/i.test(n)) return toast("Give the branch a name after the prefix, like feat/door-sounds.", "error");
+                if (branch(n)) return toast(`${n} already exists.`, "error");
+                close();
+                BRANCHES.push({ name: n, local: true, server: false, ahead: 0, behind: 0, last: NOW });
+                if (where === "here") { f.branch = n; jump(f, `Made ${n} and switched ${folderName(f)} to it`); }
+                else openInNewFolder(n, true);
+              } }, "Make branch"),
+            ),
+          );
+        }, undefined);
+      }
+
+      function removeFolder(f) {
+        S.open = S.palette = false;
+        render();
+        const warn = [
+          f.changed > 0 && `${f.changed} uncommitted changes in it will be lost.`,
+          f.claude && f.branch === "feat/asset-naming-validator" && "Claude changed files here 20 minutes ago. A session may still be working in it.",
+        ].filter(Boolean);
+        const block = f.editor ? "Unreal Editor is open from this folder. Close it first." : f.main ? "The main folder can't be removed." : null;
+        modal((close) =>
+          h("div", { class: "card", style: "width: 540px" },
+            h("h2", {}, `Remove the folder ${f.label}?`),
+            h("p", { class: "muted" }, f.branch ? `Deletes ${f.path} from disk. The branch ${f.branch} and its commits stay: you can open it again any time.` : `Deletes ${f.path} from disk. It isn't on a branch, so only its commit ${f.sha} is kept, as a restore point.`),
+            block && h("div", { class: "banner error" }, icon("alert", 16), block),
+            ...warn.map((t) => h("div", { class: "banner warn" }, icon("alert", 16), t)),
+            h("div", { class: "actions end" },
+              h("button", { class: "btn", onclick: () => close() }, "Cancel"),
+              h("button", { class: "btn danger", disabled: !!block, onclick: () => {
+                close();
+                FOLDERS = FOLDERS.filter((x) => x !== f);
+                if (S.here === f.id) jump(FOLDERS[0], `Removed ${f.label}. You're in the main folder now.`);
+                else { render(); toast(`Removed the folder ${f.label}. ${f.branch ?? "Its commit"} is kept.`); }
+              } }, "Remove folder"),
+            ),
+          ), undefined);
+      }
+
+      function deleteBranch(name) {
+        S.open = S.palette = false;
+        render();
+        const b = branch(name);
+        const f = folderOf(name);
+        const block = name === BASE ? `${BASE} is the team's base branch.` : f && f.id === S.here ? "It's open in this folder. Switch this folder to another branch first." : f?.editor ? `Unreal Editor is open from its folder ${f.label}. Close it first.` : null;
+        const warn = [
+          f && `It's open in the folder ${f.label}, which is removed too${f.changed ? `, with ${f.changed} uncommitted changes` : ""}.`,
+          !b.server && b.ahead > 0 && `${b.ahead} commits exist only on this computer.`,
+        ].filter(Boolean);
+        modal((close) =>
+          h("div", { class: "card", style: "width: 540px" },
+            h("h2", {}, f ? `Delete ${name} and its folder?` : `Delete ${name}?`),
+            h("p", { class: "muted" }, "A copy is kept as a restore point for 30 days, so it can come back."),
+            block && h("div", { class: "banner error" }, icon("alert", 16), block),
+            ...warn.map((t) => h("div", { class: "banner warn" }, icon("alert", 16), t)),
+            b.server && h("label", { class: "row gap-xs small" }, h("input", { type: "checkbox" }), "Also delete it on the server"),
+            h("div", { class: "actions end" },
+              h("button", { class: "btn", onclick: () => close() }, "Cancel"),
+              h("button", { class: "btn danger", disabled: !!block, onclick: () => {
+                close();
+                BRANCHES = BRANCHES.filter((x) => x !== b);
+                if (f) FOLDERS = FOLDERS.filter((x) => x !== f);
+                render();
+                toast(f ? `Deleted ${name} and the folder ${f.label}` : `Deleted ${name}`);
+              } }, f ? "Delete branch and folder" : "Delete branch"),
+            ),
+          ), undefined);
+      }
+
+      // ---------- Picker ----------
+
+      const matches = (s) => !S.query || s.toLowerCase().includes(S.query.toLowerCase());
+
+      function rowsModel() {
+        const open = FOLDERS.filter((f) => matches(label(f)) || matches(f.label));
+        open.sort((a, b) => (a.id === S.here ? -1 : b.id === S.here ? 1 : a.main ? -1 : b.main ? 1 : (branch(b.branch)?.last ?? 0) - (branch(a.branch)?.last ?? 0)));
+        const local = BRANCHES.filter((b) => b.local && !folderOf(b.name) && matches(b.name)).sort((a, b) => (a.name === BASE ? -1 : b.name === BASE ? 1 : b.last - a.last));
+        const server = BRANCHES.filter((b) => !b.local && matches(b.name)).sort((a, b) => b.last - a.last);
+        return { open, local, server };
+      }
+
+      function folderRow(f, n) {
+        const b = f.branch && branch(f.branch);
+        const cur = f.id === S.here;
+        const menu = (e) => contextMenu(e, [
+          { heading: folderName(f) },
+          !cur && { label: "Go to this folder", onClick: () => jump(f) },
+          { label: f.editor ? "Bring Unreal Editor to front" : f.built ? "Launch Unreal Editor" : "Compile and launch", onClick: () => toast(`Launching from ${folderName(f)}`) },
+          { label: "Open in file explorer", onClick: () => {} },
+          { label: "Open a terminal here", onClick: () => {} },
+          "separator",
+          !f.main && { label: "Remove folder...", onClick: () => removeFolder(f), danger: true },
+          f.branch && f.branch !== BASE && { label: "Delete branch and folder...", onClick: () => deleteBranch(f.branch), danger: true },
+        ].filter(Boolean));
+        return h("div", {
+          class: `br ${cur ? "cur" : ""} ${n === S.hi ? "hi" : ""}`,
+          title: f.path,
+          onclick: () => (cur ? (S.open = S.palette = false, render()) : jump(f)),
+          oncontextmenu: menu,
+        },
+          cur ? icon("check", 15) : h("span", { class: "folder-ico" }, icon("folder", 15)),
+          h("div", { class: "col min0" },
+            h("span", { class: "t" }, h("span", { class: "ellipsis strong" }, label(f)), f.branch === BASE && h("span", { class: "tag base" }, "base"), !f.branch && h("span", { class: "tag warn" }, "detached"), f.claude && h("span", { class: "tag claude" }, "Claude"), f.editor && h("span", { class: "editor-dot", title: "Unreal Editor is open from this folder" })),
+            h("span", { class: "s" }, h("span", { class: "ellipsis" }, cur ? `${folderName(f)} · you're here` : folderName(f)), f.changed > 0 && h("span", {}, `${f.changed} uncommitted`), !f.built && h("span", { class: "warn-text" }, "not compiled")),
+          ),
+          h("div", { class: "r" },
+            h("span", { class: "meta col", style: "align-items: flex-end" }, ab(b), b && h("span", {}, ago(b.last))),
+            h("span", { class: "acts" },
+              !cur && h("button", { class: "btn small primary", onclick: (e) => { e.stopPropagation(); jump(f); } }, "Go there"),
+              h("button", { class: "icon-btn", title: "More", onclick: (e) => { e.stopPropagation(); menu(e); } }, icon("settings", 15)),
+            ),
+          ),
+        );
+      }
+
+      function branchRow(b, n) {
+        const f = here();
+        const menu = (e) => contextMenu(e, [
+          { heading: b.name },
+          { label: "Switch this folder to it", onClick: () => switchHere(b.name) },
+          { label: "Open in a new folder...", onClick: () => openInNewFolder(b.name) },
+          { label: "New branch from it...", onClick: () => newBranch() },
+          "separator",
+          b.local && b.name !== BASE && { label: "Rename...", onClick: () => {} },
+          b.name !== BASE && { label: b.local ? "Delete branch..." : "Delete on the server...", onClick: () => deleteBranch(b.name), danger: true },
+        ].filter(Boolean));
+        return h("div", { class: `br ${n === S.hi ? "hi" : ""}`, onclick: () => switchHere(b.name), oncontextmenu: menu, title: `Click: switch ${folderName(f)} to ${b.name}` },
+          h("span", { style: "color: var(--faint)" }, icon("branch", 15)),
+          h("div", { class: "col min0" },
+            h("span", { class: "t" }, h("span", { class: "ellipsis" }, b.name), b.name === BASE && h("span", { class: "tag base" }, "base"), b.merged && h("span", { class: "tag ok" }, `merged`), !b.local && b.by && h("span", { class: "tag" }, b.by)),
+            h("span", { class: "s" }, b.local ? (b.server ? "not open in a folder" : "not open · only on this computer") : "on the server, not here yet"),
+          ),
+          h("div", { class: "r" },
+            h("span", { class: "meta col", style: "align-items: flex-end" }, ab(b), h("span", {}, ago(b.last))),
+            h("span", { class: "acts" },
+              h("button", { class: "btn small", title: `Switch ${folderName(f)} to ${b.name}`, onclick: (e) => { e.stopPropagation(); switchHere(b.name); } }, "Switch here"),
+              h("button", { class: "btn small", title: "Keep this folder as it is and open the branch in a second one", onclick: (e) => { e.stopPropagation(); openInNewFolder(b.name); } }, icon("plus", 13), "New folder"),
+            ),
+          ),
+        );
+      }
+
+      function picker() {
+        const { open, local, server } = rowsModel();
+        const flat = [...open.map((f) => ["f", f]), ...local.map((b) => ["b", b]), ...((S.showServer || S.query) ? server.map((b) => ["b", b]) : [])];
+        let n = 0;
+        const find = h("input", {
+          class: "find",
+          placeholder: "Find a branch or folder",
+          value: S.query,
+          oninput: (e) => { S.query = e.target.value; S.hi = 0; render(); focusFind(); },
+          onkeydown: (e) => {
+            if (e.key === "ArrowDown") { S.hi = Math.min(S.hi + 1, flat.length - 1); render(); focusFind(); e.preventDefault(); }
+            else if (e.key === "ArrowUp") { S.hi = Math.max(S.hi - 1, 0); render(); focusFind(); e.preventDefault(); }
+            else if (e.key === "Enter" && flat[S.hi]) {
+              const [k, x] = flat[S.hi];
+              if (k === "f") jump(x);
+              else if (e.altKey) openInNewFolder(x.name);
+              else switchHere(x.name);
+            } else if (e.key === "Escape") { S.open = S.palette = false; render(); }
+          },
+        });
+        return h("div", { class: "picker", onclick: (e) => e.stopPropagation() },
+          find,
+          open.length > 0 && h("div", { class: "sec" }, "Open in a folder", h("span", { class: "why" }, "click to go there")),
+          ...open.map((f) => folderRow(f, n++)),
+          local.length > 0 && h("div", { class: "sec" }, "Other branches", h("span", { class: "why" }, `click to switch ${folderName(here())} to it`)),
+          ...local.map((b) => branchRow(b, n++)),
+          (S.showServer || S.query) && server.length > 0 && h("div", { class: "sec" }, "On the server", h("span", { class: "why" }, "teammates' branches")),
+          ...((S.showServer || S.query) ? server.map((b) => branchRow(b, n++)) : []),
+          !S.showServer && !S.query && server.length > 0 && h("button", { class: "more", onclick: () => { S.showServer = true; render(); } }, `Show ${server.length} branches that are only on the server`),
+          h("div", { class: "foot" },
+            h("button", { class: "btn small primary", onclick: () => { S.open = S.palette = false; render(); newBranch(); } }, icon("plus", 14), "New branch..."),
+            h("span", { class: "hint" }, h("span", { class: "kbd" }, "Enter"), " switch here  ", h("span", { class: "kbd" }, "Alt Enter"), " new folder"),
+          ),
+        );
+      }
+      function focusFind() {
+        const el = document.querySelector(".picker input.find");
+        el?.focus();
+        el?.setSelectionRange(el.value.length, el.value.length);
+      }
+
+      // ---------- Frame ----------
+
+      function sidebar() {
+        const f = here();
+        const nav = (ic, text, on) => h("a", { class: `nav ${on ? "on" : ""}`, href: "#", onclick: (e) => e.preventDefault() }, icon(ic, 18), h("span", { class: "nav-label grow" }, text));
+        return h("aside", { class: "sidebar" },
+          h("div", { class: "swapper-wrap" },
+            h("div", { class: "swapper", style: "flex-direction: column; align-items: stretch; gap: 0; cursor: default" },
+              h("div", { class: "row gap" },
+                h("span", { class: "project-tile", style: "background: #7a5cd6" }, "M"),
+                h("span", { class: "col grow min0" }, h("span", { class: "strong ellipsis" }, "Marmortal"), h("span", { class: "muted small" }, "UE 5.6")),
+                icon("updown", 16),
+              ),
+              h("button", {
+                class: `where ${S.open ? "open" : ""}`,
+                title: "Branches and folders (Ctrl+K)",
+                onclick: (e) => { e.stopPropagation(); S.open = !S.open; S.query = ""; S.hi = -1; S.showServer = false; render(); focusFind(); },
+              },
+                icon("branch", 15),
+                h("span", { class: "col grow min0" },
+                  h("span", { class: "ellipsis strong", style: "font-size: 13px" }, label(f)),
+                  h("span", { class: "l2" }, icon("folder", 11), h("span", { class: "ellipsis" }, f.main ? "main folder" : f.label)),
+                ),
+                f.changed > 0 && h("span", { class: "tag warn", title: `${f.changed} uncommitted changes` }, String(f.changed)),
+                icon("chevronDown", 14),
+              ),
+            ),
+            S.open && picker(),
+          ),
+          h("nav", { class: "col gap-2" }, nav("launch", "Launch"), nav("git", "Git", true), nav("builds", "Builds"), nav("package", "Package"), nav("tools", "Tools")),
+        );
+      }
+
+      function main() {
+        const f = here();
+        const b = f.branch && branch(f.branch);
+        return h("main", { class: "main" },
+          h("div", { class: "page-head" }, h("div", { class: "col" }, h("h1", {}, "Git"), h("span", { class: "muted" }, `${label(f)} · ${f.main ? "main folder" : `folder ${f.label}`}`))),
+          h("div", { class: "segmented" }, h("button", { class: "seg" }, "Changes"), h("button", { class: "seg on" }, "History"), h("button", { class: "seg" }, "Stashes"), h("button", { class: "seg" }, "Locks")),
+          h("div", { class: `card ${S.flash ? "flash" : ""}` },
+            ...(b && b.ahead ? Array.from({ length: Math.min(b.ahead, 6) }, (_, i) => h("div", { class: "fake-row" }, icon("git", 14), `Commit ${b.ahead - i} on ${f.branch}`, h("span", { class: "when" }, i ? `${i * 2}h ago` : ago(b.last)))) : [h("div", { class: "fake-row muted" }, `No commits that aren't on ${BASE}.`)]),
+          ),
+        );
+      }
+
+      function render() {
+        const frame = document.getElementById("frame");
+        frame.replaceChildren(sidebar(), main(), ...(S.palette ? [h("div", { class: "palette-wrap", onmousedown: (e) => { if (e.target === e.currentTarget) { S.palette = false; render(); } } }, picker())] : []));
+      }
+
+      document.addEventListener("keydown", (e) => {
+        if (document.querySelector(".backdrop")) return;
+        if (e.ctrlKey && e.key.toLowerCase() === "k") {
+          e.preventDefault();
+          S.palette = !S.palette;
+          S.open = false;
+          S.query = "";
+          S.hi = 0;
+          render();
+          focusFind();
+        }
+      });
+      document.addEventListener("click", () => { if (S.open) { S.open = false; render(); } });
+      document.getElementById("reset").onclick = () => { reset(); render(); };
+      render();
+    </script>
+  </body>
+</html>

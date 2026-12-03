@@ -19,8 +19,9 @@ if (!script) throw new Error("The mockup has no <script type=\"module\">.");
 
 const work = mkdtempSync(join(tmpdir(), "mockup-"));
 try {
-  const uiPath = join(repo, "src", "ui.ts").replaceAll("\\", "/");
-  writeFileSync(join(work, "entry.js"), script[1].replace('"/src/ui.ts"', JSON.stringify(uiPath)));
+  // The page imports hub modules as "/src/...", which the dev server serves from the repository.
+  const src = join(repo, "src").replaceAll("\\", "/");
+  writeFileSync(join(work, "entry.js"), script[1].replaceAll('"/src/', `"${src}/`));
   const bin = join(repo, "node_modules", ".bin", process.platform === "win32" ? "rolldown.cmd" : "rolldown");
   execFileSync(bin, [join(work, "entry.js"), "-f", "iife", "-p", "browser", "-o", join(work, "bundle.js")], {
     stdio: "inherit",
