@@ -1747,7 +1747,7 @@ fn tray_library_available() -> bool {
     ]
     .iter()
     // SAFETY: these libraries only register GObject types when loaded; Tauri loads the same one.
-    .any(|name| unsafe { libloading::Library::new(name) }.is_ok())
+    .any(|name| unsafe { libloading::Library::new(*name) }.is_ok())
 }
 
 #[cfg(not(target_os = "linux"))]
