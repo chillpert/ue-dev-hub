@@ -388,8 +388,6 @@
               ...(mode === "new" ? [h("span", {}, "Name"), name, h("span", {}, "Starts from"), from] : [h("span", {}, "Branch"), existing]),
               h("span", {}, "Folder"), folder,
               h("span", {}),
-              h("label", { class: "row gap-xs small" }, h("input", { type: "checkbox", checked: true }), "Copy my ue-dev-hub.local.toml into it"),
-              h("span", {}),
               h("label", { class: "row gap-xs small" }, h("input", { type: "checkbox", checked: true }), "Compile and open it in the hub when it's ready"),
             );
           };

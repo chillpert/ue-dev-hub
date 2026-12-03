@@ -2998,7 +2998,7 @@ textarea.invalid {
 			anchor
 		};
 	}
-	// ../../../CHILLP~1/AppData/Local/Temp/mockup-TlnVs4/entry.js
+	// ../../../CHILLP~1/AppData/Local/Temp/mockup-PX8SHP/entry.js
 	const NOW = Date.now();
 	const min = (m) => NOW - m * 6e4;
 	const BASE = "develop";
@@ -3205,28 +3205,48 @@ textarea.invalid {
 	}
 	function blockedSwitch(name) {
 		const f = here();
-		modal((close) => h("div", {
-			class: "card",
-			style: "width: 520px"
-		}, h("h2", {}, `Switch to ${name}?`), h("p", { class: "muted" }, `This folder has ${f.changed} uncommitted changes on ${label(f)}. Switching here would mix them into ${name}.`), h("div", { class: "choice-cards" }, h("button", {
-			class: "choice-card",
-			onclick: () => {
+		const was = label(f);
+		modal((close) => {
+			let pick = "stash";
+			const stashName = h("input", {
+				type: "text",
+				value: was,
+				"aria-label": "Stash name"
+			});
+			const stashRow = h("div", { class: "form-grid" }, h("span", {}, "Stash name"), h("div", { class: "col gap-xs" }, stashName, h("span", { class: "muted small" }, "Shows on the Stashes tab, so you can find it again.")));
+			const cards = h("div", { class: "choice-cards" });
+			const go = h("button", { class: "btn primary" });
+			const card = (id, ic, title, text) => h("button", {
+				class: `choice-card ${pick === id ? "on" : ""}`,
+				onclick: () => {
+					pick = id;
+					draw();
+				}
+			}, h("span", { class: "t" }, icon(ic, 16), title), h("span", { class: "d" }, text));
+			const draw = () => {
+				cards.replaceChildren(card("stash", "box", "Stash them, then switch", `Set aside, to bring back on ${was} later.`), card("folder", "folder", "Open it in a new folder", `Your changes stay here on ${was}. Both are open at once.`));
+				stashRow.hidden = pick !== "stash";
+				go.textContent = pick === "stash" ? "Stash and switch" : "Open in a new folder...";
+				if (pick === "stash") stashName.focus();
+			};
+			go.onclick = () => {
 				close();
-				openInNewFolder(name);
-			}
-		}, h("span", { class: "t" }, icon("folder", 16), "Open it in a new folder"), h("span", { class: "d" }, `Your changes stay here on ${label(f)}. Both are open at once.`)), h("button", {
-			class: "choice-card",
-			onclick: () => {
-				close();
-				const n = f.changed, was = label(f);
+				if (pick === "folder") return openInNewFolder(name);
+				const n = f.changed;
+				const stashLabel = stashName.value.trim() || was;
 				f.changed = 0;
 				switchHere(name);
-				toast(`Stashed ${n} changes from ${was}, then switched`);
-			}
-		}, h("span", { class: "t" }, icon("box", 16), "Stash them, then switch"), h("span", { class: "d" }, "Set aside on the Stashes tab, to bring back later."))), h("div", { class: "actions end" }, h("button", {
-			class: "btn",
-			onclick: () => close()
-		}, "Cancel"))), void 0);
+				toast(`Stashed ${n} changes as "${stashLabel}", then switched to ${name}`);
+			};
+			draw();
+			return h("div", {
+				class: "card",
+				style: "width: 540px"
+			}, h("h2", {}, `Switch to ${name}?`), h("p", { class: "muted" }, `This folder has ${f.changed} uncommitted changes on ${was}. Switching here would carry them over to ${name}.`), cards, stashRow, h("div", { class: "actions end" }, h("button", {
+				class: "btn",
+				onclick: () => close()
+			}, "Cancel"), go));
+		}, void 0);
 	}
 	function openInNewFolder(name, fresh = false) {
 		S.open = S.palette = false;
@@ -3241,9 +3261,6 @@ textarea.invalid {
 				class: "card",
 				style: "width: 560px"
 			}, h("h2", {}, `Open ${name} in a new folder`), h("div", { class: "explain" }, icon("folder", 16), h("span", {}, `A second copy of Marmortal on disk, with ${name} open in it. It shares history and downloaded files with your other folders, but has its own Content, Binaries and Saved: expect a full compile and several GB. Git calls this a worktree.`)), h("div", { class: "form-grid" }, h("span", {}, "Folder"), path, h("span", {}), h("label", { class: "row gap-xs small" }, h("input", {
-				type: "checkbox",
-				checked: true
-			}), "Copy my ue-dev-hub.local.toml"), h("span", {}), h("label", { class: "row gap-xs small" }, h("input", {
 				type: "checkbox",
 				checked: true
 			}), "Compile it in the background")), h("div", { class: "actions end" }, h("button", {
@@ -3536,6 +3553,7 @@ textarea.invalid {
 					focusFind();
 					e.preventDefault();
 				} else if (e.key === "Enter" && flat[S.hi]) {
+					e.preventDefault();
 					const [k, x] = flat[S.hi];
 					if (k === "f") jump(x);
 					else if (e.altKey) openInNewFolder(x.name);

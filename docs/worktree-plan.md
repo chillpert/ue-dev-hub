@@ -70,8 +70,8 @@ name), with a badge for uncommitted changes. Clicking it (or `Ctrl+K` anywhere) 
 
 | Action | Where | What happens |
 | --- | --- | --- |
-| Switch here | branch not open | Refused while Unreal Editor runs from this folder. With uncommitted changes, asks: open it in a new folder instead, or stash and switch. |
-| Open in a new folder | branch not open | Dialog: folder path (default `<repo>.folders/<name>`), copy `ue-dev-hub.local.toml`, compile in the background. Then goes there. |
+| Switch here | branch not open | Refused while Unreal Editor runs from this folder. With uncommitted changes, asks: stash them and switch (the stash gets a name, the current branch's by default, and can be renamed in the dialog), or open the branch in a new folder instead. |
+| Open in a new folder | branch not open | Dialog: folder path (default `<repo>.folders/<name>`), compile in the background. Then goes there. Nothing is copied: a folder without its own `ue-dev-hub.local.toml` uses the main folder's. |
 | Go there | open row | Retargets the hub to that folder. |
 | New branch | picker footer | Name (prefix chips), starts from (base or current), and **where**: "In this folder" (uncommitted changes come along) or "In a new folder" (this folder stays as it is). Defaults to a new folder when this one has uncommitted changes. |
 | Remove folder | open row, not the main folder | Deletes the folder; the branch and its commits stay and can be opened again. Refused while its editor runs; warns about uncommitted changes and recent Claude activity. A detached folder's commit is kept as a restore point. |
@@ -192,3 +192,8 @@ changed `ue-dev-hub.toml`; compare and reload only then).
 4. The overview was prototyped three ways in `mockups/worktrees.html`; the sidebar picker won, and grew into
    one picker for branches and folders (see above).
 5. Prefs are shared across all worktrees of a project.
+6. One picker for branches and folders, as in `mockups/branches.html`: the word on screen is "folder",
+   clicking a branch that isn't open switches this folder, new folders go next to the project
+   (`<repo>.folders/<name>`), and the Git addon's branch drop-down opens the same picker.
+7. Stashing before a switch asks for a name, with the current branch's name filled in.
+8. New folders copy nothing. The local config falls back to the main folder's file.
