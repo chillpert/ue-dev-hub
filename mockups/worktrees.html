@@ -1,0 +1,494 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="/src/styles.css" />
+    <title>Worktrees mockup</title>
+    <style>
+      html, body { height: auto; }
+      body { padding: 16px; }
+      .mock-bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 14px; }
+      .mock-note { color: var(--muted); font-size: 13px; max-width: 760px; }
+      .stage { border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
+      .frame { display: flex; height: 860px; background: var(--bg); }
+      .frame .sidebar { overflow: visible; }
+      .frame .main { overflow-y: auto; }
+
+      .wt-line { display: flex; align-items: center; gap: 6px; width: 100%; margin-top: 6px; padding: 6px 8px; border-radius: 8px; border: 1px solid transparent; background: none; color: var(--text-2); font: inherit; font-size: 12.5px; cursor: pointer; text-align: left; }
+      .wt-line:hover, .wt-line.open { border-color: var(--border-strong); background: #151922; }
+      .wt-line .grow { min-width: 0; }
+      .kbd { font: 11px var(--mono); padding: 1px 5px; border-radius: 4px; border: 1px solid var(--border-strong); color: var(--muted); white-space: nowrap; }
+
+      .wt-menu { position: absolute; z-index: 30; left: 0; top: calc(100% + 6px); width: 420px; background: #151922; border: 1px solid var(--border-strong); border-radius: 10px; box-shadow: 0 12px 40px rgba(0,0,0,.5); padding: 6px; display: flex; flex-direction: column; gap: 2px; }
+      .wt-menu input, .palette input { width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--sunken); color: var(--text); font: inherit; margin-bottom: 4px; }
+      .wt-item { display: grid; grid-template-columns: 16px minmax(0,1fr) auto; gap: 10px; align-items: center; padding: 8px; border-radius: 8px; cursor: pointer; }
+      .wt-item:hover, .wt-item.on, .wt-item.hi { background: var(--nav-on); }
+      .wt-item .t { display: flex; gap: 6px; align-items: center; min-width: 0; }
+      .wt-item .s { color: var(--muted); font-size: 12px; display: flex; gap: 10px; flex-wrap: wrap; }
+      .wt-item .r { color: var(--muted); font-size: 12px; text-align: right; white-space: nowrap; }
+      .wt-foot { display: flex; gap: 6px; border-top: 1px solid var(--border-soft); margin-top: 4px; padding-top: 6px; }
+      .wt-foot button { flex: 1; }
+
+      .tag { font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--neutral-pill); color: var(--text-2); white-space: nowrap; }
+      .tag.claude { background: #2a2140; color: #c8b4ff; }
+      .tag.main { background: var(--accent-soft); color: var(--link); }
+      .tag.warn { background: var(--warn-pill); color: var(--warn-pill-text); }
+      .tag.ok { background: var(--ok-pill); color: var(--ok-pill-text); }
+      .editor-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); display: inline-block; flex-shrink: 0; }
+      .num { font-variant-numeric: tabular-nums; }
+      .ahead { color: var(--ok-pill-text); } .behind { color: var(--warn-pill-text); }
+
+      .wt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(440px, 1fr)); gap: 16px; align-items: start; }
+      .wt-card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }
+      .wt-card.current { border-color: var(--accent-line); }
+      .wt-card h3 { font-size: 15px; font-weight: 600; display: flex; gap: 8px; align-items: center; min-width: 0; }
+      .wt-stats { display: flex; gap: 16px; font-size: 13px; color: var(--text-2); flex-wrap: wrap; }
+      .wt-stats span { display: flex; gap: 6px; align-items: center; }
+      .wt-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+      .peek { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; border-top: 1px solid var(--border-soft); padding-top: 12px; }
+      .peek h4 { font-size: 11.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--faint); font-weight: 600; margin-bottom: 6px; }
+      .peek .ln { display: flex; gap: 8px; align-items: center; font-size: 12.5px; padding: 3px 0; min-width: 0; }
+      .peek .k { width: 16px; height: 16px; border-radius: 4px; display: grid; place-items: center; font-size: 10px; font-weight: 700; background: var(--warn-pill); color: var(--warn-pill-text); flex-shrink: 0; }
+      .peek .k.A { background: var(--ok-pill); color: var(--ok-pill-text); }
+      .peek .k.D { background: var(--error-bg); color: var(--error); }
+
+      .palette-wrap { position: absolute; inset: 0; background: rgba(0,0,0,.45); display: flex; justify-content: center; padding-top: 110px; z-index: 40; }
+      .palette { width: 560px; max-height: 520px; background: #151922; border: 1px solid var(--border-strong); border-radius: 12px; box-shadow: 0 20px 60px rgba(0,0,0,.6); padding: 8px; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; align-self: flex-start; }
+      .palette .hint { color: var(--faint); font-size: 12px; padding: 6px 8px 2px; display: flex; gap: 12px; }
+
+      .fake-tabs { display: flex; gap: 4px; }
+      .seg { gap: 6px; } .seg-n { color: var(--muted); font-weight: 400; }
+      .fake-row { display: flex; gap: 10px; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--border-soft); font-size: 13px; }
+      .fake-row .when { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
+      .switch-flash { animation: flash .6s ease-out; }
+      @keyframes flash { from { background: var(--accent-soft); } to { background: transparent; } }
+      .rel { position: relative; }
+      .widget-peek .peek { grid-template-columns: 1fr; }
+      .widget-row { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--border-soft); }
+      .form-grid { display: grid; grid-template-columns: max-content 1fr; gap: 10px 14px; align-items: center; font-size: 13.5px; }
+      .form-grid input, .form-grid select { padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--sunken); color: var(--text); font: inherit; }
+    </style>
+  </head>
+  <body>
+    <div class="mock-bar">
+      <div class="segmented" id="variant"></div>
+      <span class="mock-note" id="note"></span>
+    </div>
+    <div class="stage"><div class="frame rel" id="frame"></div></div>
+    <script type="module">
+      import { h, icon, modal } from "/src/ui.ts";
+
+      const NOW = Date.now();
+      const min = (m) => NOW - m * 60000;
+      // Marmortal's real worktrees, with made-up numbers.
+      const WT = [
+        { folder: "Marmortal", path: "C:/Users/chillpert/Repos/Marmortal", branch: "feat/bp-migration", main: true, changed: 3, ahead: 12, behind: 4, last: min(95), built: true, editor: true,
+          files: [["M", "Content/Blueprints/BP_Door.uasset"], ["M", "Source/Marmortal/MarDoor.cpp"], ["A", "Content/Blueprints/BP_DoorFrame.uasset"]],
+          commits: [["Move door logic from Blueprint to C++", "1h"], ["Port interaction prompts", "3h"], ["Add MarDoor base class", "yesterday"]] },
+        { folder: "level-path-progress", path: ".claude/worktrees/level-path-progress", branch: "feat/level-path-progress", claude: true, changed: 14, ahead: 6, behind: 0, last: min(4), built: true,
+          files: [["M", "Source/Marmortal/LevelPath.cpp"], ["M", "Source/Marmortal/LevelPath.h"], ["A", "Source/Marmortal/PathProgressWidget.cpp"], ["M", "Content/UI/WBP_PathProgress.uasset"], ["D", "Content/UI/WBP_OldProgress.uasset"]],
+          commits: [["Track path progress per level section", "4m"], ["Add progress widget", "38m"], ["Save progress to the slot", "2h"]] },
+        { folder: "rungoyle-walk", path: ".claude/worktrees/rungoyle-walk", branch: "feat/rungoyle-walk", claude: true, changed: 0, ahead: 3, behind: 9, last: min(60 * 26), built: true,
+          files: [], commits: [["Blend walk cycle with the slope", "yesterday"], ["Tune rungoyle stride length", "yesterday"], ["Add walk anim set", "2d"]] },
+        { folder: "asset-naming-validator", path: ".claude/worktrees/asset-naming-validator", branch: "feat/asset-naming-validator", claude: true, changed: 2, ahead: 5, behind: 1, last: min(20), built: false,
+          files: [["M", "Source/MarmortalEditor/NamingValidator.cpp"], ["A", "Config/DefaultNamingRules.ini"]], commits: [["Validate prefixes on save", "20m"], ["Read rules from config", "1h"]] },
+        { folder: "lfs-lock-manager", path: ".claude/worktrees/lfs-lock-manager", branch: "feat/asset-locks", claude: true, changed: 0, ahead: 0, behind: 22, last: min(60 * 24 * 5), built: true, files: [], commits: [] },
+        { folder: "engine-docs", path: ".claude/worktrees/engine-docs", branch: "wip/engine-docs", claude: true, changed: 1, ahead: 2, behind: 0, last: min(60 * 5), built: false,
+          files: [["M", "Docs/Engine/Rendering.md"]], commits: [["Document the lighting pipeline", "5h"], ["Start engine docs", "6h"]] },
+        { folder: "aggro-test-crash-bbf79c", path: ".claude/worktrees/aggro-test-crash-bbf79c", branch: null, sha: "f8ff3fa", claude: true, changed: 0, ahead: 0, behind: 0, last: min(60 * 30), built: true, files: [], commits: [] },
+        { folder: "Marmortal-asset-naming-ci", path: "C:/Users/chillpert/Repos/Marmortal-asset-naming-ci", branch: "fix/asset-naming-rules-link", changed: 0, ahead: 1, behind: 0, last: min(60 * 50), built: false, files: [], commits: [["Fix the rules link in the CI message", "2d"]] },
+      ];
+
+      const VARIANTS = {
+        picker: ["Sidebar picker", "Click the branch line under the project, or press Ctrl+K anywhere. Ctrl+Alt+Left/Right step through worktrees. The Git page stays on the same tab when you switch: only its data changes."],
+        page: ["Worktrees page", "A sidebar entry. One card per worktree, peek at changes and commits without switching, launch or compile any of them. New and Remove live here."],
+        widget: ["Home widget", "On the Launch screen: only the other worktrees that have changes or new commits, sorted by activity. Hidden when there are none."],
+      };
+      const S = { variant: "picker", current: 0, menuOpen: false, filter: "", palette: false, paletteQuery: "", hi: 0, screen: "git", tab: "history", expanded: new Set([1]), pageFilter: "all", flash: false };
+
+      const label = (w) => w.branch ?? `detached at ${w.sha}`;
+      function ago(t) {
+        const m = Math.round((NOW - t) / 60000);
+        if (m < 60) return `${m}m ago`;
+        if (m < 60 * 24) return `${Math.round(m / 60)}h ago`;
+        return `${Math.round(m / 1440)}d ago`;
+      }
+      const tags = (w, compact = false) => [
+        w.main && h("span", { class: "tag main" }, "Main"),
+        w.claude && h("span", { class: "tag claude" }, "Claude"),
+        !w.branch && h("span", { class: "tag warn" }, "Detached"),
+        !compact && !w.built && h("span", { class: "tag warn" }, "Not built"),
+        w.editor && h("span", { class: "editor-dot", title: "Unreal Editor is open from this worktree" }),
+      ];
+      const aheadBehind = (w) =>
+        h("span", { class: "num", title: "Commits ahead of / behind develop" }, h("span", { class: "ahead" }, `↑${w.ahead}`), " ", h("span", { class: "behind" }, `↓${w.behind}`));
+      const sorted = () => [...WT.keys()].sort((a, b) => (WT[a].main ? -1 : WT[b].main ? 1 : WT[b].last - WT[a].last));
+      const matches = (w, q) => !q || [w.folder, w.branch ?? "", w.sha ?? ""].some((s) => s.toLowerCase().includes(q.toLowerCase()));
+
+      function switchTo(i) {
+        S.current = i;
+        S.menuOpen = false;
+        S.palette = false;
+        S.flash = true;
+        render();
+        S.flash = false;
+      }
+
+      // ---------- Sidebar ----------
+
+      function worktreeItem(i, { hi = false, onPick }) {
+        const w = WT[i];
+        return h(
+          "div",
+          { class: `wt-item ${i === S.current ? "on" : ""} ${hi ? "hi" : ""}`, onclick: onPick, title: w.path },
+          i === S.current ? icon("check", 14) : h("span"),
+          h(
+            "div",
+            { class: "col min0" },
+            h("span", { class: "t" }, h("span", { class: "ellipsis strong" }, label(w)), ...tags(w, true)),
+            h("span", { class: "s" }, h("span", { class: "ellipsis" }, w.folder), w.changed ? h("span", {}, `${w.changed} changed`) : null, !w.built && h("span", { class: "warn-text" }, "not built")),
+          ),
+          h("div", { class: "r col" }, aheadBehind(w), h("span", {}, ago(w.last))),
+        );
+      }
+
+      function pickerMenu() {
+        const list = sorted().filter((i) => matches(WT[i], S.filter));
+        const input = h("input", {
+          placeholder: "Filter worktrees",
+          value: S.filter,
+          oninput: (e) => { S.filter = e.target.value; render(); document.querySelector(".wt-menu input")?.focus(); },
+        });
+        return h(
+          "div",
+          { class: "wt-menu", onclick: (e) => e.stopPropagation() },
+          input,
+          ...list.map((i) => worktreeItem(i, { onPick: () => switchTo(i) })),
+          h(
+            "div",
+            { class: "wt-foot" },
+            h("button", { class: "btn small", onclick: () => { S.menuOpen = false; newWorktreeDialog(); } }, icon("plus", 14), "New worktree..."),
+            h("button", { class: "btn small", onclick: () => { S.menuOpen = false; S.variant = "page"; S.screen = "worktrees"; render(); } }, "Manage worktrees"),
+          ),
+        );
+      }
+
+      function sidebar() {
+        const w = WT[S.current];
+        const nav = (id, ic, text, extra) =>
+          h("a", { class: `nav ${S.screen === id ? "on" : ""}`, href: "#", onclick: (e) => { e.preventDefault(); S.screen = id; render(); } }, icon(ic, 18), h("span", { class: "nav-label grow" }, text), extra);
+        return h(
+          "aside",
+          { class: "sidebar" },
+          h(
+            "div",
+            { class: "swapper-wrap" },
+            h(
+              "div",
+              { class: "swapper", style: "flex-direction: column; align-items: stretch; gap: 0; cursor: default" },
+              h(
+                "div",
+                { class: "row gap" },
+                h("span", { class: "project-tile", style: "background: #7a5cd6" }, "M"),
+                h("span", { class: "col grow min0" }, h("span", { class: "strong ellipsis" }, "Marmortal"), h("span", { class: "muted small" }, "UE 5.6 · 8 worktrees")),
+                icon("updown", 16),
+              ),
+              S.variant === "picker"
+                ? h(
+                    "button",
+                    { class: `wt-line ${S.menuOpen ? "open" : ""}`, title: "Switch worktree (Ctrl+K)", onclick: (e) => { e.stopPropagation(); S.menuOpen = !S.menuOpen; S.filter = ""; render(); document.querySelector(".wt-menu input")?.focus(); } },
+                    icon("branch", 13),
+                    h("span", { class: "col grow" }, h("span", { class: "ellipsis" }, label(w)), h("span", { class: "muted ellipsis", style: "font-size: 11.5px" }, w.main ? "main folder" : w.folder)),
+                    w.claude && h("span", { class: "tag claude" }, "Claude"),
+                    h("span", { class: "kbd" }, "Ctrl K"),
+                  )
+                : h("div", { class: "wt-line", style: "cursor: default" }, icon("branch", 13), h("span", { class: "ellipsis grow" }, `${label(w)}`), w.claude && h("span", { class: "tag claude" }, "Claude")),
+            ),
+            S.menuOpen && pickerMenu(),
+          ),
+          h(
+            "nav",
+            { class: "col gap-2" },
+            nav("launch", "launch", "Launch"),
+            S.variant === "page" && nav("worktrees", "branch", "Worktrees", h("span", { class: "muted small" }, String(WT.length))),
+            nav("git", "git", "Git"),
+            nav("builds", "builds", "Builds"),
+            nav("package", "package", "Package"),
+            nav("tools", "tools", "Tools"),
+          ),
+        );
+      }
+
+      // ---------- Screens ----------
+
+      function gitScreen() {
+        const w = WT[S.current];
+        const tab = (id, text, n) => h("button", { class: `seg ${S.tab === id ? "on" : ""}`, onclick: () => { S.tab = id; render(); } }, text, n !== undefined && h("span", { class: "seg-n" }, String(n)));
+        const rows =
+          S.tab === "history"
+            ? (w.commits.length ? w.commits : [["No commits that aren't on develop", ""]]).map(([t, when]) => h("div", { class: "fake-row" }, icon("git", 14), t, h("span", { class: "when" }, when)))
+            : w.files.length
+              ? w.files.map(([k, p]) => h("div", { class: "fake-row" }, h("span", { class: "tag" }, k), h("span", { class: "mono small" }, p)))
+              : [h("div", { class: "fake-row muted" }, "No uncommitted changes.")];
+        return h(
+          "div",
+          { class: "col gap" },
+          h("div", { class: "page-head" }, h("div", { class: "col" }, h("h1", {}, "Git"), h("span", { class: "muted" }, `${label(w)} · ${w.main ? "main folder" : w.folder}`))),
+          h("div", { class: "segmented fake-tabs" }, tab("changes", "Changes", w.changed), tab("history", "History"), tab("stashes", "Stashes"), tab("locks", "Locks")),
+          h("div", { class: `card ${S.flash ? "switch-flash" : ""}` }, ...rows),
+        );
+      }
+
+      function peek(w) {
+        const ln = (k, p) => h("div", { class: "ln" }, h("span", { class: `k ${k}` }, k), h("span", { class: "ellipsis mono" }, p));
+        return h(
+          "div",
+          { class: "peek" },
+          h("div", { class: "col min0" }, h("h4", {}, `Changed files (${w.changed})`), ...(w.files.length ? w.files.slice(0, 5).map(([k, p]) => ln(k, p)) : [h("span", { class: "muted small" }, "None")])),
+          h("div", { class: "col min0" }, h("h4", {}, "Not on develop"), ...(w.commits.length ? w.commits.slice(0, 5).map(([t, when]) => h("div", { class: "ln" }, h("span", { class: "ellipsis grow" }, t), h("span", { class: "muted nowrap" }, when))) : [h("span", { class: "muted small" }, "None")])),
+        );
+      }
+
+      function actions(i, small = true) {
+        const w = WT[i];
+        const b = (ic, text, fn, cls = "") => h("button", { class: `btn ${small ? "small" : ""} ${cls}`, onclick: fn }, icon(ic, 14), text);
+        return h(
+          "div",
+          { class: "wt-actions" },
+          i !== S.current && b("chevronRight", "Open here", () => switchTo(i), "primary"),
+          w.editor ? b("monitor", "Bring editor to front", () => {}) : b("launch", w.built ? "Launch" : "Compile & launch", () => {}),
+          b("code", "IDE", () => {}),
+          b("terminal", "Terminal", () => {}),
+          b("folder", "Reveal", () => {}),
+          !w.main && h("button", { class: "icon-btn", title: "Remove worktree...", onclick: () => removeDialog(i) }, icon("trash", 15)),
+        );
+      }
+
+      function worktreesScreen() {
+        const filters = { all: "All", changed: "With changes", claude: "Claude" };
+        const list = sorted().filter((i) => S.pageFilter === "all" || (S.pageFilter === "changed" ? WT[i].changed > 0 || WT[i].ahead > 0 : WT[i].claude));
+        return h(
+          "div",
+          { class: "col gap" },
+          h(
+            "div",
+            { class: "page-head" },
+            h("div", { class: "col" }, h("h1", {}, "Worktrees"), h("span", { class: "muted" }, "Every checkout of Marmortal on this computer. develop is the base.")),
+            h("div", { class: "row gap" },
+              h("div", { class: "segmented" }, ...Object.entries(filters).map(([id, t]) => h("button", { class: `seg ${S.pageFilter === id ? "on" : ""}`, onclick: () => { S.pageFilter = id; render(); } }, t))),
+              h("button", { class: "btn primary", onclick: newWorktreeDialog }, icon("plus", 16), "New worktree"),
+            ),
+          ),
+          h(
+            "div",
+            { class: "wt-grid" },
+            ...list.map((i) => {
+              const w = WT[i];
+              const open = S.expanded.has(i);
+              return h(
+                "div",
+                { class: `wt-card ${i === S.current ? "current" : ""}` },
+                h("div", { class: "row gap between" },
+                  h("h3", {}, icon("branch", 15), h("span", { class: "ellipsis" }, label(w)), ...tags(w)),
+                  i === S.current && h("span", { class: "muted small nowrap" }, "Open in the hub"),
+                ),
+                h("div", { class: "muted small ellipsis mono", title: w.path }, w.path),
+                h("div", { class: "wt-stats" },
+                  h("span", {}, icon("file", 14), `${w.changed} changed`),
+                  h("span", {}, aheadBehind(w)),
+                  h("span", {}, icon("clock", 14), `last change ${ago(w.last)}`),
+                  w.editor && h("span", {}, h("span", { class: "editor-dot" }), "Editor open"),
+                ),
+                actions(i),
+                h("button", { class: "link-btn small", style: "align-self: flex-start", onclick: () => { open ? S.expanded.delete(i) : S.expanded.add(i); render(); } }, open ? "Hide details" : "Show changes and commits"),
+                open && peek(w),
+              );
+            }),
+          ),
+        );
+      }
+
+      function launchScreen() {
+        const w = WT[S.current];
+        const others = sorted().filter((i) => i !== S.current && (WT[i].changed > 0 || WT[i].ahead > 0) && NOW - WT[i].last < 3 * 86400000);
+        const hero = h(
+          "div",
+          { class: "card launch" },
+          h("div", { class: "row gap between" }, h("div", { class: "col" }, h("h2", {}, "Ready to launch"), h("span", { class: "muted" }, `${label(w)} · ${w.main ? "main folder" : `worktree ${w.folder}`}`)), w.claude && h("span", { class: "tag claude" }, "Claude worktree")),
+          h("div", { class: "row gap" }, h("button", { class: "btn hero" }, icon("launch", 20), "Update & Launch"), h("button", { class: "btn hero-2" }, "Launch only")),
+        );
+        const editorElsewhere = WT.find((x, i) => x.editor && i !== S.current);
+        const notice =
+          editorElsewhere &&
+          h("div", { class: "banner warn" }, icon("monitor", 16), h("span", { class: "grow" }, `Unreal Editor is open from ${editorElsewhere.main ? "the main folder" : editorElsewhere.folder} (${label(editorElsewhere)}).`), h("button", { class: "btn small", onclick: () => switchTo(WT.indexOf(editorElsewhere)) }, "Go there"));
+        const widget =
+          others.length > 0 &&
+          h(
+            "div",
+            { class: "card" },
+            h("div", { class: "row between" }, h("h2", {}, "Other worktrees"), h("button", { class: "link-btn small", onclick: () => { S.variant = "page"; S.screen = "worktrees"; render(); } }, `All ${WT.length}`)),
+            ...others.map((i) => {
+              const o = WT[i];
+              const open = S.expanded.has(i);
+              return h(
+                "div",
+                { class: "col" },
+                h(
+                  "div",
+                  { class: "widget-row" },
+                  h("div", { class: "col min0", style: "cursor: pointer", onclick: () => { open ? S.expanded.delete(i) : S.expanded.add(i); render(); } },
+                    h("span", { class: "row gap-xs" }, icon(open ? "chevronDown" : "chevronRight", 14), h("span", { class: "strong ellipsis" }, label(o)), ...tags(o)),
+                    h("span", { class: "muted small", style: "padding-left: 20px" }, `${o.folder} · ${o.changed} changed · `, aheadBehind(o), ` · ${ago(o.last)}`),
+                  ),
+                  h("div", { class: "row gap-xs" },
+                    h("button", { class: "btn small", onclick: () => switchTo(i) }, "Open"),
+                    h("button", { class: "btn small", title: o.built ? "Launch Unreal Editor from this worktree" : "Compile, then launch" }, icon("launch", 14), o.built ? "Launch" : "Compile"),
+                  ),
+                ),
+                open && h("div", { class: "widget-peek" }, peek(o)),
+              );
+            }),
+          );
+        return h(
+          "div",
+          { class: "col gap" },
+          h("div", { class: "page-head" }, h("h1", {}, "Launch")),
+          notice,
+          h("div", { style: "display: grid; grid-template-columns: minmax(0, 3fr) minmax(360px, 2fr); gap: 20px; align-items: start" },
+            h("div", { class: "col gap" }, hero, h("div", { class: "card" }, h("h2", {}, "New on develop"), h("span", { class: "muted" }, `${w.behind} commits you don't have yet.`))),
+            h("div", { class: "col gap" }, S.variant === "widget" ? widget || h("div", { class: "card muted" }, "No other worktree has changes.") : h("div", { class: "card muted" }, "Your branch, uncommitted changes, ...")),
+          ),
+        );
+      }
+
+      function placeholder(name) {
+        return h("div", { class: "col gap" }, h("h1", {}, name), h("div", { class: "card muted" }, `${name} for ${label(WT[S.current])}.`));
+      }
+
+      // ---------- Dialogs ----------
+
+      function newWorktreeDialog() {
+        const branches = ["develop", "feat/bp-migration", "feat/rungoyle-walk", "fix/door-hinge", "feat/level-path-progress"];
+        const used = new Set(WT.map((w) => w.branch));
+        modal((close) => {
+          let mode = "new";
+          const name = h("input", { value: "feat/", placeholder: "feat/my-change" });
+          const from = h("select", {}, ...["develop", "feat/bp-migration"].map((b) => h("option", {}, b)));
+          const existing = h("select", {}, ...branches.map((b) => h("option", { disabled: used.has(b) }, used.has(b) ? `${b}  (open in another worktree)` : b)));
+          const folder = h("input", { value: "C:/Users/chillpert/Repos/Marmortal.worktrees/my-change" });
+          const body = h("div", { class: "form-grid" });
+          const draw = () => {
+            body.replaceChildren(
+              h("span", {}, "Branch"),
+              h("div", { class: "segmented" },
+                h("button", { class: `seg ${mode === "new" ? "on" : ""}`, onclick: () => { mode = "new"; draw(); } }, "New branch"),
+                h("button", { class: `seg ${mode === "existing" ? "on" : ""}`, onclick: () => { mode = "existing"; draw(); } }, "Existing branch"),
+              ),
+              ...(mode === "new" ? [h("span", {}, "Name"), name, h("span", {}, "Starts from"), from] : [h("span", {}, "Branch"), existing]),
+              h("span", {}, "Folder"), folder,
+              h("span", {}),
+              h("label", { class: "row gap-xs small" }, h("input", { type: "checkbox", checked: true }), "Copy my ue-dev-hub.local.toml into it"),
+              h("span", {}),
+              h("label", { class: "row gap-xs small" }, h("input", { type: "checkbox", checked: true }), "Compile and open it in the hub when it's ready"),
+            );
+          };
+          draw();
+          return h("div", { class: "card", style: "width: 560px" },
+            h("h2", {}, "New worktree"),
+            h("p", { class: "muted small" }, "A second checkout of Marmortal with its own branch. It shares history and LFS files with the others, but has its own Content, Binaries and Saved, so expect a full compile and several GB on disk."),
+            body,
+            h("div", { class: "actions end" }, h("button", { class: "btn", onclick: () => close() }, "Cancel"), h("button", { class: "btn primary", onclick: () => close() }, "Create worktree")),
+          );
+        }, undefined);
+      }
+
+      function removeDialog(i) {
+        const w = WT[i];
+        const blockers = [
+          w.editor && "Unreal Editor is open from it. Close it first.",
+        ].filter(Boolean);
+        const warnings = [
+          w.changed > 0 && `${w.changed} uncommitted changes will be lost.`,
+          w.claude && w.last > NOW - 3600000 && "Claude changed files here in the last hour; a session may still be working in it.",
+        ].filter(Boolean);
+        modal((close) =>
+          h("div", { class: "card", style: "width: 520px" },
+            h("h2", {}, `Remove worktree ${w.folder}?`),
+            h("p", { class: "muted small" }, `Deletes the folder ${w.path}. The branch ${label(w)} stays${w.ahead ? `, with its ${w.ahead} commits` : ""}.`),
+            ...blockers.map((t) => h("div", { class: "banner error" }, icon("alert", 16), t)),
+            ...warnings.map((t) => h("div", { class: "banner warn" }, icon("alert", 16), t)),
+            h("label", { class: "row gap-xs small" }, h("input", { type: "checkbox" }), `Also delete the branch ${label(w)} (kept as a restore point)`),
+            h("div", { class: "actions end" }, h("button", { class: "btn", onclick: () => close() }, "Cancel"), h("button", { class: "btn danger", disabled: blockers.length > 0, onclick: () => close() }, "Remove")),
+          ), undefined);
+      }
+
+      // ---------- Quick switcher ----------
+
+      function palette() {
+        const list = sorted().filter((i) => matches(WT[i], S.paletteQuery));
+        S.hi = Math.min(S.hi, Math.max(0, list.length - 1));
+        return h(
+          "div",
+          { class: "palette-wrap", onmousedown: (e) => { if (e.target === e.currentTarget) { S.palette = false; render(); } } },
+          h("div", { class: "palette" },
+            h("input", {
+              placeholder: "Switch to a worktree: branch or folder",
+              value: S.paletteQuery,
+              oninput: (e) => { S.paletteQuery = e.target.value; S.hi = 0; render(); focusPalette(); },
+              onkeydown: (e) => {
+                if (e.key === "ArrowDown") { S.hi = Math.min(S.hi + 1, list.length - 1); render(); focusPalette(); e.preventDefault(); }
+                else if (e.key === "ArrowUp") { S.hi = Math.max(S.hi - 1, 0); render(); focusPalette(); e.preventDefault(); }
+                else if (e.key === "Enter" && list[S.hi] !== undefined) switchTo(list[S.hi]);
+                else if (e.key === "Escape") { S.palette = false; render(); }
+              },
+            }),
+            ...list.map((i, n) => worktreeItem(i, { hi: n === S.hi, onPick: () => switchTo(i) })),
+            h("div", { class: "hint" }, h("span", {}, h("span", { class: "kbd" }, "↑↓"), " choose"), h("span", {}, h("span", { class: "kbd" }, "Enter"), " switch, same screen"), h("span", {}, h("span", { class: "kbd" }, "Ctrl Alt ←→"), " next / previous")),
+          ),
+        );
+      }
+      function focusPalette() {
+        const el = document.querySelector(".palette input");
+        el?.focus();
+        el?.setSelectionRange(el.value.length, el.value.length);
+      }
+
+      document.addEventListener("keydown", (e) => {
+        if (document.querySelector(".backdrop")) return;
+        if (e.ctrlKey && !e.altKey && e.key.toLowerCase() === "k") {
+          e.preventDefault();
+          S.palette = !S.palette;
+          S.paletteQuery = "";
+          S.hi = 0;
+          render();
+          focusPalette();
+        } else if (e.ctrlKey && e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+          e.preventDefault();
+          const order = sorted();
+          const at = order.indexOf(S.current);
+          switchTo(order[(at + (e.key === "ArrowRight" ? 1 : order.length - 1)) % order.length]);
+        }
+      });
+      document.addEventListener("click", () => { if (S.menuOpen) { S.menuOpen = false; render(); } });
+
+      // ---------- Frame ----------
+
+      function render() {
+        const bar = document.getElementById("variant");
+        bar.replaceChildren(...Object.entries(VARIANTS).map(([id, [t]]) =>
+          h("button", { class: `seg ${S.variant === id ? "on" : ""}`, onclick: () => {
+            S.variant = id;
+            S.menuOpen = false;
+            S.screen = id === "picker" ? "git" : id === "page" ? "worktrees" : "launch";
+            render();
+          } }, t)));
+        document.getElementById("note").textContent = VARIANTS[S.variant][1];
+        if (S.screen === "worktrees" && S.variant !== "page") S.screen = "launch";
+        const screens = { git: gitScreen, worktrees: worktreesScreen, launch: launchScreen, builds: () => placeholder("Builds"), package: () => placeholder("Package"), tools: () => placeholder("Tools") };
+        document.getElementById("frame").replaceChildren(sidebar(), h("main", { class: "main" }, screens[S.screen]()), ...(S.palette ? [palette()] : []));
+      }
+      render();
+    </script>
+  </body>
+</html>
