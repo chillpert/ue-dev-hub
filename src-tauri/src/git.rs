@@ -753,7 +753,15 @@ fn backup(
 ) -> Result<String, String> {
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
     let dir = backup_dir(branch);
-    let name = format!("{dir}{stamp}");
+    // A second backup in the same second gets a counter instead of replacing the first, which
+    // may be the one that marks commits already on the server. The counter sorts it as newer.
+    let mut name = format!("{dir}{stamp}");
+    for n in 1.. {
+        if !git(log, project, &["rev-parse", "--verify", "--quiet", &name])?.ok {
+            break;
+        }
+        name = format!("{dir}{stamp}-{n:02}");
+    }
     git_ok(
         log,
         project,
@@ -1464,6 +1472,21 @@ mod tests {
         assert_eq!(
             sh(&work, &["rev-parse", "HEAD"]),
             sh(&work, &["rev-parse", "origin/feat/x"])
+        );
+    }
+
+    #[test]
+    fn backups_in_the_same_second_keep_each_other() {
+        let work = scenario("same-second");
+        let log = Log::none();
+        let p = project(&work);
+        let first = backup(&log, &p, "feat/x", None).unwrap();
+        let second = backup(&log, &p, "feat/x", None).unwrap();
+        assert_ne!(first, second);
+        assert!(
+            git(&log, &p, &["rev-parse", "--verify", "--quiet", &first])
+                .unwrap()
+                .ok
         );
     }
 
