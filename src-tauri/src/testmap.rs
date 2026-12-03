@@ -274,10 +274,10 @@ pub fn start(
         launch_args: opts.launch_args.clone(),
         created_ms: jobs::now_ms(),
         commit: project
-            .git(&["rev-parse", "--short", "HEAD"])
-            .unwrap_or_default()
-            .trim()
-            .to_string(),
+            .vcs()
+            .head(&project)
+            .map(|h| h.short)
+            .unwrap_or_default(),
         branch: project.current_branch().unwrap_or_default(),
         size: 0,
     };

@@ -1,8 +1,9 @@
 # Branches and folders (worktree support): plan
 
-Status: decided 2026-12-03 (see Decisions at the end). Phase 1 is done on `feat/worktrees` in both repos.
+Status: decided 2026-12-03 (see Decisions at the end). Phases 1 and 2 are done on `feat/worktrees`
+(phase 1 in both repos).
 The picker is prototyped in `mockups/branches.html` (`mockups/branches-standalone.html` opens without the
-dev server). Nothing of phases 2 to 6 is built yet.
+dev server). Nothing of phases 3 to 6 is built yet.
 
 Claude Code agents work in linked Git worktrees, each with its own branch (Marmortal has 9 today: the main
 folder, 7 under `.claude/worktrees/`, one sibling folder, one of them on a detached HEAD). The hub should let
@@ -121,7 +122,14 @@ Read-only and small:
   what's new on the server; a commit expands to its message and changed files. No diffs, no graph, no actions
   on commits.
 
-## Version-control layer (phase 2)
+## Version-control layer (phase 2, done)
+
+Built as `src-tauri/src/vcs/`: the `Vcs` trait and the neutral types in `mod.rs`, Git in `git.rs`,
+and a test fake in `fake.rs`. A project gets its version control from `vcs::detect` (always Git today)
+and core code reaches it as `project.vcs()`. Outside `vcs/`, the core runs no Git commands; what's left
+is Git Bash as a terminal choice and the `[git]` settings table.
+
+The plan as written before it was built:
 
 The core's Git calls are spread over `git.rs`, `home.rs`, `project.rs`, `checks.rs`, `package.rs`,
 `report.rs` and `tools.rs`. They move behind one internal interface:

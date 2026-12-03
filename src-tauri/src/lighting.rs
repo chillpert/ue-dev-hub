@@ -177,37 +177,12 @@ fn set_writable(path: &Path, writable: bool) {
     }
 }
 
-/// Files locked by someone else. The server tells which locks are ours (`--verify`), since lock
-/// owners are server accounts that don't have to match the Git user name.
+/// Files locked by someone else.
 fn locked_by_others(log: &Log, project: &Project) -> BTreeSet<String> {
-    let out = match proc::run_timeout(
-        "git",
-        &["lfs", "locks", "--verify", "--json"],
-        Some(&project.root),
-        60,
-    ) {
-        Ok(o) if o.ok => o.stdout,
-        _ => {
-            log.info("Couldn't read the LFS locks, so maps locked by others aren't flagged.");
-            return BTreeSet::new();
-        }
-    };
-    theirs_from_json(&out).unwrap_or_else(|| {
-        log.info("Couldn't read the LFS locks, so maps locked by others aren't flagged.");
+    project.vcs().locked_by_others(project).unwrap_or_else(|| {
+        log.info("Couldn't read the file locks, so maps locked by others aren't flagged.");
         BTreeSet::new()
     })
-}
-
-/// The paths in "theirs" of `git lfs locks --verify --json`.
-fn theirs_from_json(out: &str) -> Option<BTreeSet<String>> {
-    let v: serde_json::Value = serde_json::from_str(out).ok()?;
-    let theirs = v.get("theirs")?.as_array()?;
-    Some(
-        theirs
-            .iter()
-            .filter_map(|l| l.get("path")?.as_str().map(str::to_string))
-            .collect(),
-    )
 }
 
 /// Bakes `packages` in one commandlet run and records their fingerprints. The caller compiles
@@ -463,19 +438,6 @@ fn restore_backup(root: &Path, backup: &Path, overwrite: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn reads_whose_lfs_locks_are_whose() {
-        let out = r#"{"ours":[{"id":"1","path":"Content/Mine.umap","owner":{"name":"me"}}],"theirs":[{"id":"2","path":"Content/Maps/Level_P.umap","owner":{"name":"someone"}}]}"#;
-        assert_eq!(
-            theirs_from_json(out)
-                .unwrap()
-                .into_iter()
-                .collect::<Vec<_>>(),
-            vec!["Content/Maps/Level_P.umap"]
-        );
-        assert!(theirs_from_json("not json").is_none());
-    }
 
     #[test]
     fn restores_built_data_over_partial_files() {

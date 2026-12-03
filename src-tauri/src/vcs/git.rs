@@ -1,10 +1,13 @@
 //! Repository setup and the update: rebasing the branch onto the latest base branch.
 
-use crate::config::{PushPolicy, UpdateStrategy};
+//! Git: the hub's version control today.
+
+use super::{ChangedFile, Commit, Head, RepoStatus, Requirement, UpdateInfo, UpdateResult, Vcs};
+use crate::config::{self, PushPolicy, UpdateStrategy};
 use crate::log::Log;
 use crate::proc;
 use crate::project::Project;
-use serde::Serialize;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 /// Options for Git commands the hub runs without being asked to, like reading the status
@@ -116,7 +119,7 @@ pub fn hooks(project: &Project) -> Option<Hooks> {
         .join(&folder)
         .to_string_lossy()
         .replace('\\', "/");
-    let top = project.git(&["rev-parse", "--show-toplevel"]);
+    let top = read(project, &["rev-parse", "--show-toplevel"]);
     let inside = top
         .as_deref()
         .and_then(|t| relative_to(&project.root, Path::new(t)));
@@ -218,11 +221,7 @@ pub struct Worktree {
 
 /// The repository's worktrees, the main one first. Empty if Git can't list them.
 pub fn worktrees(project: &Project) -> Vec<Worktree> {
-    parse_worktrees(
-        &project
-            .git(&["worktree", "list", "--porcelain"])
-            .unwrap_or_default(),
-    )
+    parse_worktrees(&read(project, &["worktree", "list", "--porcelain"]).unwrap_or_default())
 }
 
 fn parse_worktrees(out: &str) -> Vec<Worktree> {
@@ -248,7 +247,7 @@ fn parse_worktrees(out: &str) -> Vec<Worktree> {
 /// The other worktree that has `branch` checked out, if one does. Git refuses to move a branch
 /// that's checked out elsewhere, since that would change another worktree's files under it.
 pub fn checked_out_elsewhere(project: &Project, branch: &str) -> Option<PathBuf> {
-    let here = project.git(&["rev-parse", "--show-toplevel"])?;
+    let here = read(project, &["rev-parse", "--show-toplevel"])?;
     worktrees(project)
         .into_iter()
         .find(|w| w.branch.as_deref() == Some(branch) && !same_dir(&w.path, Path::new(&here)))
@@ -485,116 +484,34 @@ fn gitlinks(out: &str) -> Vec<String> {
         .collect()
 }
 
-#[derive(Serialize, Clone)]
-pub struct Commit {
-    pub hash: String,
-    pub author: String,
-    pub email: String,
-    /// How long ago it was committed, like "3 hours ago".
-    pub when: String,
-    pub subject: String,
+/// The `git log --pretty` format that [`parse_commit`] reads.
+pub const LOG_FORMAT: &str = "--pretty=format:%h%x1f%an%x1f%ae%x1f%ar%x1f%s";
+
+pub fn parse_commit(line: &str) -> Option<Commit> {
+    let mut parts = line.splitn(5, '\u{1f}');
+    Some(Commit {
+        hash: parts.next()?.into(),
+        author: parts.next()?.into(),
+        email: parts.next()?.into(),
+        when: parts.next()?.into(),
+        subject: parts.next()?.into(),
+    })
 }
 
-impl Commit {
-    /// The `git log --pretty` format that [`Commit::parse`] reads.
-    pub const FORMAT: &'static str = "--pretty=format:%h%x1f%an%x1f%ae%x1f%ar%x1f%s";
-
-    pub fn parse(line: &str) -> Option<Commit> {
-        let mut parts = line.splitn(5, '\u{1f}');
-        Some(Commit {
-            hash: parts.next()?.into(),
-            author: parts.next()?.into(),
-            email: parts.next()?.into(),
-            when: parts.next()?.into(),
-            subject: parts.next()?.into(),
-        })
-    }
-
-    pub fn parse_log(out: &str) -> Vec<Commit> {
-        out.lines().filter_map(Commit::parse).collect()
-    }
+pub fn parse_log(out: &str) -> Vec<Commit> {
+    out.lines().filter_map(parse_commit).collect()
 }
 
-#[derive(Serialize, Clone)]
-#[serde(rename_all = "camelCase")]
-pub struct UpdateInfo {
-    pub branch: String,
-    pub default_branch: String,
-    pub on_default_branch: bool,
-    /// The base branch is checked out in another worktree, so its local copy can't be
-    /// fast-forwarded: the update brings in the server's copy instead.
-    pub base_from_server: bool,
-    /// New commits on the default branch that the current branch doesn't have yet.
-    pub commits: Vec<Commit>,
-    /// Your commits that get rebased onto the default branch.
-    pub my_commits: usize,
-    pub has_local_changes: bool,
-    /// Whether the branch exists on the server, so it can be force-pushed after the rebase.
-    pub can_push: bool,
-    /// Files you changed locally that the incoming commits change too. Binary assets like
-    /// .umap can't be merged, so updating is refused while this isn't empty.
-    pub conflicting_files: Vec<String>,
-    /// Unreal Editor holds the project's files open, so updating is refused while it runs.
-    pub editor_running: bool,
-    /// Commits on your branch on the server that you don't have locally. A force push would
-    /// delete them, so updating is refused.
-    pub server_has_more: usize,
-    /// A rebase, merge or cherry-pick that wasn't finished, or a leftover lock file.
-    pub repo_busy: Option<String>,
-    /// "merge" or "rebase", from the project's settings.
-    pub strategy: UpdateStrategy,
-    /// "ask", "always" or "never".
-    pub push_policy: PushPolicy,
-    /// Set when updating isn't safe right now; the UI then offers only skipping.
-    pub blocked_reason: Option<String>,
-    /// The commit of your branch on the server when this was checked. A force push only
-    /// replaces exactly this commit, so a push that lands later is never overwritten.
-    #[serde(skip)]
-    pub server_sha: Option<String>,
-    /// Why the project's Git settings can't be trusted right now, if they can't.
-    #[serde(skip)]
-    pub config_problem: Option<String>,
-}
-
-#[derive(Serialize, Clone, Debug)]
-#[serde(rename_all = "camelCase")]
-pub struct UpdateResult {
-    /// Where your branch was before, to go back to: `git reset --hard <backup>`.
-    pub backup: String,
-    pub pushed: bool,
-    pub commits: usize,
-    /// Things that didn't stop the update but need attention, like a submodule left alone.
-    pub warnings: Vec<String>,
-}
-
-impl UpdateInfo {
-    /// Why updating isn't safe right now, if it isn't.
-    pub fn blocker(&self) -> Option<String> {
-        if let Some(problem) = &self.config_problem {
-            return Some(problem.clone());
-        }
-        if self.editor_running {
-            return Some("Unreal Editor is open. Save your work and close it first, so it doesn't hold or overwrite the files the update changes.".into());
-        }
-        if let Some(busy) = &self.repo_busy {
-            return Some(busy.clone());
-        }
-        // Merging brings those commits in; only a rebase and force push would delete them.
-        if self.server_has_more > 0 && self.strategy == UpdateStrategy::Rebase {
-            return Some(format!(
-                "Your branch '{}' on the server has {} commit(s) you don't have here, probably pushed from another computer or by a teammate. Updating would rebase and force push over them, so it's blocked until those commits are on this computer too.",
-                self.branch, self.server_has_more
-            ));
-        }
-        if !self.conflicting_files.is_empty() {
-            return Some(format!(
-                "You have uncommitted changes to {} file(s) that the team also changed. Unreal files can't be combined automatically, so updating now could lose your work. Commit, stash or discard your changes to these files first:\n\n{}",
-                self.conflicting_files.len(),
-                self.conflicting_files.join("\n")
-            ));
-        }
-        None
-    }
+/// The paths in "theirs" of `git lfs locks --verify --json`.
+fn theirs_from_json(out: &str) -> Option<BTreeSet<String>> {
+    let v: serde_json::Value = serde_json::from_str(out).ok()?;
+    let theirs = v.get("theirs")?.as_array()?;
+    Some(
+        theirs
+            .iter()
+            .filter_map(|l| l.get("path")?.as_str().map(str::to_string))
+            .collect(),
+    )
 }
 
 /// Paths of uncommitted changes (staged, unstaged and untracked), relative to the repo root.
@@ -648,9 +565,8 @@ pub(crate) fn update_target(on_base: bool, base: &str) -> String {
 
 /// An unfinished Git operation, or a lock file another program left behind.
 pub(crate) fn repo_busy(project: &Project) -> Option<String> {
-    let git_dir = project
-        .git(&["rev-parse", "--absolute-git-dir"])
-        .map(std::path::PathBuf::from)?;
+    let git_dir =
+        read(project, &["rev-parse", "--absolute-git-dir"]).map(std::path::PathBuf::from)?;
     if git_dir.join("rebase-merge").exists() || git_dir.join("rebase-apply").exists() {
         return Some("A rebase was started earlier and never finished, probably in another Git program. Finish or abort it there, then try again.".into());
     }
@@ -755,10 +671,10 @@ fn check(log: &Log, project: &Project, fetch: bool) -> Result<UpdateInfo, String
     let out = git_ok(
         log,
         project,
-        &["log", Commit::FORMAT, &format!("{branch}..{target}")],
+        &["log", LOG_FORMAT, &format!("{branch}..{target}")],
         "Couldn't read the list of changes.",
     )?;
-    info.commits = Commit::parse_log(&out.stdout);
+    info.commits = parse_log(&out.stdout);
     info.my_commits = count(log, project, &format!("{target}..{branch}"))?;
     info.has_local_changes = !git(
         log,
@@ -842,6 +758,254 @@ fn find_stash(log: &Log, project: &Project, message: &str) -> Result<Option<Stri
         .into_iter()
         .find(|(_, subject)| subject.ends_with(&format!(": {message}")))
         .map(|(sha, _)| sha))
+}
+
+/// Runs a Git command that only reads. These run just because a project was opened, so they
+/// never start the repository's file monitor: a folder from an archive or USB stick could name
+/// any program as its core.fsmonitor.
+pub(crate) fn read(project: &Project, args: &[&str]) -> Option<String> {
+    let args: Vec<&str> = READ_ONLY
+        .iter()
+        .copied()
+        .chain(args.iter().copied())
+        .collect();
+    proc::run_timeout("git", &args, Some(&project.root), 120)
+        .ok()
+        .filter(|o| o.ok)
+        .map(|o| o.stdout)
+}
+
+pub fn base_branch(project: &Project) -> String {
+    if let Some(b) = project
+        .config
+        .project
+        .base_branch
+        .clone()
+        .filter(|b| !b.is_empty())
+    {
+        return b;
+    }
+    read(
+        project,
+        &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
+    )
+    .and_then(|o| o.strip_prefix("origin/").map(str::to_string))
+    .filter(|b| config::is_branch_name(b))
+    .or_else(|| server_head_branch(project))
+    .or_else(|| {
+        ["main", "master", "develop"]
+            .into_iter()
+            .find(|b| {
+                read(
+                    project,
+                    &[
+                        "rev-parse",
+                        "--verify",
+                        "--quiet",
+                        &format!("refs/remotes/origin/{b}"),
+                    ],
+                )
+                .is_some()
+            })
+            .map(str::to_string)
+    })
+    .unwrap_or_else(|| "main".into())
+}
+
+/// The server's default branch, asked from the server when the clone doesn't know it (no
+/// `origin/HEAD`). Answers are kept for this run; failures are tried again after a while.
+fn server_head_branch(project: &Project) -> Option<String> {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+    /// The answer for each project, and when it was asked.
+    type Answers = HashMap<PathBuf, (Option<String>, Instant)>;
+    static CACHE: Mutex<Option<Answers>> = Mutex::new(None);
+    let lock = || CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((branch, when)) = lock().get_or_insert_with(HashMap::new).get(&project.root)
+        && (branch.is_some() || when.elapsed() < Duration::from_secs(300))
+    {
+        return branch.clone();
+    }
+    let branch = proc::run_timeout(
+        "git",
+        &["ls-remote", "--symref", "origin", "HEAD"],
+        Some(&project.root),
+        15,
+    )
+    .ok()
+    .filter(|o| o.ok)
+    .and_then(|o| parse_symref_head(&o.stdout));
+    lock()
+        .get_or_insert_with(HashMap::new)
+        .insert(project.root.clone(), (branch.clone(), Instant::now()));
+    branch
+}
+
+/// The branch in `git ls-remote --symref origin HEAD` output: "ref: refs/heads/develop\tHEAD".
+fn parse_symref_head(out: &str) -> Option<String> {
+    out.lines()
+        .find_map(|l| l.strip_prefix("ref: refs/heads/"))
+        .and_then(|rest| rest.split_whitespace().next())
+        .map(str::to_string)
+        .filter(|b| config::is_branch_name(b))
+}
+
+/// The most of your own commits the home screen lists.
+const MINE_LIMIT: usize = 30;
+
+/// The most uncommitted files the home screen lists.
+const CHANGED_LIMIT: usize = 200;
+
+/// Reads `git status --porcelain` lines. The first line may have lost its leading space to
+/// trimming, so the status is taken from before the path, however wide it is.
+fn parse_changed(out: &str) -> Vec<ChangedFile> {
+    out.lines()
+        .filter(|l| l.len() > 2)
+        .map(|l| {
+            let b = l.as_bytes();
+            let (status, path) = if b[2] == b' ' {
+                (&l[..2], &l[3..])
+            } else {
+                (&l[..1], &l[2..])
+            };
+            let path = path
+                .rsplit_once(" -> ")
+                .map_or(path, |(_, new)| new)
+                .trim_matches('"');
+            let kind = if status.contains('?') {
+                "U"
+            } else if status.contains('R') {
+                "R"
+            } else if status.contains('D') {
+                "D"
+            } else if status.contains('A') {
+                "A"
+            } else {
+                "M"
+            };
+            ChangedFile {
+                kind: kind.into(),
+                path: path.into(),
+            }
+        })
+        .collect()
+}
+
+/// The most incoming commits the home screen lists.
+const INCOMING_LIMIT: usize = 300;
+
+/// How many commits `range` has, 0 when Git can't tell.
+fn count_quiet(project: &Project, range: &str) -> usize {
+    read(project, &["rev-list", "--count", range])
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0)
+}
+
+/// The branch, changes and commits. With `fetch`, downloads the latest refs first. Fetching
+/// only updates `origin/*`; it never changes your branches or files.
+pub fn status(project: &Project, fetch: bool) -> Result<RepoStatus, String> {
+    let branch = project
+        .current_branch()
+        .ok_or("This folder isn't a Git repository.")?;
+    let base = project.default_branch();
+    let mut fetch_error = None;
+    // Never fetch while a step runs: a fetch in the middle of an update or push could move the
+    // server refs its safety checks rely on.
+    if fetch && crate::jobs::busy_with().is_none() {
+        let _fetching = FETCH.lock().unwrap_or_else(|e| e.into_inner());
+        // Fetching updates refs, which runs the reference-transaction hook; this fetch only
+        // happens because the home screen is open, so it runs no hooks.
+        let args: Vec<&str> = READ_ONLY
+            .iter()
+            .copied()
+            .chain(["fetch", "--quiet", "origin"])
+            .collect();
+        match proc::run_timeout("git", &args, Some(&project.root), 180) {
+            Ok(out) if !out.ok => fetch_error = Some(out.message()),
+            Ok(_) => {}
+            Err(e) => fetch_error = Some(e),
+        }
+    }
+    // Full ref names, so a local branch that happens to be called "origin/develop" can't stand in.
+    let upstream = format!("refs/remotes/origin/{base}");
+    let range = format!("HEAD..{upstream}");
+    let incoming = parse_log(
+        &read(
+            project,
+            &["log", LOG_FORMAT, "-n", &INCOMING_LIMIT.to_string(), &range],
+        )
+        .unwrap_or_default(),
+    );
+    let mine = if branch == base {
+        Vec::new()
+    } else {
+        parse_log(
+            &read(
+                project,
+                &[
+                    "log",
+                    LOG_FORMAT,
+                    "-n",
+                    &MINE_LIMIT.to_string(),
+                    &format!("{upstream}..HEAD"),
+                ],
+            )
+            .unwrap_or_default(),
+        )
+    };
+    let incoming_total = if incoming.len() < INCOMING_LIMIT {
+        incoming.len()
+    } else {
+        count_quiet(project, &range)
+    };
+
+    let remote_ref = format!("refs/remotes/origin/{branch}");
+    let server = if read(project, &["rev-parse", "--verify", "--quiet", &remote_ref]).is_none() {
+        "notOnServer"
+    } else {
+        let mine = count_quiet(project, &format!("{remote_ref}..HEAD"));
+        let theirs = count_quiet(project, &format!("HEAD..{remote_ref}"));
+        match (mine, theirs) {
+            (0, 0) => "upToDate",
+            (_, 0) => "ahead",
+            (0, _) => "behind",
+            _ => "diverged",
+        }
+    };
+
+    let changed_all = read(
+        project,
+        &[
+            "--no-optional-locks",
+            "-c",
+            "core.quotepath=off",
+            "status",
+            "--porcelain",
+        ],
+    )
+    .map(|s| parse_changed(&s))
+    .unwrap_or_default();
+    let unsaved_files = changed_all.len();
+    let changed: Vec<ChangedFile> = changed_all.into_iter().take(CHANGED_LIMIT).collect();
+
+    Ok(RepoStatus {
+        on_base_branch: branch == base,
+        ahead: if branch == base {
+            0
+        } else {
+            count_quiet(project, &format!("{upstream}..HEAD"))
+        },
+        branch,
+        base_branch: base,
+        incoming,
+        incoming_total,
+        server: server.into(),
+        unsaved_files,
+        changed,
+        mine,
+        fetch_error,
+    })
 }
 
 /// One fetch at a time: the home screen's "Check for changes" and an update can overlap.
@@ -1231,6 +1395,146 @@ pub fn apply_update(log: &Log, project: &Project, push: bool) -> Result<UpdateRe
         commits: info.commits.len(),
         warnings,
     })
+}
+
+/// Git, for every project.
+#[derive(Debug)]
+pub struct Git;
+
+pub static GIT: Git = Git;
+
+impl Vcs for Git {
+    fn requirements(&self) -> Vec<Requirement> {
+        vec![
+            Requirement {
+                id: "git",
+                title: "Git",
+                installed: proc::exists("git", "--version"),
+                why: "Git is needed to download the project. Install it, then restart the hub.",
+                download: ("Download Git", "https://git-scm.com/downloads"),
+            },
+            Requirement {
+                id: "gitLfs",
+                title: "Git LFS",
+                installed: proc::run("git", &["lfs", "version"], None).is_ok_and(|o| o.ok),
+                why: "Git LFS is needed to download the game's art and audio files.",
+                download: ("Download Git LFS", "https://git-lfs.com"),
+            },
+        ]
+    }
+
+    fn manages(&self, p: &Project) -> bool {
+        p.root.ancestors().any(|d| d.join(".git").exists())
+    }
+
+    fn current_branch(&self, p: &Project) -> Option<String> {
+        read(p, &["rev-parse", "--abbrev-ref", "HEAD"])
+    }
+
+    fn base_branch(&self, p: &Project) -> String {
+        base_branch(p)
+    }
+
+    fn head(&self, p: &Project) -> Option<Head> {
+        let out = read(p, &["log", "-1", "--format=%H%x1f%h%x1f%s"])?;
+        let mut parts = out.splitn(3, '\u{1f}');
+        Some(Head {
+            id: parts.next()?.to_string(),
+            short: parts.next()?.to_string(),
+            subject: parts.next().unwrap_or_default().to_string(),
+        })
+    }
+
+    fn user_name(&self, p: &Project) -> Option<String> {
+        read(p, &["config", "user.name"])
+    }
+
+    fn remote_url(&self, p: &Project) -> Option<String> {
+        read(p, &["remote", "get-url", "origin"])
+    }
+
+    fn top_level(&self, p: &Project) -> Option<PathBuf> {
+        read(p, &["rev-parse", "--show-toplevel"]).map(|t| PathBuf::from(t.trim()))
+    }
+
+    fn tracked(&self, p: &Project, rel: &str, nested: bool) -> Option<bool> {
+        let mut args = vec!["ls-files"];
+        if nested {
+            args.push("--recurse-submodules");
+        }
+        args.extend(["--", rel]);
+        read(p, &args).map(|o| !o.trim().is_empty())
+    }
+
+    fn status(&self, p: &Project, fetch: bool) -> Result<RepoStatus, String> {
+        status(p, fetch)
+    }
+
+    fn locked_by_others(&self, p: &Project) -> Option<BTreeSet<String>> {
+        // The server tells which locks are ours (`--verify`), since lock owners are server
+        // accounts that don't have to match the Git user name.
+        let out = proc::run_timeout(
+            "git",
+            &["lfs", "locks", "--verify", "--json"],
+            Some(&p.root),
+            60,
+        )
+        .ok()
+        .filter(|o| o.ok)?;
+        theirs_from_json(&out.stdout)
+    }
+
+    fn busy(&self, p: &Project) -> Option<String> {
+        repo_busy(p)
+    }
+
+    fn check_updates(&self, log: &Log, p: &Project) -> Result<UpdateInfo, String> {
+        check_updates(log, p)
+    }
+
+    fn check_updates_if_idle(&self, log: &Log, p: &Project) -> Result<UpdateInfo, String> {
+        check_updates_if_idle(log, p)
+    }
+
+    fn apply_update(&self, log: &Log, p: &Project, push: bool) -> Result<UpdateResult, String> {
+        apply_update(log, p, push)
+    }
+
+    fn foreign_server_commits(
+        &self,
+        log: &Log,
+        p: &Project,
+        branch: &str,
+        server: &str,
+    ) -> Result<usize, String> {
+        foreign_server_commits(log, p, branch, server)
+    }
+
+    fn update_nested(&self, log: &Log, p: &Project) -> Vec<String> {
+        update_submodules(log, p)
+    }
+
+    fn prepare(
+        &self,
+        log: &Log,
+        p: &Project,
+        use_hooks: Option<bool>,
+        hub_set: Option<&str>,
+    ) -> Result<Option<String>, String> {
+        prepare(log, p, use_hooks, hub_set)
+    }
+
+    fn hooks(&self, p: &Project) -> Option<Hooks> {
+        hooks(p)
+    }
+
+    fn use_hooks(&self, log: &Log, p: &Project, h: &Hooks) -> Result<(), String> {
+        use_hooks(log, p, h)
+    }
+
+    fn stop_using_hooks(&self, log: &Log, p: &Project) -> Result<(), String> {
+        stop_using_hooks(log, p)
+    }
 }
 
 #[cfg(test)]
@@ -2114,5 +2418,53 @@ mod tests {
         assert_eq!(left.lines().count(), 1);
         assert!(left.contains("agent"));
         let _ = std::fs::remove_dir_all(work.parent().unwrap());
+    }
+
+    #[test]
+    fn reads_the_servers_default_branch() {
+        assert_eq!(
+            parse_symref_head("ref: refs/heads/develop\tHEAD\n1234abcd\tHEAD").as_deref(),
+            Some("develop")
+        );
+        assert_eq!(parse_symref_head("1234abcd\tHEAD"), None);
+        assert_eq!(parse_symref_head("ref: refs/heads/-x\tHEAD"), None);
+    }
+
+    #[test]
+    fn reads_changed_files_even_when_trimmed() {
+        let files = parse_changed(
+            "M Content/A.uasset
+M  Source/B.cpp
+?? Notes.txt
+R  Old.umap -> New.umap
+ D Gone.uasset",
+        );
+        let got: Vec<(&str, &str)> = files
+            .iter()
+            .map(|f| (f.kind.as_str(), f.path.as_str()))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                ("M", "Content/A.uasset"),
+                ("M", "Source/B.cpp"),
+                ("U", "Notes.txt"),
+                ("R", "New.umap"),
+                ("D", "Gone.uasset")
+            ]
+        );
+    }
+
+    #[test]
+    fn reads_whose_lfs_locks_are_whose() {
+        let out = r#"{"ours":[{"id":"1","path":"Content/Mine.umap","owner":{"name":"me"}}],"theirs":[{"id":"2","path":"Content/Maps/Level_P.umap","owner":{"name":"someone"}}]}"#;
+        assert_eq!(
+            theirs_from_json(out)
+                .unwrap()
+                .into_iter()
+                .collect::<Vec<_>>(),
+            vec!["Content/Maps/Level_P.umap"]
+        );
+        assert!(theirs_from_json("not json").is_none());
     }
 }

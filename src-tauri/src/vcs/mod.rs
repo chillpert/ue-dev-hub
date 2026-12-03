@@ -1,0 +1,234 @@
+//! Version control, as the core sees it: which branch you're on, what changed, what's new on
+//! the server, and updating. Every core feature reaches the repository through [`Vcs`], so the
+//! safety rules live in one place and another system can be added next to Git later. Git is
+//! the only one today ([`git`]).
+//!
+//! Words here are the ones the hub shows: branch, changes, history, update. Git's own terms stay
+//! inside `git.rs`.
+
+#[cfg(test)]
+pub mod fake;
+pub mod git;
+
+use crate::config::{PushPolicy, UpdateStrategy};
+use crate::log::Log;
+use crate::project::Project;
+use serde::Serialize;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+pub use git::Hooks;
+
+/// What the core asks of a version control system. Methods take the project they act on, so one
+/// implementation serves every project.
+pub trait Vcs: Sync + std::fmt::Debug {
+    /// The programs this needs on the computer, for the Setup screen.
+    fn requirements(&self) -> Vec<Requirement>;
+    /// Whether the project is under this version control at all.
+    fn manages(&self, p: &Project) -> bool;
+
+    // ---------- Reading ----------
+
+    /// The branch the project's folder is on: "HEAD" when it's on no branch (a detached commit).
+    fn current_branch(&self, p: &Project) -> Option<String>;
+    /// The team's main branch, like "develop".
+    fn base_branch(&self, p: &Project) -> String;
+    /// The commit the folder is on.
+    fn head(&self, p: &Project) -> Option<Head>;
+    /// The name this person commits under.
+    fn user_name(&self, p: &Project) -> Option<String>;
+    /// The server's address, as configured.
+    fn remote_url(&self, p: &Project) -> Option<String>;
+    /// The top folder of the repository, which may be above the project's folder.
+    fn top_level(&self, p: &Project) -> Option<PathBuf>;
+    /// Whether anything under `rel` (relative to the project's folder, forward slashes) is in
+    /// the repository; `nested` also looks inside nested repositories. None when it can't tell.
+    fn tracked(&self, p: &Project, rel: &str, nested: bool) -> Option<bool>;
+    /// The branch, changed files, your commits and what's new on the server. With `fetch`,
+    /// downloads what's new first (never changing your branches or files).
+    fn status(&self, p: &Project, fetch: bool) -> Result<RepoStatus, String>;
+    /// Files someone else has locked, relative to the repository. None when they can't be read.
+    fn locked_by_others(&self, p: &Project) -> Option<BTreeSet<String>>;
+    /// Why the repository can't be changed right now (an unfinished operation, a lock file).
+    fn busy(&self, p: &Project) -> Option<String>;
+
+    // ---------- Updating ----------
+
+    /// What an update would bring in, after downloading the latest.
+    fn check_updates(&self, log: &Log, p: &Project) -> Result<UpdateInfo, String>;
+    /// The same, but without downloading while something else runs.
+    fn check_updates_if_idle(&self, log: &Log, p: &Project) -> Result<UpdateInfo, String>;
+    fn apply_update(&self, log: &Log, p: &Project, push: bool) -> Result<UpdateResult, String>;
+    /// Commits on `branch` on the server (at `server`) that an update would overwrite.
+    fn foreign_server_commits(
+        &self,
+        log: &Log,
+        p: &Project,
+        branch: &str,
+        server: &str,
+    ) -> Result<usize, String>;
+    /// Brings nested repositories to what the project expects. Returns warnings.
+    fn update_nested(&self, log: &Log, p: &Project) -> Vec<String>;
+
+    // ---------- Setup ----------
+
+    /// Gets the repository ready before launching. `use_hooks` is the person's answer about the
+    /// project's hooks, `hub_set` the hooks setting the hub made before. Returns the one it made.
+    fn prepare(
+        &self,
+        log: &Log,
+        p: &Project,
+        use_hooks: Option<bool>,
+        hub_set: Option<&str>,
+    ) -> Result<Option<String>, String>;
+    /// The project's hooks folder and how the repository is set up for it, if it names one.
+    fn hooks(&self, p: &Project) -> Option<Hooks>;
+    fn use_hooks(&self, log: &Log, p: &Project, hooks: &Hooks) -> Result<(), String>;
+    fn stop_using_hooks(&self, log: &Log, p: &Project) -> Result<(), String>;
+}
+
+/// The version control a project folder uses. Git is the only one so far.
+pub fn detect(_root: &Path) -> &'static dyn Vcs {
+    &git::GIT
+}
+
+/// A program the version control needs, for the Setup screen.
+pub struct Requirement {
+    pub id: &'static str,
+    pub title: &'static str,
+    pub installed: bool,
+    /// Why it's needed, shown when it's missing.
+    pub why: &'static str,
+    pub download: (&'static str, &'static str),
+}
+
+/// A commit, by its full and short id, with its subject.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Head {
+    pub id: String,
+    pub short: String,
+    pub subject: String,
+}
+
+#[derive(Serialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoStatus {
+    pub branch: String,
+    pub base_branch: String,
+    pub on_base_branch: bool,
+    /// Your commits that aren't on the base branch.
+    pub ahead: usize,
+    /// Commits on the base branch that you don't have yet.
+    pub incoming: Vec<Commit>,
+    /// How many commits there are in all, when there are more than `incoming` lists.
+    pub incoming_total: usize,
+    /// "upToDate", "ahead", "behind", "diverged" or "notOnServer".
+    pub server: String,
+    pub unsaved_files: usize,
+    /// The uncommitted files, for the home screen's list: at most a few hundred.
+    pub changed: Vec<ChangedFile>,
+    /// Your newest commits on this branch that aren't on the base branch.
+    pub mine: Vec<Commit>,
+    /// Set when downloading failed, for example without internet.
+    pub fetch_error: Option<String>,
+}
+
+/// An uncommitted file. `kind` is "M" (changed), "A" (added), "D" (deleted), "R" (renamed) or
+/// "U" (new, not in the repository yet). A new folder listed as a whole ends in "/".
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct ChangedFile {
+    pub kind: String,
+    pub path: String,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Commit {
+    pub hash: String,
+    pub author: String,
+    pub email: String,
+    /// How long ago it was committed, like "3 hours ago".
+    pub when: String,
+    pub subject: String,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateInfo {
+    pub branch: String,
+    pub default_branch: String,
+    pub on_default_branch: bool,
+    /// The base branch is checked out in another worktree, so its local copy can't be
+    /// fast-forwarded: the update brings in the server's copy instead.
+    pub base_from_server: bool,
+    /// New commits on the default branch that the current branch doesn't have yet.
+    pub commits: Vec<Commit>,
+    /// Your commits that get rebased onto the default branch.
+    pub my_commits: usize,
+    pub has_local_changes: bool,
+    /// Whether the branch exists on the server, so it can be force-pushed after the rebase.
+    pub can_push: bool,
+    /// Files you changed locally that the incoming commits change too. Binary assets like
+    /// .umap can't be merged, so updating is refused while this isn't empty.
+    pub conflicting_files: Vec<String>,
+    /// Unreal Editor holds the project's files open, so updating is refused while it runs.
+    pub editor_running: bool,
+    /// Commits on your branch on the server that you don't have locally. A force push would
+    /// delete them, so updating is refused.
+    pub server_has_more: usize,
+    /// A rebase, merge or cherry-pick that wasn't finished, or a leftover lock file.
+    pub repo_busy: Option<String>,
+    /// "merge" or "rebase", from the project's settings.
+    pub strategy: UpdateStrategy,
+    /// "ask", "always" or "never".
+    pub push_policy: PushPolicy,
+    /// Set when updating isn't safe right now; the UI then offers only skipping.
+    pub blocked_reason: Option<String>,
+    /// The commit of your branch on the server when this was checked. A force push only
+    /// replaces exactly this commit, so a push that lands later is never overwritten.
+    #[serde(skip)]
+    pub server_sha: Option<String>,
+    /// Why the project's Git settings can't be trusted right now, if they can't.
+    #[serde(skip)]
+    pub config_problem: Option<String>,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateResult {
+    /// Where your branch was before, to go back to: `git reset --hard <backup>`.
+    pub backup: String,
+    pub pushed: bool,
+    pub commits: usize,
+    /// Things that didn't stop the update but need attention, like a submodule left alone.
+    pub warnings: Vec<String>,
+}
+
+impl UpdateInfo {
+    /// Why updating isn't safe right now, if it isn't.
+    pub fn blocker(&self) -> Option<String> {
+        if let Some(problem) = &self.config_problem {
+            return Some(problem.clone());
+        }
+        if self.editor_running {
+            return Some("Unreal Editor is open. Save your work and close it first, so it doesn't hold or overwrite the files the update changes.".into());
+        }
+        if let Some(busy) = &self.repo_busy {
+            return Some(busy.clone());
+        }
+        // Merging brings those commits in; only a rebase and force push would delete them.
+        if self.server_has_more > 0 && self.strategy == UpdateStrategy::Rebase {
+            return Some(format!(
+                "Your branch '{}' on the server has {} commit(s) you don't have here, probably pushed from another computer or by a teammate. Updating would rebase and force push over them, so it's blocked until those commits are on this computer too.",
+                self.branch, self.server_has_more
+            ));
+        }
+        if !self.conflicting_files.is_empty() {
+            return Some(format!(
+                "You have uncommitted changes to {} file(s) that the team also changed. Unreal files can't be combined automatically, so updating now could lose your work. Commit, stash or discard your changes to these files first:\n\n{}",
+                self.conflicting_files.len(),
+                self.conflicting_files.join("\n")
+            ));
+        }
+        None
+    }
+}

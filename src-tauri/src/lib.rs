@@ -10,7 +10,6 @@ mod deeplink;
 mod deps;
 mod downloads;
 mod engine;
-mod git;
 mod home;
 mod jobs;
 mod lighting;
@@ -27,6 +26,7 @@ mod tempdir;
 mod testmap;
 mod tools;
 mod ubtlock;
+mod vcs;
 mod webviews;
 mod wwise;
 
@@ -391,10 +391,13 @@ async fn prepare_repo(app: AppHandle) -> Result<(), String> {
     .await
 }
 
-/// `git::prepare` with the person's answer about the project's Git hooks.
+/// `Vcs::prepare` with the person's answer about the project's Git hooks.
 fn prepare(app: &AppHandle, log: &Log, p: &Project) -> Result<(), String> {
     let prefs = settings::load(app).prefs(&p.root);
-    if let Some(set) = git::prepare(log, p, prefs.git_hooks, prefs.git_hooks_set.as_deref())? {
+    if let Some(set) = p
+        .vcs()
+        .prepare(log, p, prefs.git_hooks, prefs.git_hooks_set.as_deref())?
+    {
         settings::update(app, |s| s.prefs_mut(&p.root).git_hooks_set = Some(set))?;
     }
     Ok(())
@@ -407,7 +410,10 @@ async fn set_git_hooks(app: AppHandle, yes: bool) -> Result<(), String> {
     blocking(move || {
         let _busy = jobs::begin("Setting up Git hooks", false)?;
         let p = current_project(&app)?;
-        let h = git::hooks(&p).ok_or("This project doesn't name a Git hooks folder.")?;
+        let h = p
+            .vcs()
+            .hooks(&p)
+            .ok_or("This project doesn't name a Git hooks folder.")?;
         let hub_set = settings::load(&app).prefs(&p.root).git_hooks_set;
         let log = Log::new(&app);
         if !h.hub_may_change(hub_set.as_deref()) {
@@ -418,12 +424,12 @@ async fn set_git_hooks(app: AppHandle, yes: bool) -> Result<(), String> {
         }
         let set = if yes {
             if !h.in_use() || h.outdated() {
-                git::use_hooks(&log, &p, &h)?;
+                p.vcs().use_hooks(&log, &p, &h)?;
             }
             Some(h.wanted.clone())
         } else {
             if !h.local.is_empty() {
-                git::stop_using_hooks(&log, &p)?;
+                p.vcs().stop_using_hooks(&log, &p)?;
             }
             None
         };
@@ -439,7 +445,7 @@ async fn set_git_hooks(app: AppHandle, yes: bool) -> Result<(), String> {
 /// `addon`: the addon that asked. Its lines then go to the hub log tagged with it, not into
 /// Launch's log, which shows whatever untagged lines arrive.
 #[tauri::command]
-async fn check_updates(app: AppHandle, addon: Option<String>) -> Result<git::UpdateInfo, String> {
+async fn check_updates(app: AppHandle, addon: Option<String>) -> Result<vcs::UpdateInfo, String> {
     blocking(move || {
         let log = match addon {
             Some(id) => Log {
@@ -448,16 +454,18 @@ async fn check_updates(app: AppHandle, addon: Option<String>) -> Result<git::Upd
             },
             None => Log::new(&app),
         };
-        git::check_updates_if_idle(&log, &current_project(&app)?)
+        let p = current_project(&app)?;
+        p.vcs().check_updates_if_idle(&log, &p)
     })
     .await
 }
 
 #[tauri::command]
-async fn apply_update(app: AppHandle, push: bool) -> Result<git::UpdateResult, String> {
+async fn apply_update(app: AppHandle, push: bool) -> Result<vcs::UpdateResult, String> {
     blocking(move || {
         let _busy = jobs::begin("Updating", true)?;
-        git::apply_update(&Log::new(&app), &current_project(&app)?, push)
+        let p = current_project(&app)?;
+        p.vcs().apply_update(&Log::new(&app), &p, push)
     })
     .await
 }
@@ -1425,7 +1433,7 @@ fn allowed_path(app: &AppHandle, path: &Path) -> Result<PathBuf, String> {
         .ok_or_else(|| "The hub only opens files of the current project.".into())
 }
 
-/// The top folder of the project's Git repository, which may be above the .uproject folder.
+/// The top folder of the project's repository, which may be above the .uproject folder.
 /// Asked once per project.
 fn git_top_level(project: &project::Project) -> Option<PathBuf> {
     static CACHE: std::sync::LazyLock<
@@ -1439,8 +1447,9 @@ fn git_top_level(project: &project::Project) -> Option<PathBuf> {
         return top.clone();
     }
     let top = project
-        .git(&["rev-parse", "--show-toplevel"])
-        .and_then(|t| repo_root_for(&project.root, Path::new(t.trim())));
+        .vcs()
+        .top_level(project)
+        .and_then(|t| repo_root_for(&project.root, &t));
     CACHE
         .lock()
         .unwrap_or_else(|e| e.into_inner())

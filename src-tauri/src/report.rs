@@ -38,7 +38,7 @@ pub struct Context {
 
 /// The web address of the repository, like https://github.com/owner/repo, from origin's URL.
 pub fn web_url(project: &Project) -> Option<String> {
-    let remote = project.git(&["remote", "get-url", "origin"])?;
+    let remote = project.vcs().remote_url(project)?;
     let remote = remote.trim().trim_end_matches(".git").trim_end_matches('/');
     let url = if let Some(rest) = remote.strip_prefix("git@") {
         let (host, path) = rest.split_once(':')?;
@@ -105,14 +105,14 @@ pub fn last_build_failed(path: &Path) -> Option<bool> {
 }
 
 pub fn context(project: &Project) -> Context {
-    let commit = project.git(&["rev-parse", "HEAD"]).unwrap_or_default();
+    let vcs = project.vcs();
+    let head = vcs.head(project);
+    let commit = head.as_ref().map(|h| h.id.clone()).unwrap_or_default();
     let mut build_log = attachment(build::build_log_path(project));
     build_log.failed = last_build_failed(&build_log.path);
     Context {
         branch: project.current_branch().unwrap_or_default(),
-        commit_subject: project
-            .git(&["log", "-1", "--format=%s"])
-            .unwrap_or_default(),
+        commit_subject: head.map(|h| h.subject).unwrap_or_default(),
         commit_url: web_url(project)
             .filter(|_| !commit.is_empty())
             .map(|u| format!("{u}/commit/{commit}")),
@@ -120,7 +120,7 @@ pub fn context(project: &Project) -> Context {
         engine_log: attachment(engine_log_path(project)),
         build_log,
         hub_log: attachment(crate::log::hub_log_path().unwrap_or_default()),
-        reporter: project.git(&["config", "user.name"]).unwrap_or_default(),
+        reporter: vcs.user_name(project).unwrap_or_default(),
         has_webhook: project.config.report.discord_webhook.is_some(),
         max_upload_mb: project.config.report.max_upload_mb,
     }

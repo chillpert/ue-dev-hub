@@ -58,7 +58,8 @@ fn url_fix(label: &str, url: &str) -> Fix {
 }
 
 pub fn run_all(project: &Project, settings: &Settings) -> Vec<Check> {
-    let mut checks = vec![config_check(project), git(), git_lfs()];
+    let mut checks = vec![config_check(project)];
+    checks.extend(project.vcs().requirements().into_iter().map(requirement));
     checks.extend(git_hooks(project, settings));
     checks.extend([engine_check(project, settings), dotnet(project, settings)]);
     if cfg!(windows) {
@@ -210,42 +211,25 @@ fn seven_zip() -> Check {
     }
 }
 
-fn git() -> Check {
-    let ok = proc::exists("git", "--version");
+/// A program the project's version control needs.
+fn requirement(r: crate::vcs::Requirement) -> Check {
     Check {
-        id: "git",
-        title: "Git".into(),
-        status: if ok { Status::Ok } else { Status::Error },
-        detail: if ok {
+        id: r.id,
+        title: r.title.into(),
+        status: if r.installed {
+            Status::Ok
+        } else {
+            Status::Error
+        },
+        detail: if r.installed {
             "Installed".into()
         } else {
-            "Git is needed to download the project. Install it, then restart the hub.".into()
+            r.why.into()
         },
-        fixes: if ok {
+        fixes: if r.installed {
             vec![]
         } else {
-            vec![url_fix("Download Git", "https://git-scm.com/downloads")]
-        },
-    }
-}
-
-fn git_lfs() -> Check {
-    let ok = proc::run("git", &["lfs", "version"], None)
-        .map(|o| o.ok)
-        .unwrap_or(false);
-    Check {
-        id: "gitLfs",
-        title: "Git LFS".into(),
-        status: if ok { Status::Ok } else { Status::Error },
-        detail: if ok {
-            "Installed".into()
-        } else {
-            "Git LFS is needed to download the game's art and audio files.".into()
-        },
-        fixes: if ok {
-            vec![]
-        } else {
-            vec![url_fix("Download Git LFS", "https://git-lfs.com")]
+            vec![url_fix(r.download.0, r.download.1)]
         },
     }
 }
@@ -253,7 +237,7 @@ fn git_lfs() -> Check {
 /// The project's Git hooks folder: used only after the person says yes, since hooks are programs
 /// from the repository that Git runs on commit and push.
 fn git_hooks(project: &Project, settings: &Settings) -> Option<Check> {
-    let h = crate::git::hooks(project)?;
+    let h = project.vcs().hooks(project)?;
     let prefs = settings.prefs(&project.root);
     let mk = |status, detail: String, fixes| Check {
         id: "gitHooks",

@@ -204,12 +204,8 @@ pub fn write_build_info(
         .to_string_lossy()
         .to_string();
     let old = if fresh { None } else { read_build_info(build) };
-    let git = |args: &[&str]| {
-        project
-            .git(args)
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty() && s != "HEAD")
-    };
+    let vcs = project.vcs();
+    let clean = |s: String| Some(s.trim().to_string()).filter(|s| !s.is_empty() && s != "HEAD");
     let info = BuildInfo {
         schema: 1,
         project: project.name.clone(),
@@ -220,14 +216,14 @@ pub fn write_build_info(
             .map(str::to_string)
             .or_else(|| old.as_ref().and_then(|o| o.configuration.clone())),
         for_players,
-        // A build made earlier keeps its own branch and commit; only a new one asks Git.
+        // A build made earlier keeps its own branch and commit; only a new one asks.
         branch: if fresh {
-            git(&["rev-parse", "--abbrev-ref", "HEAD"])
+            vcs.current_branch(project).and_then(clean)
         } else {
             old.as_ref().and_then(|o| o.branch.clone())
         },
         commit: if fresh {
-            git(&["rev-parse", "--short", "HEAD"])
+            vcs.head(project).and_then(|h| clean(h.short))
         } else {
             old.as_ref().and_then(|o| o.commit.clone())
         },
@@ -426,9 +422,7 @@ pub fn tracked(project: &Project, dir: &Path) -> bool {
     };
     let rel = rel.to_string_lossy().replace('\\', "/");
     let rel = if rel.is_empty() { ".".to_string() } else { rel };
-    project
-        .git(&["ls-files", "--recurse-submodules", "--", &rel])
-        .is_some_and(|o| !o.trim().is_empty())
+    project.vcs().tracked(project, &rel, true).unwrap_or(false)
 }
 
 /// Builds are only started when they were made here: a repository could commit a "build" with
@@ -906,7 +900,9 @@ fn cook_and_package(
     // Put the build in a folder named like the zip, with a README describing it.
     let staged = out_dir.join(platform_folder());
     let commit = project
-        .git(&["rev-parse", "--short", "HEAD"])
+        .vcs()
+        .head(project)
+        .map(|h| h.short)
         .unwrap_or_default();
     let readme = format!(
         "# {}\n## Build Specifications\n\nDate: {date}<br>\nCommit: {commit}<br>\nPlatform: {platform}<br>\n",

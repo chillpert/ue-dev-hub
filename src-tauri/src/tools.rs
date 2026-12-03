@@ -378,7 +378,8 @@ pub fn clean(project: &Project) -> Result<Vec<String>, String> {
     }
     // Outside Git nothing is tracked. Inside, a folder Git can't answer for (Git missing, slow or
     // broken) counts as tracked and stays.
-    let in_git = project.root.ancestors().any(|d| d.join(".git").exists());
+    let vcs = project.vcs();
+    let versioned = vcs.manages(project);
     for p in dirs {
         if p.is_dir() {
             let rel = p
@@ -386,12 +387,12 @@ pub fn clean(project: &Project) -> Result<Vec<String>, String> {
                 .unwrap_or(&p)
                 .display()
                 .to_string();
-            // Some teams commit plugin binaries. Never delete files that are in Git.
-            let rel_git = rel.replace('\\', "/");
-            let tracked = in_git
-                && project
-                    .git(&["ls-files", "--", &rel_git])
-                    .is_none_or(|o| !o.trim().is_empty());
+            // Some teams commit plugin binaries. Never delete files that are in the repository,
+            // or that might be when it can't tell.
+            let tracked = versioned
+                && vcs
+                    .tracked(project, &rel.replace('\\', "/"), false)
+                    .unwrap_or(true);
             if tracked {
                 continue;
             }

@@ -1,7 +1,7 @@
 //! Reading the Unreal project: its .uproject and its `ue-dev-hub.toml`.
 
 use crate::config::{self, Config, Issue};
-use crate::proc;
+use crate::vcs::Vcs;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
@@ -19,6 +19,8 @@ pub struct Project {
     pub has_local_config: bool,
     /// Set when the Git settings in the config may be wrong, so updating must wait.
     pub config_git_problem: Option<String>,
+    /// How the project is versioned. Tests may swap in a fake.
+    pub(crate) vcs: &'static dyn Vcs,
 }
 
 #[derive(Serialize, Clone)]
@@ -51,15 +53,6 @@ pub struct ProjectInfo {
     pub build_info: bool,
     /// Each addon's settings from `[addons.<id>]`.
     pub addon_settings: std::collections::BTreeMap<String, serde_json::Value>,
-}
-
-/// The branch in `git ls-remote --symref origin HEAD` output: "ref: refs/heads/develop\tHEAD".
-fn parse_symref_head(out: &str) -> Option<String> {
-    out.lines()
-        .find_map(|l| l.strip_prefix("ref: refs/heads/"))
-        .and_then(|rest| rest.split_whitespace().next())
-        .map(str::to_string)
-        .filter(|b| config::is_branch_name(b))
 }
 
 /// The .uproject in `root`, if there is one.
@@ -124,6 +117,7 @@ impl Project {
             has_config: loaded.has_file,
             has_local_config: loaded.has_local_file,
             config_git_problem: loaded.git_problem,
+            vcs: crate::vcs::detect(root),
         })
     }
 
@@ -136,84 +130,19 @@ impl Project {
             .unwrap_or_else(|| self.name.clone())
     }
 
-    /// Runs a Git command that only reads. These run just because a project was opened, so they
-    /// never start the repository's file monitor: a folder from an archive or USB stick could name
-    /// any program as its core.fsmonitor.
-    pub fn git(&self, args: &[&str]) -> Option<String> {
-        let args: Vec<&str> = crate::git::READ_ONLY
-            .iter()
-            .copied()
-            .chain(args.iter().copied())
-            .collect();
-        proc::run_timeout("git", &args, Some(&self.root), 120)
-            .ok()
-            .filter(|o| o.ok)
-            .map(|o| o.stdout)
+    /// The version control the project uses.
+    pub fn vcs(&self) -> &'static dyn Vcs {
+        self.vcs
     }
 
+    /// The branch the project's folder is on ("HEAD" on a detached commit).
     pub fn current_branch(&self) -> Option<String> {
-        self.git(&["rev-parse", "--abbrev-ref", "HEAD"])
+        self.vcs.current_branch(self)
     }
 
+    /// The team's main branch, like "develop".
     pub fn default_branch(&self) -> String {
-        if let Some(b) = self
-            .config
-            .project
-            .base_branch
-            .clone()
-            .filter(|b| !b.is_empty())
-        {
-            return b;
-        }
-        self.git(&["symbolic-ref", "--short", "refs/remotes/origin/HEAD"])
-            .and_then(|o| o.strip_prefix("origin/").map(str::to_string))
-            .filter(|b| config::is_branch_name(b))
-            .or_else(|| self.server_head_branch())
-            .or_else(|| {
-                ["main", "master", "develop"]
-                    .into_iter()
-                    .find(|b| {
-                        self.git(&[
-                            "rev-parse",
-                            "--verify",
-                            "--quiet",
-                            &format!("refs/remotes/origin/{b}"),
-                        ])
-                        .is_some()
-                    })
-                    .map(str::to_string)
-            })
-            .unwrap_or_else(|| "main".into())
-    }
-
-    /// The server's default branch, asked from the server when the clone doesn't know it (no
-    /// `origin/HEAD`). Answers are kept for this run; failures are tried again after a while.
-    fn server_head_branch(&self) -> Option<String> {
-        use std::collections::HashMap;
-        use std::sync::Mutex;
-        use std::time::{Duration, Instant};
-        /// The answer for each project, and when it was asked.
-        type Answers = HashMap<PathBuf, (Option<String>, Instant)>;
-        static CACHE: Mutex<Option<Answers>> = Mutex::new(None);
-        let lock = || CACHE.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((branch, when)) = lock().get_or_insert_with(HashMap::new).get(&self.root)
-            && (branch.is_some() || when.elapsed() < Duration::from_secs(300))
-        {
-            return branch.clone();
-        }
-        let branch = proc::run_timeout(
-            "git",
-            &["ls-remote", "--symref", "origin", "HEAD"],
-            Some(&self.root),
-            15,
-        )
-        .ok()
-        .filter(|o| o.ok)
-        .and_then(|o| parse_symref_head(&o.stdout));
-        lock()
-            .get_or_insert_with(HashMap::new)
-            .insert(self.root.clone(), (branch.clone(), Instant::now()));
-        branch
+        self.vcs.base_branch(self)
     }
 
     pub fn tools(&self) -> Vec<String> {
@@ -274,20 +203,5 @@ impl Project {
 
     pub fn builds_dir(&self) -> PathBuf {
         self.root.join(&self.config.package.output_dir)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn reads_the_servers_default_branch() {
-        assert_eq!(
-            parse_symref_head("ref: refs/heads/develop\tHEAD\n1234abcd\tHEAD").as_deref(),
-            Some("develop")
-        );
-        assert_eq!(parse_symref_head("1234abcd\tHEAD"), None);
-        assert_eq!(parse_symref_head("ref: refs/heads/-x\tHEAD"), None);
     }
 }

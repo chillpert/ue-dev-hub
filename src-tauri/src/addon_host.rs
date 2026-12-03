@@ -393,14 +393,14 @@ pub fn serve(
     };
     match name {
         // A step owns the repo and may fetch; otherwise something else might be running.
-        host::CHECK_UPDATES if step => to_json(crate::git::check_updates(log, project)),
-        host::CHECK_UPDATES => to_json(crate::git::check_updates_if_idle(log, project)),
+        host::CHECK_UPDATES if step => to_json(project.vcs().check_updates(log, project)),
+        host::CHECK_UPDATES => to_json(project.vcs().check_updates_if_idle(log, project)),
         host::APPLY_UPDATE => {
             in_step("Updating")?;
             let push = params.get("push").and_then(Value::as_bool).unwrap_or(false);
-            to_json(crate::git::apply_update(log, project, push))
+            to_json(project.vcs().apply_update(log, project, push))
         }
-        host::REPO_BUSY => Ok(json!(crate::git::repo_busy(project))),
+        host::REPO_BUSY => Ok(json!(project.vcs().busy(project))),
         host::FOREIGN_SERVER_COMMITS => {
             let field = |k: &str| {
                 params
@@ -416,13 +416,15 @@ pub fn serve(
             {
                 return Err(format!("{name} got a bad branch or commit."));
             }
-            to_json(crate::git::foreign_server_commits(
-                log, project, &branch, &server,
-            ))
+            to_json(
+                project
+                    .vcs()
+                    .foreign_server_commits(log, project, &branch, &server),
+            )
         }
         host::UPDATE_SUBMODULES => {
             in_step("Updating submodules")?;
-            Ok(json!(crate::git::update_submodules(log, project)))
+            Ok(json!(project.vcs().update_nested(log, project)))
         }
         host::EDITOR_RUNNING => Ok(json!(crate::proc::editor_running_for(&project.uproject))),
         _ => Err(format!(
