@@ -12,6 +12,7 @@ use std::time::Duration;
 /// The lock's name, the way UnrealBuildTool makes it (UnrealBuildTool.cs, GlobalSingleInstanceMutex
 /// and IoHash in the engine's source): the first 20 bytes of the BLAKE3 hash of the upper-case
 /// full path of UnrealBuildTool.dll, in lower-case hex.
+#[cfg(windows)]
 pub fn mutex_name(engine: &Engine) -> String {
     mutex_name_for(
         &engine
@@ -20,6 +21,8 @@ pub fn mutex_name(engine: &Engine) -> String {
     )
 }
 
+// Only the Windows lock check and the tests use it.
+#[cfg_attr(not(windows), allow(dead_code))]
 fn mutex_name_for(dll: &Path) -> String {
     let full = std::path::absolute(dll).unwrap_or_else(|_| dll.to_path_buf());
     let mut text = full.display().to_string();
