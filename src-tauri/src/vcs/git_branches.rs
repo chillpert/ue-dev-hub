@@ -9,8 +9,8 @@
 //! - Nothing switches or removes a folder while Unreal Editor has its project open.
 
 use super::git::{
-    READ_ONLY, checked_out_elsewhere, git, git_ok, read, repo_busy, same_dir, update_submodules,
-    worktrees,
+    READ_ONLY, checked_out_elsewhere, git, git_ok, native_path, read, repo_busy, same_dir,
+    update_submodules, worktrees,
 };
 use super::{Branch, DeleteCheck, Folder};
 use crate::log::Log;
@@ -60,7 +60,7 @@ fn valid_name(p: &Project, name: &str) -> Result<(), String> {
 
 /// The top of the working tree `p` is in, and where the project sits inside it ("" at the top).
 fn top_and_inside(p: &Project) -> Option<(PathBuf, PathBuf)> {
-    let top = PathBuf::from(read(p, &["rev-parse", "--show-toplevel"])?.trim());
+    let top = native_path(&read(p, &["rev-parse", "--show-toplevel"])?);
     let full = |x: &Path| std::fs::canonicalize(x).unwrap_or_else(|_| x.to_path_buf());
     let inside = full(&p.root)
         .strip_prefix(full(&top))
@@ -101,8 +101,8 @@ fn ask_main_folder(root: &Path) -> Option<PathBuf> {
         .ok()
         .filter(|o| o.ok)?;
     let mut it = out.stdout.lines();
-    let common = PathBuf::from(it.next()?.trim());
-    let top = PathBuf::from(it.next()?.trim());
+    let common = native_path(it.next()?);
+    let top = native_path(it.next()?);
     // A normal repository keeps its history in <main folder>/.git.
     let main_top = common
         .file_name()
@@ -157,7 +157,7 @@ fn porcelain_heads(p: &Project) -> Vec<(PathBuf, String)> {
         .filter_map(|block| {
             let path = block.lines().find_map(|l| l.strip_prefix("worktree "))?;
             let head = block.lines().find_map(|l| l.strip_prefix("HEAD "))?;
-            Some((PathBuf::from(path), head.to_string()))
+            Some((native_path(path), head.to_string()))
         })
         .collect()
 }

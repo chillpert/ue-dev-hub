@@ -211,6 +211,17 @@ pub(crate) fn same_dir(a: &Path, b: &Path) -> bool {
     crate::settings::same_path(a, b) || crate::settings::same_path(&full(a), &full(b))
 }
 
+/// A path Git printed, with this system's separators: Git writes "C:/Users/..." on Windows too,
+/// which next to the hub's own paths would show mixed separators.
+pub fn native_path(git_path: &str) -> PathBuf {
+    let p = git_path.trim();
+    if cfg!(windows) {
+        PathBuf::from(p.replace('/', "\\"))
+    } else {
+        PathBuf::from(p)
+    }
+}
+
 /// One checkout of the repository, from `git worktree list --porcelain`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Worktree {
@@ -231,7 +242,7 @@ fn parse_worktrees(out: &str) -> Vec<Worktree> {
             let mut branch = None;
             for line in block.lines() {
                 if let Some(p) = line.strip_prefix("worktree ") {
-                    path = Some(PathBuf::from(p));
+                    path = Some(native_path(p));
                 } else if let Some(b) = line.strip_prefix("branch refs/heads/") {
                     branch = Some(b.to_string());
                 }
@@ -1478,7 +1489,7 @@ impl Vcs for Git {
     }
 
     fn top_level(&self, p: &Project) -> Option<PathBuf> {
-        read(p, &["rev-parse", "--show-toplevel"]).map(|t| PathBuf::from(t.trim()))
+        read(p, &["rev-parse", "--show-toplevel"]).map(|t| native_path(&t))
     }
 
     fn tracked(&self, p: &Project, rel: &str, nested: bool) -> Option<bool> {
@@ -2418,11 +2429,11 @@ mod tests {
             ),
             vec![
                 Worktree {
-                    path: "/a".into(),
+                    path: native_path("/a"),
                     branch: Some("x/y".into())
                 },
                 Worktree {
-                    path: "/b".into(),
+                    path: native_path("/b"),
                     branch: None
                 },
             ]
