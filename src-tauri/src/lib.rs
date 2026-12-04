@@ -1279,6 +1279,11 @@ async fn rename_test_run(app: AppHandle, id: String, name: String) -> Result<(),
 }
 
 #[tauri::command]
+async fn set_test_runs_args(app: AppHandle, ids: Vec<String>, args: String) -> Result<(), String> {
+    blocking(move || testmap::set_runs_args(&current_project(&app)?, &ids, &args)).await
+}
+
+#[tauri::command]
 async fn delete_test_run(app: AppHandle, id: String) -> Result<(), String> {
     blocking(move || testmap::delete_run(&current_project(&app)?, &id)).await
 }
@@ -2317,6 +2322,7 @@ pub fn run() {
             start_test_map,
             play_test_run,
             rename_test_run,
+            set_test_runs_args,
             delete_test_run,
             delete_all_test_runs,
             map_lighting,

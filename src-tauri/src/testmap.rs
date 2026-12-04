@@ -181,6 +181,30 @@ pub fn rename_run(project: &Project, id: &str, name: &str) -> Result<(), String>
     write_run(&dir, &run)
 }
 
+/// Longest launch parameters a run keeps. Far more than any real command line needs.
+const MAX_ARGS: usize = 4000;
+
+/// Gives the runs in `ids` the launch parameters `args`, used by every Play from then on.
+/// Changes none of them if one is gone, so a list of runs never ends up half updated.
+pub fn set_runs_args(project: &Project, ids: &[String], args: &str) -> Result<(), String> {
+    let args = args.trim();
+    if args.chars().count() > MAX_ARGS {
+        return Err("Those launch parameters are too long.".into());
+    }
+    let mut runs = vec![];
+    for id in ids {
+        let dir = run_dir(project, id)?;
+        let run =
+            read_run(&dir).ok_or("A test run doesn't exist anymore. Refresh and try again.")?;
+        runs.push((dir, run));
+    }
+    for (dir, mut run) in runs {
+        run.launch_args = args.to_string();
+        write_run(&dir, &run)?;
+    }
+    Ok(())
+}
+
 fn write_run(dir: &Path, run: &Run) -> Result<(), String> {
     let text = serde_json::to_string_pretty(run).map_err(|e| e.to_string())?;
     std::fs::write(dir.join(RUN_FILE), text).map_err(|e| format!("Couldn't save the test run: {e}"))
@@ -384,7 +408,7 @@ fn make_run(
 
 #[cfg(test)]
 mod tests {
-    use super::split_args;
+    use super::*;
 
     #[test]
     fn keeps_quoted_launch_options_together() {
@@ -397,5 +421,53 @@ mod tests {
             ]
         );
         assert!(split_args("   ").is_empty());
+    }
+
+    fn run(id: &str, args: &str) -> Run {
+        Run {
+            id: id.into(),
+            name: id.into(),
+            map: "/Game/Maps/Test_P".into(),
+            build_type: "Development".into(),
+            bake_quality: None,
+            launch_args: args.into(),
+            created_ms: 0,
+            commit: String::new(),
+            branch: String::new(),
+            size: 0,
+        }
+    }
+
+    #[test]
+    fn gives_several_runs_the_same_launch_parameters() {
+        let tmp = crate::tempdir::TempDir::new("ue-dev-hub-testmap").unwrap();
+        let root = tmp.path();
+        std::fs::write(
+            root.join("Game.uproject"),
+            br#"{"EngineAssociation":"5.6"}"#,
+        )
+        .unwrap();
+        let project = Project::load(root).unwrap();
+        for (id, args) in [("a", "-nosound"), ("b", ""), ("c", "-log")] {
+            let dir = run_dir(&project, id).unwrap();
+            std::fs::create_dir_all(&dir).unwrap();
+            write_run(&dir, &run(id, args)).unwrap();
+        }
+        let ids = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+
+        set_runs_args(&project, &ids(&["a", "b"]), "  -windowed -ResX=1280  ").unwrap();
+        let args = |id: &str| {
+            read_run(&run_dir(&project, id).unwrap())
+                .unwrap()
+                .launch_args
+        };
+        assert_eq!(args("a"), "-windowed -ResX=1280");
+        assert_eq!(args("b"), "-windowed -ResX=1280");
+        assert_eq!(args("c"), "-log");
+
+        // One missing run changes none of them.
+        assert!(set_runs_args(&project, &ids(&["c", "gone"]), "-nosound").is_err());
+        assert_eq!(args("c"), "-log");
+        assert!(set_runs_args(&project, &ids(&["../c"]), "").is_err());
     }
 }
