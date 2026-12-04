@@ -2392,10 +2392,25 @@ textarea.invalid {
   border-top-left-radius: 0;
   border-bottom-left-radius: 0;
 }
-.home-log[open] {
+.home-log.open {
   display: flex;
   flex-direction: column;
   min-height: 0;
+}
+.log-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+.log-toggle:hover {
+  color: var(--text);
 }
 
 /* A big window: two columns that both reach the bottom of the window; long lists scroll
@@ -2419,16 +2434,16 @@ textarea.invalid {
     max-height: none;
     min-height: 0;
   }
-  .card.launch.home-fill .home-log[open] {
+  .card.launch.home-fill .home-log.open {
     flex: 1 1 0;
   }
-  .card.launch.home-fill .home-log[open] .output-wrap {
+  .card.launch.home-fill .home-log.open .output-wrap {
     flex: 1 1 0;
     min-height: 0;
     display: flex;
     flex-direction: column;
   }
-  .card.launch.home-fill .home-log[open] .output {
+  .card.launch.home-fill .home-log.open .output {
     flex: 1;
     min-height: 0;
     max-height: none;

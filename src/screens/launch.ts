@@ -922,7 +922,27 @@ export function launchScreen() {
           h("button", { class: "btn small", onclick: () => go("setup") }, "Open Setup"),
         ),
       checklist(),
-      showLog && h("details", { class: "log-details home-log", open: launch.running || launch.logOpen ? true : undefined, ontoggle: (e: Event) => (launch.logOpen = (e.target as HTMLDetailsElement).open) }, h("summary", {}, "Technical details"), launchOutput.el),
+      // A plain toggle rather than <details>: the open log fills the card's free height and
+      // scrolls inside it, which a <details> element's content can't be laid out to do.
+      showLog &&
+        h(
+          "div",
+          { class: `log-details home-log ${launch.running || launch.logOpen ? "open" : ""}` },
+          h(
+            "button",
+            {
+              class: "log-toggle",
+              "aria-expanded": launch.running || launch.logOpen ? "true" : "false",
+              onclick: () => {
+                launch.logOpen = !(launch.running || launch.logOpen);
+                rerender();
+              },
+            },
+            icon(launch.running || launch.logOpen ? "chevronDown" : "chevronRight", 13),
+            "Technical details",
+          ),
+          (launch.running || launch.logOpen) && launchOutput.el,
+        ),
     ),
     launch.problem && problemCard(launch.problem),
     branchCard(showLog || !!launch.problem),
