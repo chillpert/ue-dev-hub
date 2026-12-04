@@ -1,6 +1,7 @@
 // The branch and folder picker under the project name. A branch is a line of work; a folder is
 // a copy of the project on disk with one branch open (Git calls it a worktree). Every folder has
 // one branch, and a branch is open in at most one folder.
+import { addonBranchMenu } from "./addons";
 import { api, type BranchRow, type DeletedBranch, type Picker, type PickerFolder } from "./api";
 import { contextMenu, type MenuEntry } from "./menu";
 import { go } from "./nav";
@@ -24,11 +25,38 @@ const P = {
   loading: false,
 };
 
+/// What changed: the hub went to another folder, or this folder's branches changed.
+type Change = "folder" | "branch";
+
 /// Called after the open folder or its branch changed, to load the project again.
-let changed: () => Promise<void> = async () => {};
-export function onFolderChanged(fn: () => Promise<void>) {
+let changed: (change: Change) => Promise<void> = async () => {};
+export function onFolderChanged(fn: (change: Change) => Promise<void>) {
   changed = fn;
 }
+
+/// What addons may use (see `hub.app.branches`, `switchBranch` and `goToFolder`).
+export const pickerServices = {
+  async list() {
+    if (!P.data) await load(false);
+    const d = P.data;
+    if (!d) throw new Error("The branches couldn't be read.");
+    return {
+      baseBranch: d.baseBranch,
+      folders: d.folders.map((f) => ({ root: f.root, name: f.name, branch: f.branch, main: f.main, here: f.here })),
+      branches: d.branches.map((b) => ({ name: b.name, local: b.local, onServer: b.onServer, ahead: b.ahead, behind: b.behind, time: b.time, subject: b.subject })),
+    };
+  },
+  async switchBranch(name: string): Promise<boolean> {
+    if (!P.data) await load(false);
+    return switchHere(name);
+  },
+  async goToFolder(root: string): Promise<boolean> {
+    if (!P.data) await load(false);
+    const f = P.data?.folders.find((x) => x.root === root);
+    if (!f) throw new Error("That folder isn't one of this project's.");
+    return goTo(f);
+  },
+};
 
 export function pickerOpen(): boolean {
   return P.open || P.palette;
@@ -180,6 +208,8 @@ interface Work<T> {
   done: (result: T) => string;
   /// It may be stopped: the backend takes back what it did, or stops before changing anything.
   cancel?: boolean;
+  /// What it changes, for addons: "branch" unless it goes to another folder.
+  change?: Change;
   note?: string;
 }
 
@@ -235,7 +265,7 @@ async function work<T>(w: Work<T>): Promise<T | null> {
   else if (cancelled && /cancel/i.test(errorText(error))) toast("Cancelled. Nothing was changed.");
   else toast(errorText(error), "error");
   P.data = null;
-  await changed();
+  await changed(w.change ?? "branch");
   return error === null ? result : null;
 }
 
@@ -346,7 +376,7 @@ async function goTo(f: PickerFolder, quiet = false): Promise<boolean> {
   rerender();
   try {
     await api.goToFolder(f.root);
-    await changed();
+    await changed("folder");
     if (!quiet) toast(`Now in ${folderLabel(f)}: ${branchLabel(f)}`);
     return true;
   } catch (e) {
@@ -366,19 +396,21 @@ async function launchFrom(f: PickerFolder) {
   launchNow();
 }
 
-function switchHere(name: string) {
+/// Switches the open folder to `name`, asking first about uncommitted changes. Resolves with
+/// whether it switched.
+async function switchHere(name: string): Promise<boolean> {
   const f = here();
-  if (!f || refuseWhileBusy()) return;
+  if (!f || refuseWhileBusy()) return false;
   if (f.editor) {
     toast("Close Unreal Editor first: switching changes the files it has open.", "error");
-    return;
+    return false;
   }
   if (f.changed > 0) return askBeforeSwitch(name, f);
-  switchWork(f, name, null);
+  return switchWork(f, name, null);
 }
 
-function switchWork(f: PickerFolder, name: string, stash: string | null) {
-  work({
+async function switchWork(f: PickerFolder, name: string, stash: string | null): Promise<boolean> {
+  const done = await work({
     title: `Switching ${folderLabel(f)} to ${name}`,
     first: "Getting ready",
     cancel: true,
@@ -386,13 +418,14 @@ function switchWork(f: PickerFolder, name: string, stash: string | null) {
     run: () => api.switchBranch(name, stash),
     done: () => (stash ? `Stashed ${f.changed} changes as "${stash}" and switched to ${name}` : `Switched ${folderLabel(f)} to ${name}`),
   });
+  return done !== null;
 }
 
-function askBeforeSwitch(name: string, f: PickerFolder) {
+async function askBeforeSwitch(name: string, f: PickerFolder): Promise<boolean> {
   P.open = P.palette = false;
   rerender();
   const was = branchLabel(f);
-  modal<void>((close) => {
+  const choice = await modal<{ stash: string } | "folder" | null>((close) => {
     let pick: "stash" | "folder" = "stash";
     const stashName = h("input", { class: "bp-input", type: "text", value: f.branch ?? was, "aria-label": "Stash name" });
     const stashRow = h("div", { class: "bp-form" }, h("span", {}, "Stash name"), h("div", { class: "col gap-xs" }, stashName, h("span", { class: "muted small" }, "So you can find them again.")));
@@ -419,11 +452,7 @@ function askBeforeSwitch(name: string, f: PickerFolder) {
       stashRow.hidden = pick !== "stash";
       go.textContent = pick === "stash" ? "Stash and switch" : "Open in a new folder...";
     };
-    go.onclick = () => {
-      close();
-      if (pick === "folder") return newFolderDialog(name);
-      switchWork(f, name, stashName.value.trim() || was);
-    };
+    go.onclick = () => close(pick === "folder" ? "folder" : { stash: stashName.value.trim() || was });
     draw();
     return h(
       "div",
@@ -432,9 +461,12 @@ function askBeforeSwitch(name: string, f: PickerFolder) {
       h("p", { class: "muted" }, `This folder has ${f.changed} uncommitted changes on ${was}. Switching here would carry them over to ${name}.`),
       cards,
       stashRow,
-      h("div", { class: "actions end" }, h("button", { class: "btn", onclick: () => close() }, "Cancel"), go),
+      h("div", { class: "actions end" }, h("button", { class: "btn", onclick: () => close(null) }, "Cancel"), go),
     );
-  }, undefined);
+  }, null);
+  if (choice === "folder") newFolderDialog(name);
+  if (!choice || choice === "folder") return false;
+  return switchWork(f, name, choice.stash);
 }
 
 /// The folder a branch gets by default: its name without the kind, in the project's
@@ -452,6 +484,7 @@ const COMPILE_NOTE = "This gets the files only. Nothing is compiled yet: the fir
 function folderWork(name: string, folder: string, run: () => Promise<unknown>) {
   const short = folder.split(/[\\/]/).pop() ?? folder;
   work({
+    change: "folder",
     title: `Setting up ${short} for ${name}`,
     first: "Getting ready",
     cancel: true,
@@ -630,7 +663,7 @@ function renameFolderDialog(f: PickerFolder) {
       if (ok.disabled) return;
       const n = name.value.trim();
       close();
-      work({ title: `Renaming ${f.name}`, first: "Moving the folder", run: () => api.renameFolder(f.root, n), done: () => `Renamed the folder to ${n}` });
+      work({ change: "folder", title: `Renaming ${f.name}`, first: "Moving the folder", run: () => api.renameFolder(f.root, n), done: () => `Renamed the folder to ${n}` });
     };
     ok.onclick = submit;
     name.addEventListener("keydown", (e) => {
@@ -685,7 +718,7 @@ function removeFolderDialog(f: PickerFolder) {
               disabled: !!block,
               onclick: () => {
                 close();
-                work({ title: `Removing ${f.name}`, first: "Deleting the folder", run: () => api.removeFolder(f.root, f.changed > 0), done: () => `Removed the folder ${f.name}` });
+                work({ change: "folder", title: `Removing ${f.name}`, first: "Deleting the folder", run: () => api.removeFolder(f.root, f.changed > 0), done: () => `Removed the folder ${f.name}` });
               },
             },
             "Remove folder",
@@ -776,6 +809,8 @@ function folderMenu(e: MouseEvent, f: PickerFolder) {
   entries.push("separator");
   if (!f.main) entries.push({ label: "Remove folder...", danger: true, onClick: () => removeFolderDialog(f) });
   if (f.branch && f.branch !== P.data?.baseBranch && !f.here) entries.push({ label: "Delete branch and folder...", danger: true, onClick: () => deleteBranchDialog(f.branch!) });
+  const row = f.branch ? branchRow(f.branch) : null;
+  entries.push(...addonBranchMenu({ kind: "folder", branch: f.branch, folder: f.root, local: !!f.branch, onServer: !!row?.onServer }));
   contextMenu(e, tidy(entries));
 }
 
@@ -801,7 +836,8 @@ function branchMenu(e: MouseEvent, b: BranchRow) {
   ];
   if (b.local && b.name !== P.data?.baseBranch) entries.push({ label: "Rename...", onClick: () => renameBranchDialog(b.name) });
   if (b.name !== P.data?.baseBranch) entries.push("separator", { label: b.local ? "Delete branch..." : "Delete on the server...", danger: true, onClick: () => deleteBranchDialog(b.name) });
-  contextMenu(e, entries);
+  entries.push(...addonBranchMenu({ kind: "branch", branch: b.name, folder: null, local: b.local, onServer: b.onServer }));
+  contextMenu(e, tidy(entries));
 }
 
 function folderItem(f: PickerFolder, n: number) {

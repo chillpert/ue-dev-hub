@@ -1,9 +1,9 @@
 # Branches and folders (worktree support): plan
 
-Status: decided 2026-12-03 (see Decisions at the end). Phases 1 to 3 are done on `feat/worktrees`
-(phase 1 in both repos); see "Phase 3 as built".
-The picker is prototyped in `mockups/branches.html` (`mockups/branches-standalone.html` opens without the
-dev server). Nothing of phases 4 to 6 is built yet.
+Status: decided 2026-12-03 (see Decisions at the end). Phases 1, 2, 3 and 5 are done on
+`feat/worktrees` in both repos; see "Phase 3 as built" and "Phase 5 as built". Phase 4 is partly
+done (launch from a row). The picker is prototyped in `mockups/branches.html`
+(`mockups/branches-standalone.html` opens without the dev server).
 
 Claude Code agents work in linked Git worktrees, each with its own branch (Marmortal has 9 today: the main
 folder, 7 under `.claude/worktrees/`, one sibling folder, one of them on a detached HEAD). The hub should let
@@ -102,12 +102,15 @@ changes, "not compiled", and a dot when Unreal Editor runs from it.
 | Action | Where | What happens |
 | --- | --- | --- |
 | Switch here | branch not open | Refused while Unreal Editor runs from this folder. With uncommitted changes, asks: stash them and switch (the stash gets a name, the current branch's by default, editable), or open the branch in a new folder instead. |
-| Open in a new folder | branch not open | Dialog: folder path (default `<repo>.folders/<name>`), compile in the background. Then goes there. |
+| Open in a new folder | branch not open | Dialog: folder path (default `<repo>-Worktrees/<name without its kind>`). Progress dialog with steps, Git's progress, details and Cancel (takes the half-made folder back). Then goes there; the first Launch compiles it. |
 | Go there | open row | Retargets the hub to that folder. |
 | New branch | picker footer | Name (prefix chips), starts from (base or current), and **where**: "In this folder" (uncommitted changes come along) or "In a new folder" (this folder stays as it is). Defaults to a new folder when this one has uncommitted changes. |
 | Remove folder | open row, not the main folder | Deletes the folder; the branch and its commits stay. Refused while its editor runs; warns about uncommitted changes and recent Claude activity. A detached folder's commit is kept as a restore point. `git worktree prune` cleans up folders deleted by hand. |
 | Delete branch | any branch but the base | Not the branch open in this folder. If it's open in another folder, the dialog says that folder goes too. Restore point kept; optional "also on the server", with the addon's current safety checks (someone else's commits on the server, changed since you looked). |
-| Launch, file explorer, terminal | open row menu | Act on that folder without going there. |
+| Launch (no update), file explorer | open row menu | Launch goes to the folder and launches without updating. |
+| Rename branch | local branch row, folder row | Any local branch but the base, also one open in another folder. Only this computer's copy; the old name stays on the server. |
+| Rename folder | folder row, not the main folder | `git worktree move` in the same parent folder; the hub follows when it's the open one. |
+| Recently deleted | bottom of the list | Kept copies of deleted branches, with Bring back. |
 | Addon entries | row menu | Whatever enabled addons contribute through the generic slot (see Addon API). |
 
 When Unreal Editor runs from another folder of this project, the Launch screen says which one, with a button
@@ -213,6 +216,27 @@ Nothing required. On a `"folder"` change, reload pages only if the settings chan
   the branch code still exists in the Git addon until phase 5; no "restore a deleted branch" list in the
   core yet; launch and terminal from a row are phase 4.
 
+## Phase 5 as built
+
+- Core: rename branch, rename folder, the deleted-branch list and Bring back
+  (`refs/ue-dev-hub/deleted/<when>/<branch>`, newest 50 kept; older layouts still read). Branch
+  kinds are `[project] branch_prefixes` in ue-dev-hub.toml (none shown when unset); the name
+  dialog checks names like Git does. Switch and new folder run as cancellable steps: a cancel
+  during the download changes nothing, a folder made halfway is removed. `proc::stream` splits
+  on a lone carriage return too, so Git's progress arrives line by line.
+- Addon API (still API 1, additive): `ProjectInfo.folder`, `projectChanged(reason)` with
+  "project", "settings", "folder", "branch", `hub.app.branches()`, `switchBranch(name)`,
+  `goToFolder(root)`, and `AddonUi.branchMenu(row)` for entries in the list's row menus.
+- Git addon 1.6.0: no branch drop-down, branch dialogs or deleted-branches list; the helper lost
+  `branches`, `deletedBranches`, `deleteBranch`, `restoreBranch`, `renameBranch`, `createBranch`,
+  `switchBranch` and `prCheckout`. "Check out" on a pull request uses `switchBranch`. The list
+  shows "Open pull request #N" on branches with one. Pull requests show the author's picture.
+  It reloads on "folder" and "branch" and keeps its tab.
+- Lost on the way: renaming no longer carries the Git page's restore points to the new name; the
+  bulk "Delete branches" list with merged/gone suggestions is gone (rows show "gone from server").
+- Not done from the plan: stash filter per branch, locks across folders, shared restore-point
+  labels.
+
 ## Phases
 
 1. **Done:** worktree bug fixes in the hub and the Git addon (table above).
@@ -236,10 +260,12 @@ Nothing required. On a `"folder"` change, reload pages only if the settings chan
    picker for branches and folders (`mockups/branches.html`).
 5. Prefs are shared across all folders of a project.
 6. On screen the word is "folder"; clicking a branch that isn't open switches this folder; new folders go next
-   to the project (`<repo>.folders/<name>`).
+   to the project (`<repo>-Worktrees/<name>`, decided 2026-12-04).
 7. Stashing before a switch asks for a name, with the current branch's name filled in.
 8. New folders copy nothing.
 9. The core and the Git addon never know each other. Branch and folder handling is the core's; the addon is
    the optional workbench and uses only generic services and slots.
 10. The core gets a read-only history, never commits, and reaches Git through one interface so another
     version control system can be added later.
+11. (2026-12-04) Phase 5 comes before phase 4: all branch and folder handling lives in the core,
+    including renaming. Branch kinds move to `[project] branch_prefixes`.

@@ -7,7 +7,8 @@ import { avatar, loadAvatars } from "./avatars";
 import { go, setHidden, sidebarEntries } from "./nav";
 import { busy, busyLabel, current, rerender, store, type Screen } from "./store";
 import { confirmDialog, dialogOpen, errorText, h, icon, modal, plural, registerIcon, toast } from "./ui";
-import { contextMenu } from "./menu";
+import { contextMenu, type MenuEntry } from "./menu";
+import { pickerServices } from "./branches";
 import { addLinkHandler, addLinkRoute, dropLinkHandlers, openLink, type LinkHandler, type LinkRoute } from "./links";
 import { closeWeb, onWebNavigate, preloadWeb, retryWeb, signOutWeb, webAction, webSlot, webUrl } from "./web";
 
@@ -26,7 +27,8 @@ interface Loaded {
   settings: Contract.AddonSettings | null;
   style: HTMLElement | null;
   deactivate?: () => void;
-  projectChanged?: () => void;
+  projectChanged?: (reason: Contract.ProjectChange) => void;
+  branchMenu?: (row: Contract.BranchMenuRow) => Contract.MenuEntry[];
   settingsCard: Contract.AddonSettingsCard | null;
 }
 
@@ -199,6 +201,9 @@ function hubFor(id: string): Contract.Hub {
       revealPath: (path: string) => api.revealPath(path),
       openUrl: (url: string) => openLink(url),
       checkUpdates: () => api.checkUpdates(id),
+      branches: () => pickerServices.list(),
+      switchBranch: (name: string) => pickerServices.switchBranch(String(name)),
+      goToFolder: (root: string) => pickerServices.goToFolder(String(root)),
     },
   };
 }
@@ -226,7 +231,8 @@ async function load(info: AddonInfo): Promise<Loaded> {
     settings,
     style,
     deactivate: typeof ui?.deactivate === "function" ? () => ui.deactivate!() : undefined,
-    projectChanged: typeof ui?.projectChanged === "function" ? () => ui.projectChanged!() : undefined,
+    projectChanged: typeof ui?.projectChanged === "function" ? (reason) => ui.projectChanged!(reason) : undefined,
+    branchMenu: typeof ui?.branchMenu === "function" ? (row) => ui.branchMenu!(row) : undefined,
     settingsCard: typeof ui?.settingsCard?.render === "function" && typeof ui.settingsCard.title === "string" ? ui.settingsCard : null,
   };
 }
@@ -491,12 +497,33 @@ export function addonLog(id: string, level: string, text: string) {
 /// Another project was opened.
 export function resetAddons() {
   for (const [id, l] of loaded) for (const page of Object.values(l.pages)) if (page.reset) safely(id, () => page.reset!());
-  projectChangedAddons();
+  projectChangedAddons("project");
 }
 
-/// The project or its ue-dev-hub.toml changed: addons read their settings again.
-export function projectChangedAddons() {
-  for (const [id, l] of loaded) if (l.projectChanged) safely(id, l.projectChanged);
+/// Something about the project changed (see `AddonUi.projectChanged`).
+export function projectChangedAddons(reason: Contract.ProjectChange) {
+  for (const [id, l] of loaded) if (l.projectChanged) safely(id, () => l.projectChanged!(reason));
+}
+
+/// What enabled addons add to the menu of a row in the branch and folder list.
+export function addonBranchMenu(row: Contract.BranchMenuRow): MenuEntry[] {
+  const out: MenuEntry[] = [];
+  for (const [id, l] of loaded) {
+    if (!l.branchMenu) continue;
+    let entries: unknown = [];
+    safely(id, () => (entries = l.branchMenu!(Object.freeze({ ...row }))));
+    if (!Array.isArray(entries)) continue;
+    const mine: MenuEntry[] = [];
+    for (const e of entries as Contract.MenuEntry[]) {
+      if (e === "separator") mine.push(e);
+      else if (e && typeof e.label === "string" && typeof e.onClick === "function") {
+        const click = e.onClick;
+        mine.push({ label: e.label.slice(0, 80), disabled: !!e.disabled, danger: !!e.danger, onClick: () => safely(id, click) });
+      }
+    }
+    if (mine.length) out.push("separator", ...mine);
+  }
+  return out;
 }
 
 /// Installs the project's default addons that are missing, without asking: only official

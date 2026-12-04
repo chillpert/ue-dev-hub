@@ -96,12 +96,21 @@ The whole API is in [addon-api/index.d.ts](../addon-api/index.d.ts). In short:
 - `hub.avatars`: GitHub avatars by email.
 - `hub.app`: `busy`, `busyLabel`, `rerender`, `project`, `setBranch`, `activePage`, `go`,
   `cover(el)` (covers your pages, not the sidebar, like while a step runs; `cover(null)` ends it), `revealPath`, `openUrl`, `checkUpdates`. `busy()` is also true while one of this addon's own steps runs.
-  `project()` returns a frozen copy.
+  `project()` returns a frozen copy. Its `folder.mainRoot` is the project's main folder: key data
+  about the person or team by it, so it follows them into every folder (copy) of the project,
+  and data about this checkout by `root`.
+- Branches and folders belong to the hub (the list under the project name). Addons use
+  `hub.app.branches()` (the list as the hub shows it), `switchBranch(name)` (the hub's own
+  switch, with its checks and its question about uncommitted changes) and `goToFolder(root)`.
+  `branchMenu(row)` in what `activate` returns adds entries to a row's right-click menu there,
+  like "Open pull request #12".
 - `hub.storage`: `get(key)` and `set(key, value)` keep small values on this computer, like the
   addon's settings.
 - `hub.app.settings()`: the addon's table in the project's ue-dev-hub.toml,
-  `[addons.<id>]`, or null. `projectChanged` in what `activate` returns runs when another project
-  opens or the file is read again.
+  `[addons.<id>]`, or null. `projectChanged(reason)` in what `activate` returns runs when another
+  project opens (`"project"`), the file is read again (`"settings"`), the hub goes to another
+  folder of the project (`"folder"`) or this folder's branches change (`"branch"`). On
+  `"folder"` and `"branch"`, load your data again but keep what the person was looking at.
 - `hub.app.setPages(pages)`: sidebar pages besides the ones in addon.toml, for pages
   that come from the project's settings. Put each in the `pages` object `activate` returned.
 - `hub.web`: web pages inside the hub. `slot(key, url, { allow })` is the element the

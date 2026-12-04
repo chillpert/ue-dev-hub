@@ -172,7 +172,7 @@ let pendingAuto: { token: number; checks: Promise<unknown> } | null = null;
 
 /// Loads everything for the selected project. `opened`: the hub was just started for it
 /// (or Launch.sh opened it), not picked in the switcher.
-async function loadProject(opened = false) {
+async function loadProject(opened = false, change: "folder" | "branch" | null = null) {
   const token = ++store.gen;
   cancelCountdown();
   pendingAuto = null;
@@ -194,7 +194,9 @@ async function loadProject(opened = false) {
   resetTestMap();
   resetTools();
   resetReport();
-  resetAddons();
+  // Another folder or branch of the same project: addons load again but keep their view.
+  if (change) projectChangedAddons(change);
+  else resetAddons();
   const projects = await api.listProjects().catch(() => []);
   if (!current(token)) return;
   store.projects = projects;
@@ -284,13 +286,13 @@ async function addProject() {
 
 setProjectHandlers(switchProject, addProject);
 // Another copy of the project, or another branch in this one: same screen, new data.
-onFolderChanged(() => loadProject());
+onFolderChanged((change) => loadProject(false, change));
 onEnterAddon(enterAddon);
 setAddonNavItems(addonNavItems);
 onLeaveLaunch(cancelCountdown);
 setReloadProject(async () => {
   store.project = await api.getProject().catch(() => store.project);
-  projectChangedAddons();
+  projectChangedAddons("settings");
   renderNow();
   await runChecks();
 });

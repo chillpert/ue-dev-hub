@@ -55,10 +55,35 @@ export interface AddonUi {
    */
   deactivate?(): void;
   /**
-   * Another project was opened, or its ue-dev-hub.toml was read again: read `hub.app.settings()`
-   * again.
+   * Something about the open project changed. `reason` says what (older hubs pass none):
+   * - "project": another project was opened (pages' `reset` ran first);
+   * - "settings": its ue-dev-hub.toml was read again: read `hub.app.settings()` again;
+   * - "folder": the hub went to another folder (copy) of the same project;
+   * - "branch": this folder's branch changed, or a branch was made, renamed or deleted.
+   * On "folder" and "branch", load the project's data again but keep what the person was
+   * looking at (tab, filters, scroll).
    */
-  projectChanged?(): void;
+  projectChanged?(reason?: ProjectChange): void;
+  /**
+   * Entries this addon adds to the right-click menu of a row in the hub's branch and folder
+   * list, like "Open its pull request". Called each time such a menu opens: keep it quick.
+   */
+  branchMenu?(row: BranchMenuRow): MenuEntry[];
+}
+
+export type ProjectChange = "project" | "settings" | "folder" | "branch";
+
+/** A row of the hub's branch and folder list whose menu is opening. */
+export interface BranchMenuRow {
+  /** "folder": a copy of the project on disk; "branch": a branch not open in any folder. */
+  kind: "folder" | "branch";
+  /** The branch, or null for a folder on no branch (a single commit). */
+  branch: string | null;
+  /** The folder's project root, for a folder row. */
+  folder: string | null;
+  /** The branch exists on this computer, and on the server. */
+  local: boolean;
+  onServer: boolean;
 }
 
 export type Activate = (hub: Hub) => AddonUi;
@@ -242,7 +267,26 @@ export interface Hub {
     openUrl(url: string): Promise<void>;
     /** The hub's update check for the current branch. */
     checkUpdates(): Promise<UpdateInfo>;
+    /** The project's branches and folders, as the hub's branch list shows them. */
+    branches(): Promise<BranchList>;
+    /**
+     * Switches the open folder to `name` (a branch here or only on the server) the way the hub's
+     * branch list does: it refuses while Unreal Editor runs from the folder, and asks what to do
+     * with uncommitted changes. Resolves with whether it switched. Then `projectChanged("branch")`
+     * runs.
+     */
+    switchBranch(name: string): Promise<boolean>;
+    /** Opens another folder (copy) of the project in the hub, by its project root. */
+    goToFolder(root: string): Promise<boolean>;
   };
+}
+
+export interface BranchList {
+  baseBranch: string;
+  /** Every folder with the project in it, the main one first. */
+  folders: { root: string; name: string; branch: string | null; main: boolean; here: boolean }[];
+  /** Branches here and on the server, newest first. */
+  branches: { name: string; local: boolean; onServer: boolean; ahead: number; behind: number; time: number; subject: string }[];
 }
 
 /** An entry of a right-click menu, or a line between groups of entries. */
@@ -260,6 +304,12 @@ export interface ProjectInfo {
   displayName: string;
   branch: string | null;
   baseBranch: string;
+  /**
+   * Which copy of the project this is. Key data about the person or team by `mainRoot`, so it
+   * follows them into every folder; key data about this checkout by `root`. Older hubs leave it
+   * out.
+   */
+  folder?: { mainRoot: string; main: boolean; name: string };
 }
 
 export interface Commit {
