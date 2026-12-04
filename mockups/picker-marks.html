@@ -73,22 +73,24 @@
     <div class="ctl">
       <span>Here or on the server</span>
       <div class="opts" id="loc">
-        <label><input type="radio" name="loc" value="cloud" checked>Cloud on server-only, amber arrow on never-pushed</label>
+        <label><input type="radio" name="loc" value="pc" checked>Cloud on server-only, computer on only-here</label>
+        <label><input type="radio" name="loc" value="pcamber">Same, computer amber when it has commits to push</label>
+        <label><input type="radio" name="loc" value="cloud">Cloud on server-only, amber arrow on never-pushed</label>
         <label><input type="radio" name="loc" value="pair">Two small boxes: here · server</label>
         <label><input type="radio" name="loc" value="icon">Branch icon dashed for server-only, ring for never-pushed</label>
         <label><input type="radio" name="loc" value="dim">Server-only rows dimmed and italic, no icons</label>
       </div>
       <span>Merged into develop</span>
       <div class="opts" id="mrg">
-        <label><input type="radio" name="mrg" value="color" checked>Purple branch icon</label>
+        <label><input type="radio" name="mrg" value="color">Purple branch icon</label>
         <label><input type="radio" name="mrg" value="disc">Purple circle behind the icon</label>
-        <label><input type="radio" name="mrg" value="badge">Small purple check on the icon</label>
+        <label><input type="radio" name="mrg" value="badge" checked>Small purple check on the icon</label>
       </div>
       <span>Width</span>
       <div class="opts" id="wid">
         <label><input type="radio" name="wid" value="660">660</label>
-        <label><input type="radio" name="wid" value="720" checked>720</label>
-        <label><input type="radio" name="wid" value="780">780</label>
+        <label><input type="radio" name="wid" value="720">720</label>
+        <label><input type="radio" name="wid" value="780" checked>780</label>
       </div>
     </div>
     <div class="stage">
@@ -106,6 +108,7 @@
         homeS: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/></svg>',
         wrench: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="#f0c674" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/></svg>',
         cloud: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a4 4 0 0 1-.5-8A6 6 0 0 1 18 9a4.5 4.5 0 0 1-.5 9z"/></svg>',
+        pc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>',
         up: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V6M6 11l6-6 6 6"/></svg>',
         check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>',
       };
@@ -130,7 +133,7 @@
         { n: "feat/virpi-environment", up: 9, down: 0, t: h(30), local: false, server: true },
         { n: "fix/boss-room-lights", up: 1, down: 6, t: h(80), local: false, server: true, merged: true },
       ];
-      let LOC = "cloud", MRG = "color", W = 720;
+      let LOC = "pc", MRG = "badge", W = 780;
       const ago = (t) => { const m = Math.round((now - t) / 60); return m < 60 ? `${m}m` : m < 1440 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`; };
       const ab = (x) => (x.up || x.down ? `<span class="bp-num"><span class="bp-ahead">↑${x.up}</span> <span class="bp-behind">↓${x.down}</span></span>` : "");
 
@@ -156,6 +159,14 @@
           if (!x.local) return `<span class="loc" title="Only on the server">${I.cloud}</span>`;
           // A merged branch has nothing to push, so it isn't flagged.
           if (!x.server && !x.merged) return `<span class="loc warn" title="Only on this computer: never pushed">${I.up}</span>`;
+          return "";
+        }
+        if (LOC === "pc" || LOC === "pcamber") {
+          if (!x.local) return `<span class="loc" title="Only on the server">${I.cloud}</span>`;
+          if (!x.server) {
+            const push = LOC === "pcamber" && x.up > 0 && !x.merged;
+            return `<span class="loc ${push ? "warn" : ""}" title="${push ? `Only on this computer: ${x.up} commits not pushed` : "Only on this computer"}">${I.pc}</span>`;
+          }
           return "";
         }
         if (LOC === "pair") return `<span class="pair" title="${x.local ? "here" : "not here"} · ${x.server ? "on the server" : "not on the server"}"><i class="${x.local ? "on" : ""}"></i><i class="${x.server ? "on" : ""}"></i></span>`;
@@ -194,6 +205,8 @@
           server.map(row).join("") +
           `</div>`;
         const L = {
+          pc: `<div class="row"><span class="loc">${I.cloud}</span> only on the server</div><div class="row"><span class="loc">${I.pc}</span> only on this computer</div><div class="row">no mark: here and on the server</div>`,
+          pcamber: `<div class="row"><span class="loc">${I.cloud}</span> only on the server</div><div class="row"><span class="loc warn">${I.pc}</span> only here, with commits to push</div><div class="row"><span class="loc">${I.pc}</span> only here, nothing to push</div><div class="row">no mark: here and on the server</div>`,
           cloud: `<div class="row"><span class="loc">${I.cloud}</span> only on the server</div><div class="row"><span class="loc warn">${I.up}</span> only here, never pushed</div><div class="row">no mark: here and on the server</div>`,
           pair: `<div class="row"><span class="pair"><i class="on"></i><i class="on"></i></span> here and on the server</div><div class="row"><span class="pair"><i class="on"></i><i></i></span> only here</div><div class="row"><span class="pair"><i></i><i class="on"></i></span> only on the server</div>`,
           icon: `<div class="row"><span class="ic dashed dim">${I.branch}</span> dashed: only on the server</div><div class="row"><span class="ic ring">${I.branch}</span> ring: only here</div><div class="row"><span class="ic">${I.branch}</span> plain: both</div>`,
