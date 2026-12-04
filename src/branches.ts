@@ -1187,7 +1187,9 @@ function dropPlace(): string {
     requestAnimationFrame(() => rerender());
     return "visibility: hidden";
   }
-  return `left: ${Math.round(a.left)}px; top: ${Math.round(a.bottom + 6)}px`;
+  const top = Math.round(a.bottom + 6);
+  // The list never reaches past the bottom of the window, also when dragged taller.
+  return `left: ${Math.round(a.left)}px; top: ${top}px; --bp-room: ${Math.max(240, window.innerHeight - top - 16)}px`;
 }
 
 /// The Ctrl+K list, over the page.
