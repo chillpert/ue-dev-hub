@@ -216,6 +216,11 @@ a:hover {
 .main.narrow > * {
   max-width: 920px;
 }
+.page-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
 
 .welcome {
   min-height: 100%;
@@ -2137,18 +2142,20 @@ textarea.invalid {
 /* Screens made of cards (Settings, Setup, Tools): on a wide window the cards flow into two
    columns instead of one long, narrow one. Builds has its own layout. */
 @media (min-width: 1600px) {
-  .main.narrow:not(:has(> .builds-layout)) {
-    display: block;
-    column-count: 2;
-    column-gap: 22px;
-  }
-  .main.narrow:not(:has(> .builds-layout)) > * {
+  /* Masonry: each card takes as many 1px rows as it is tall plus the gap (set from main.ts),
+     and grid placement then drops the next card into whichever column ends higher. */
+  .main.narrow > .page-cards {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-auto-rows: 1px;
+    gap: 0 22px;
     max-width: none;
-    break-inside: avoid;
-    margin-bottom: 22px;
   }
-  .main.narrow:not(:has(> .builds-layout)) > :is(.page-head, .banner, header) {
-    column-span: all;
+  .page-cards > * {
+    align-self: start;
+  }
+  .page-cards > :is(.page-head, .banner, header) {
+    grid-column: 1 / -1;
   }
 }
 
