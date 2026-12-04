@@ -2828,3 +2828,29 @@ textarea.invalid {
 /* A commit the server doesn't have yet, on the Launch screen's Your commits. */
 .branch-unpushed { font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--warn-pill); color: var(--warn-pill-text); white-space: nowrap; }
 .branch-panel-head .branch-unpushed { margin-left: 6px; }
+
+/* The picker, branch first: each branch with the folder it's open in beside it. */
+.bp-list.wide { width: 620px; }
+.bp-list.wide.palette { width: 660px; }
+.bp-colhead { display: grid; grid-template-columns: 18px minmax(0, 1fr) 200px 86px; gap: 10px; padding: 8px 8px 2px; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--faint); }
+.bp-colhead .r { text-align: right; }
+.bp-item { position: relative; display: grid; grid-template-columns: 18px minmax(0, 1fr) 200px 86px; gap: 10px; align-items: center; padding: 7px 8px; border-radius: 8px; cursor: pointer; }
+.bp-item:hover, .bp-item.hi { background: var(--nav-on); }
+.bp-item.cur { background: #1a2235; }
+.bp-home { color: var(--link); display: inline-flex; }
+.bp-brico { color: var(--muted); display: inline-flex; }
+.bp-fchip { display: inline-flex; align-items: center; gap: 6px; max-width: 200px; justify-self: start; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--border-strong); color: var(--text-2); font-size: 12px; white-space: nowrap; overflow: hidden; }
+.bp-fchip > svg { flex: none; color: var(--muted); }
+.bp-fname { min-width: 3ch; overflow: hidden; text-overflow: ellipsis; }
+.bp-cdot { width: 7px; height: 7px; border-radius: 50%; background: #f0c674; display: inline-block; flex: none; }
+.bp-nocomp { color: var(--warn-pill-text); display: inline-flex; flex: none; }
+.bp-meta2 { display: flex; gap: 8px; justify-content: flex-end; align-items: center; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.bp-ago { min-width: 3ch; text-align: right; }
+.bp-acts2 { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); display: none; gap: 4px; padding-left: 12px; background: var(--nav-on); }
+.bp-item:hover .bp-acts2, .bp-item.hi .bp-acts2 { display: flex; }
+.bp-split { height: 1px; background: var(--border-soft); margin: 4px 8px; }
+
+/* A label next to a field with notes under it sits level with the field, not the notes. */
+.bp-label-top { align-self: start; padding-top: 9px; }
+.bp-list.wide .bp-body { padding-top: 6px; }
+.bp-trunk { color: var(--text); display: inline-flex; }

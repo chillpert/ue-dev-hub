@@ -555,8 +555,8 @@ export interface Picker {
   branches: BranchRow[];
   newFolderParent: string;
   deleted: DeletedBranch[];
-  /** The kinds of branch the team picks from, like "feat". Empty: any name. */
-  branchPrefixes: string[];
+  /** The types of branch the team picks from, like "feat", with when to use each. Empty: any name. */
+  branchPrefixes: { name: string; about: string | null }[];
 }
 
 export interface DeleteCheck {

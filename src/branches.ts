@@ -296,10 +296,11 @@ function nameProblem(name: string, others: string[]): string {
   return "";
 }
 
-/// The name of a branch, with the team's kinds of branch (`branch_prefixes` in [project] of
+/// The name of a branch, with the team's types of branch (`branch_prefixes` in [project] of
 /// ue-dev-hub.toml) to pick from, if it lists any. Rows for a `.bp-form`.
 function nameField(start: string, others: string[], onChange: () => void) {
-  const kinds = P.data?.branchPrefixes ?? [];
+  const types = P.data?.branchPrefixes ?? [];
+  const kinds = types.map((t) => t.name);
   const startKind = kinds.find((k) => start.startsWith(`${k}/`)) ?? (start ? "" : (kinds[0] ?? ""));
   let kind = startKind;
   let words = startKind ? start.slice(startKind.length + 1) : start;
@@ -327,9 +328,9 @@ function nameField(start: string, others: string[], onChange: () => void) {
     kinds.length > 0 &&
     h(
       "div",
-      { class: "segmented wrap", role: "radiogroup", "aria-label": "Kind of branch" },
-      ...kinds.map((k) =>
-        h(
+      { class: "segmented wrap", role: "radiogroup", "aria-label": "Type of branch" },
+      ...kinds.map((k, i) => {
+        const b = h(
           "button",
           {
             class: `seg ${k === kind ? "on" : ""}`,
@@ -347,15 +348,17 @@ function nameField(start: string, others: string[], onChange: () => void) {
             },
           },
           k,
-        ),
-      ),
+        );
+        const about = types[i].about;
+        return about ? withTip(b, about) : b;
+      }),
     );
   queueMicrotask(() => {
     refresh();
     input.focus();
   });
   return {
-    rows: [seg && h("span", {}, "Kind"), seg, h("span", {}, "Name"), h("div", { class: "col gap-xs" }, input, err, preview)],
+    rows: [seg && h("span", {}, "Type"), seg, h("span", { class: "bp-label-top" }, "Name"), h("div", { class: "col gap-xs" }, input, err, preview)],
     input,
     full,
     /// The part after the kind, for the folder's name.
@@ -479,13 +482,18 @@ async function askBeforeSwitch(name: string, f: PickerFolder): Promise<boolean> 
 /// "-Worktrees" folder next to the main one.
 function suggestFolder(name: string): string {
   const parent = P.data?.newFolderParent ?? "";
-  const kind = (P.data?.branchPrefixes ?? []).find((k) => name.startsWith(`${k}/`));
+  const kind = (P.data?.branchPrefixes ?? []).map((t) => t.name).find((k) => name.startsWith(`${k}/`));
   const slug = (kind ? name.slice(kind.length + 1) : name).replace(/[\\/]+/g, "-") || "new-branch";
   return `${parent.replace(/[\\/]+$/, "")}${parent.includes("\\") ? "\\" : "/"}${slug}`;
 }
 
 /// A "?" that explains on hover or focus, instead of text in the dialog.
 function helpTip(text: string) {
+  return withTip(h("span", { class: "bp-help", tabindex: "0", role: "button", "aria-label": text }, icon("help", 15)), text);
+}
+
+/// Shows `text` over the page while `el` is hovered or focused.
+function withTip<T extends HTMLElement>(el: T, text: string): T {
   let tip: HTMLElement | null = null;
   const hide = () => {
     tip?.remove();
@@ -503,7 +511,12 @@ function helpTip(text: string) {
     tip.style.left = `${left}px`;
     tip.style.top = `${below ? r.bottom + 8 : Math.max(8, r.top - 8 - t.height)}px`;
   };
-  return h("span", { class: "bp-help", tabindex: "0", role: "button", "aria-label": text, onmouseenter: show, onfocus: show, onmouseleave: hide, onblur: hide }, icon("help", 15));
+  el.addEventListener("mouseenter", show);
+  el.addEventListener("focus", show);
+  el.addEventListener("mouseleave", hide);
+  el.addEventListener("blur", hide);
+  el.addEventListener("click", hide);
+  return el;
 }
 
 /// What a new folder is, for the "?" in the dialogs that make one.
@@ -572,7 +585,7 @@ function newBranchDialog(from?: string) {
       make.disabled = !field?.ok();
     });
     const starts = [...new Set([from, base, f?.branch].filter((b): b is string => !!b))];
-    const fromSel = h("select", { class: "bp-input", "aria-label": "Starts from" }, ...starts.map((b) => h("option", { value: b }, b))) as HTMLSelectElement;
+    const fromSel = h("select", { class: "bp-input", "aria-label": "Branches off" }, ...starts.map((b) => h("option", { value: b }, b))) as HTMLSelectElement;
     const pathRow = h("div", { class: "bp-form" }, h("span", {}, "Folder"), path);
     const cards = h("div", { class: "bp-cards" });
     const draw = () => {
@@ -588,11 +601,13 @@ function newBranchDialog(from?: string) {
           },
           h("span", { class: "bp-card-t" }, icon(ic, 16), title),
         );
-      cards.replaceChildren(card("here", "branch", "In this folder"), card("new", "folder", "In a new folder"));
+      const fl = f ? folderLabel(f) : "this folder";
+      cards.replaceChildren(
+        withTip(card("here", "branch", "In this folder"), `${fl[0].toUpperCase()}${fl.slice(1)} switches to the new branch${f && f.changed > 0 ? `, and its ${f.changed} uncommitted changes come along` : ""}.`),
+        withTip(card("new", "folder", "In a new folder"), `${fl[0].toUpperCase()}${fl.slice(1)} stays on ${f ? branchLabel(f) : "its branch"}, so you can work on both at once. ${FOLDER_HELP}`),
+      );
       pathRow.hidden = where !== "new";
     };
-    const fl = f ? folderLabel(f) : "this folder";
-    const whereHelp = `In this folder: ${fl} switches to the new branch${f && f.changed > 0 ? `, and its ${f.changed} uncommitted changes come along` : ""}. In a new folder: ${fl} stays on ${f ? branchLabel(f) : "its branch"}, so you can work on both at once. ${FOLDER_HELP}`;
     const submit = () => {
       if (!field.ok()) return;
       const n = field.full();
@@ -615,8 +630,8 @@ function newBranchDialog(from?: string) {
       "div",
       { class: "card", style: "width: 600px" },
       h("h2", {}, "New branch"),
-      h("div", { class: "bp-form" }, ...field.rows, h("span", {}, "Starts from"), fromSel),
-      h("div", { class: "col gap-s" }, h("span", { class: "small muted row gap-xs" }, "Where do you want to work on it?", helpTip(whereHelp)), cards),
+      h("div", { class: "bp-form" }, ...field.rows, h("span", {}, "Branches off"), fromSel),
+      cards,
       pathRow,
       h("div", { class: "actions end" }, h("button", { class: "btn", onclick: () => close() }, "Cancel"), make),
     );
@@ -800,18 +815,38 @@ async function deleteBranchDialog(name: string) {
 
 const matches = (s: string) => !P.query || s.toLowerCase().includes(P.query.toLowerCase());
 
+/// One row of the list: a branch, and the folder it's open in if it is. A folder on no branch
+/// (a single commit) has no branch row.
+interface Item {
+  name: string;
+  b: BranchRow | null;
+  f: PickerFolder | null;
+}
+
+/// Branch first: the main folder's branch always on top, then the other branches open in a
+/// folder, newest first, then the rest. Folders on no branch come last, on their own.
 function model() {
   const d = P.data;
-  if (!d) return { folders: [] as PickerFolder[], local: [] as BranchRow[], server: [] as BranchRow[] };
-  const folders = d.folders
-    .filter((f) => matches(branchLabel(f)) || matches(f.name))
-    .sort((a, b) => Number(b.here) - Number(a.here) || Number(b.main) - Number(a.main) || (branchRow(b.branch)?.time ?? 0) - (branchRow(a.branch)?.time ?? 0));
-  const open = new Set(d.folders.map((f) => f.branch));
-  const rest = d.branches.filter((b) => !open.has(b.name) && matches(b.name));
-  const base = (b: BranchRow) => Number(b.name === d.baseBranch);
-  const local = rest.filter((b) => b.local).sort((a, b) => base(b) - base(a) || b.time - a.time);
-  const server = rest.filter((b) => !b.local).sort((a, b) => b.time - a.time);
-  return { folders, local, server };
+  if (!d) return { open: [] as Item[], local: [] as Item[], server: [] as Item[] };
+  const hit = (x: Item) => matches(x.name) || (!!x.f && matches(x.f.name));
+  const time = (x: Item) => x.b?.time ?? 0;
+  const open = d.folders
+    .filter((f) => f.branch)
+    .map((f) => ({ name: f.branch!, b: branchRow(f.branch), f }))
+    .filter(hit)
+    .sort((a, b) => Number(b.f.main) - Number(a.f.main) || time(b) - time(a));
+  // A folder on no branch (a single commit checked out) sits with the other folders.
+  const detached = d.folders
+    .filter((f) => !f.branch)
+    .map((f) => ({ name: `commit ${f.commit}`, b: null, f }))
+    .filter(hit);
+  open.push(...detached);
+  const taken = new Set(d.folders.map((f) => f.branch));
+  const rest = d.branches.filter((b) => !taken.has(b.name) && matches(b.name)).map((b) => ({ name: b.name, b, f: null }));
+  const base = (x: Item) => Number(x.name === d.baseBranch);
+  const local = rest.filter((x) => x.b.local).sort((a, b) => base(b) - base(a) || time(b) - time(a));
+  const server = rest.filter((x) => !x.b.local).sort((a, b) => time(b) - time(a));
+  return { open, local, server };
 }
 
 function folderMenu(e: MouseEvent, f: PickerFolder) {
@@ -855,101 +890,62 @@ function branchMenu(e: MouseEvent, b: BranchRow) {
   contextMenu(e, tidy(entries));
 }
 
-function folderItem(f: PickerFolder, n: number) {
-  const b = branchRow(f.branch);
+/// Where a branch is open: the folder's name (a house for the main folder), with a dot for
+/// uncommitted changes, a green dot while Unreal Editor runs from it, and a wrench when it was
+/// never compiled. Words for all of them on hover.
+function folderChip(f: PickerFolder) {
+  const notes = [f.main ? "The main folder" : `Folder ${f.name}`, f.changed ? `${f.changed} uncommitted changes` : "", f.editor ? "Unreal Editor is open from it" : "", f.compiled ? "" : "Not compiled yet"].filter(Boolean);
   return h(
-    "div",
-    {
-      class: `bp-row ${f.here ? "cur" : ""} ${n === P.hi ? "hi" : ""}`,
-      title: f.top,
-      onclick: () => goTo(f),
-      oncontextmenu: (e: MouseEvent) => folderMenu(e, f),
-    },
-    f.here ? icon("check", 15) : h("span", { class: "bp-folder-ico" }, icon("folder", 15)),
-    h(
-      "div",
-      { class: "col min0" },
-      h(
-        "span",
-        { class: "bp-t" },
-        h("span", { class: "ellipsis strong" }, branchLabel(f)),
-        f.branch === P.data?.baseBranch && h("span", { class: "bp-tag base" }, "base"),
-        !f.branch && h("span", { class: "bp-tag warn" }, "detached"),
-        f.claude && h("span", { class: "bp-tag claude" }, "Claude"),
-        f.editor && h("span", { class: "bp-dot", title: "Unreal Editor is open from this folder" }),
-      ),
-      h(
-        "span",
-        { class: "bp-s" },
-        h("span", { class: "ellipsis" }, f.here ? `${folderLabel(f)} · you're here` : folderLabel(f)),
-        f.changed > 0 && h("span", {}, `${f.changed} uncommitted`),
-        !f.compiled && h("span", { class: "warn-text" }, "not compiled"),
-      ),
-    ),
-    h(
-      "div",
-      { class: "bp-r" },
-      h("span", { class: "bp-meta col" }, aheadBehind(b), b && h("span", {}, ago(b.time))),
-      h(
-        "span",
-        { class: "bp-acts" },
-        h(
-          "button",
-          {
-            class: "icon-btn",
-            title: "More",
-            "aria-label": `More for ${folderLabel(f)}`,
-            onclick: (e: MouseEvent) => {
-              e.stopPropagation();
-              folderMenu(e, f);
-            },
-          },
-          icon("settings", 15),
-        ),
-      ),
-    ),
+    "span",
+    { class: `bp-fchip ${f.here ? "here" : ""}`, title: `${notes.join(" · ")}\n${f.top}` },
+    icon(f.main ? "home" : "folder", 13),
+    h("span", { class: "bp-fname" }, f.main ? "main folder" : f.name),
+    f.changed > 0 && h("span", { class: "bp-cdot" }),
+    f.editor && h("span", { class: "bp-dot" }),
+    !f.compiled && h("span", { class: "bp-nocomp" }, icon("tools", 12)),
   );
 }
 
-function branchItem(b: BranchRow, n: number) {
-  const f = here();
-  const where = f ? folderLabel(f) : "this folder";
+function item(x: Item, n: number) {
+  const f = x.f;
+  const where = here();
+  const detachedNote = f && !f.branch ? "No branch here: a single commit is checked out (Git calls it detached). " : "";
+  const tip = detachedNote + (f ? (f.here ? "You're here" : `Click: go to ${folderLabel(f)}`) : `Click: switch ${where ? folderLabel(where) : "this folder"} to ${x.name}`);
   return h(
     "div",
     {
-      class: `bp-row ${n === P.hi ? "hi" : ""}`,
-      title: `Click: switch ${where} to ${b.name}`,
-      onclick: () => switchHere(b.name),
-      oncontextmenu: (e: MouseEvent) => branchMenu(e, b),
+      class: `bp-item ${f?.here ? "cur" : ""} ${n === P.hi ? "hi" : ""}`,
+      title: tip,
+      onclick: () => (f ? goTo(f) : switchHere(x.name)),
+      oncontextmenu: (e: MouseEvent) => (f ? folderMenu(e, f) : x.b && branchMenu(e, x.b)),
     },
-    h("span", { class: "bp-faint" }, icon("branch", 15)),
+    f?.main
+      ? h("span", { class: "bp-home" }, icon("home", 15))
+      : x.name === P.data?.baseBranch
+        ? h("span", { class: "bp-trunk", title: "The team's base branch" }, icon("trunk", 15))
+        : h("span", { class: f ? "bp-brico" : "bp-faint" }, icon(f && !f.branch ? "commit" : "branch", 15)),
     h(
-      "div",
-      { class: "col min0" },
-      h(
-        "span",
-        { class: "bp-t" },
-        h("span", { class: "ellipsis" }, b.name),
-        b.name === P.data?.baseBranch && h("span", { class: "bp-tag base" }, "base"),
-        b.gone && h("span", { class: "bp-tag", title: "It was on the server and isn't anymore, usually because it was merged. Delete it when you're done with it." }, "gone from server"),
-      ),
-      h("span", { class: "bp-s" }, b.local ? (b.onServer ? "not open in a folder" : "not open · only on this computer") : `on the server · ${b.subject}`),
+      "span",
+      { class: "bp-t" },
+      h("span", { class: `ellipsis ${f ? "strong" : ""}` }, x.name),
+      x.name === P.data?.baseBranch && h("span", { class: "bp-tag base" }, "base"),
+      f?.claude && h("span", { class: "bp-tag claude" }, "Claude"),
+      x.b?.gone && h("span", { class: "bp-tag", title: "It was on the server and isn't anymore, usually because it was merged." }, "gone from server"),
+      !x.b?.local && x.b && h("span", { class: "bp-tag" }, "server"),
     ),
-    h(
-      "div",
-      { class: "bp-r" },
-      h("span", { class: "bp-meta col" }, aheadBehind(b), h("span", {}, ago(b.time))),
+    f ? folderChip(f) : h("span"),
+    h("span", { class: "bp-meta2" }, aheadBehind(x.b), x.b && h("span", { class: "bp-ago" }, ago(x.b.time))),
+    !f &&
       h(
         "span",
-        { class: "bp-acts" },
+        { class: "bp-acts2" },
         h(
           "button",
           {
             class: "btn small",
-            title: `Switch ${where} to ${b.name}`,
             onclick: (e: Event) => {
               e.stopPropagation();
-              switchHere(b.name);
+              switchHere(x.name);
             },
           },
           "Switch here",
@@ -958,17 +954,16 @@ function branchItem(b: BranchRow, n: number) {
           "button",
           {
             class: "btn small",
-            title: "Keep this folder as it is and open the branch in a second one",
+            title: "Keep this folder as it is and open the branch in a new one",
             onclick: (e: Event) => {
               e.stopPropagation();
-              newFolderDialog(b.name);
+              newFolderDialog(x.name);
             },
           },
           icon("plus", 13),
           "New folder",
         ),
       ),
-    ),
   );
 }
 
@@ -981,39 +976,38 @@ function deletedItem(d: DeletedBranch) {
     h(
       "div",
       { class: "bp-r" },
-      h(
-        "button",
-        {
-          class: "btn small",
-          onclick: (e: Event) => {
-            e.stopPropagation();
-            restoreBranch(d);
+      withTip(
+        h(
+          "button",
+          {
+            class: "btn small",
+            onclick: (e: Event) => {
+              e.stopPropagation();
+              restoreBranch(d);
+            },
           },
-        },
-        "Bring back",
+          "Bring back",
+        ),
+        `Makes ${d.name} again on this computer, with all its commits, from the copy kept when it was deleted. Its folder isn't made again, and the server isn't touched: open it in a new folder or push it if you want.`,
       ),
     ),
   );
 }
 
 /// The rows in the order they show, for the keyboard.
-function rows(): (["f", PickerFolder] | ["b", BranchRow])[] {
+function rows(): Item[] {
   const v = visible();
-  return [
-    ...v.folders.map((f) => ["f", f] as ["f", PickerFolder]),
-    ...v.local.map((b) => ["b", b] as ["b", BranchRow]),
-    ...v.server.map((b) => ["b", b] as ["b", BranchRow]),
-  ];
+  return [...v.open, ...v.local, ...v.server];
 }
 
 /// What the list shows: searching shows everything; otherwise the newest other branches, and
 /// the older ones and the server's only when asked.
 function visible() {
-  const { folders, local, server } = model();
+  const { open, local, server } = model();
   const all = !!P.query;
   const shownLocal = all || P.showOlder ? local : local.slice(0, RECENT);
   return {
-    folders,
+    open,
     local: shownLocal,
     older: local.length - shownLocal.length,
     server: all || P.showServer ? server : [],
@@ -1051,8 +1045,8 @@ function list() {
       } else if (e.key === "Enter" && flat[P.hi]) {
         // Otherwise the same key press also answers the dialog it opens.
         e.preventDefault();
-        const [kind, x] = flat[P.hi];
-        if (kind === "f") goTo(x);
+        const x = flat[P.hi];
+        if (x.f) goTo(x.f);
         else if (e.altKey) newFolderDialog(x.name);
         else switchHere(x.name);
       } else if (e.key === "Escape") {
@@ -1061,7 +1055,6 @@ function list() {
       }
     },
   });
-  const f = here();
   const more = (text: string, onclick: () => void) =>
     h(
       "button",
@@ -1075,10 +1068,10 @@ function list() {
       },
       text,
     );
-  const nothing = P.query && !v.folders.length && !v.local.length && !v.server.length && !v.deleted.length;
+  const nothing = P.query && !v.open.length && !v.local.length && !v.server.length && !v.deleted.length;
   return h(
     "div",
-    { class: `bp-list ${P.palette ? "palette" : ""}`, role: "dialog", "aria-label": "Branches and folders" },
+    { class: `bp-list wide ${P.palette ? "palette" : ""}`, role: "dialog", "aria-label": "Branches and folders" },
     // Always in view: finding and making a branch.
     h("div", { class: "bp-head" }, find, h("button", { class: "btn primary bp-new", title: "Make a branch, here or in a new folder", onclick: () => newBranchDialog() }, icon("plus", 15), "New branch")),
     h(
@@ -1086,13 +1079,12 @@ function list() {
       { class: "bp-body", "data-keep-scroll": "branch-picker" },
       P.loading && h("div", { class: "bp-empty" }, h("span", { class: "spinner small" }), "Reading branches..."),
       nothing && h("div", { class: "bp-empty" }, `No branch or folder matches "${P.query}".`),
-      v.folders.length > 0 && h("div", { class: "bp-sec" }, "Open in a folder", h("span", { class: "bp-why" }, "click to go there")),
-      ...v.folders.map((x) => folderItem(x, n++)),
-      v.local.length > 0 && h("div", { class: "bp-sec" }, "Other branches", h("span", { class: "bp-why" }, `click to switch ${f ? folderLabel(f) : "this folder"} to it`)),
-      ...v.local.map((b) => branchItem(b, n++)),
+      ...v.open.map((x) => item(x, n++)),
+      v.open.length > 0 && v.local.length > 0 && h("div", { class: "bp-split" }),
+      ...v.local.map((x) => item(x, n++)),
       v.older > 0 && more(`Show ${v.older} older branches`, () => (P.showOlder = true)),
       v.server.length > 0 && h("div", { class: "bp-sec" }, "On the server", h("span", { class: "bp-why" }, "teammates' branches")),
-      ...v.server.map((b) => branchItem(b, n++)),
+      ...v.server.map((x) => item(x, n++)),
       v.serverHidden > 0 && more(`Show ${v.serverHidden} branches that are only on the server`, () => (P.showServer = true)),
       v.deleted.length > 0 && h("div", { class: "bp-sec" }, "Recently deleted", h("span", { class: "bp-why" }, "kept so they can come back")),
       ...v.deleted.map((d) => deletedItem(d)),
@@ -1139,7 +1131,7 @@ export function branchControl() {
           h("span", { class: "ellipsis strong bp-where-b" }, branch),
           h("span", { class: "bp-where-f" }, icon("folder", 11), h("span", { class: "ellipsis" }, folder)),
         ),
-      !collapsed && f && f.changed > 0 && h("span", { class: "bp-tag warn", title: `${f.changed} uncommitted changes` }, String(f.changed)),
+      !collapsed && f && f.changed > 0 && h("span", { class: "bp-cdot", title: `${f.changed} uncommitted changes` }),
       !collapsed && icon("chevronDown", 14),
     ),
   );

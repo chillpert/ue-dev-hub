@@ -15,17 +15,28 @@
         const now = () => Math.floor(Date.now() / 1000);
         const MAIN = "C:/Users/chillpert/Repos/Marmortal";
         const WT = MAIN + "/.claude/worktrees/";
+        const REPOS = "C:/Users/chillpert/Repos/";
+        const wt = (name, branch, extra = {}) => ({ root: WT + name, top: WT + name, branch, commit: "7783a17", main: false, name, claude: true, changed: 0, compiled: true, editor: false, ...extra });
+        // Like Marmortal on 2026-12-04: the main folder, Claude's folders, one sibling folder.
         const folders = [
           { root: MAIN, top: MAIN, branch: "feat/bp-migration", commit: "a899533", main: true, name: "Marmortal", claude: false, changed: 3, compiled: true, editor: false },
-          { root: WT + "level-path-progress", top: WT + "level-path-progress", branch: "feat/level-path-progress", commit: "7783a17", main: false, name: "level-path-progress", claude: true, changed: 14, compiled: true, editor: true },
-          { root: WT + "asset-naming-validator", top: WT + "asset-naming-validator", branch: "feat/asset-naming-validator", commit: "7f2c246", main: false, name: "asset-naming-validator", claude: true, changed: 2, compiled: false, editor: false },
-          { root: WT + "aggro-test-crash-bbf79c", top: WT + "aggro-test-crash-bbf79c", branch: null, commit: "f8ff3fa", main: false, name: "aggro-test-crash-bbf79c", claude: true, changed: 0, compiled: true, editor: false },
+          wt("rungoyle-walk", "feat/rungoyle-walk", { changed: 38, editor: true }),
+          wt("engine-docs", "wip/engine-docs", { claude: true }),
+          { root: REPOS + "Marmortal-Worktrees/dev-hub-toml", top: REPOS + "Marmortal-Worktrees/dev-hub-toml", branch: "feat/dev-hub-toml", commit: "1b2c3d4", main: false, name: "dev-hub-toml", claude: false, changed: 0, compiled: false, editor: false },
+          wt("lfs-lock-manager", "feat/asset-locks"),
+          wt("asset-naming-validator", "feat/asset-naming-validator", { changed: 2 }),
+          { root: REPOS + "Marmortal-asset-naming-ci", top: REPOS + "Marmortal-asset-naming-ci", branch: "fix/asset-naming-rules-link", commit: "9e8f7a6", main: false, name: "Marmortal-asset-naming-ci", claude: false, changed: 0, compiled: false, editor: false },
+          wt("aggro-test-crash-bbf79c", null, { commit: "f8ff3fa" }),
         ];
         const branches = [
-          { name: "develop", local: true, onServer: true, ahead: 0, behind: 6, time: now() - 1800, subject: "Merge pull request #212" },
-          { name: "feat/bp-migration", local: true, onServer: true, ahead: 12, behind: 4, time: now() - 5700, subject: "Move door logic to C++" },
-          { name: "feat/level-path-progress", local: true, onServer: true, ahead: 6, behind: 0, time: now() - 240, subject: "Track path progress" },
-          { name: "feat/asset-naming-validator", local: true, onServer: false, ahead: 5, behind: 1, time: now() - 1200, subject: "Validate prefixes" },
+          { name: "develop", local: true, onServer: true, ahead: 0, behind: 1, time: now() - 1800, subject: "Run asset name check only on pull requests" },
+          { name: "feat/bp-migration", local: true, onServer: true, ahead: 12, behind: 4, time: now() - 54000, subject: "Move door logic to C++" },
+          { name: "feat/rungoyle-walk", local: true, onServer: false, ahead: 0, behind: 0, time: now() - 3600, subject: "Rungoyle walk cycle" },
+          { name: "wip/engine-docs", local: true, onServer: false, ahead: 11, behind: 1, time: now() - 7200, subject: "Engine notes" },
+          { name: "feat/dev-hub-toml", local: true, onServer: false, ahead: 0, behind: 0, time: now() - 7300, subject: "Hub settings" },
+          { name: "feat/asset-locks", local: true, onServer: true, ahead: 0, behind: 1, time: now() - 172800, subject: "Asset locks tool" },
+          { name: "feat/asset-naming-validator", local: true, onServer: true, ahead: 5, behind: 1, time: now() - 173000, subject: "Validate prefixes" },
+          { name: "fix/asset-naming-rules-link", local: true, onServer: true, ahead: 1, behind: 2, time: now() - 174000, subject: "Fix rules link" },
           { name: "fix/door-hinge", local: true, onServer: true, ahead: 2, behind: 0, time: now() - 10800, subject: "Fix the hinge" },
           { name: "feat/merged-thing", local: true, onServer: false, gone: true, ahead: 0, behind: 3, time: now() - 90000, subject: "Merged already" },
           { name: "feat/inventory-ui", local: true, onServer: false, ahead: 7, behind: 15, time: now() - 345600, subject: "Inventory grid" },
@@ -113,7 +124,7 @@
           },
           branch_picker: async ({ fetch }) => {
             await wait(fetch ? 600 : 150);
-            return { baseBranch: "develop", folders: folders.map((f) => ({ ...f, here: f.root === here })), branches: branches.map((b) => ({ gone: false, ...b })), newFolderParent: "C:\\Users\\chillpert\\Repos\\Marmortal-Worktrees", deleted, branchPrefixes: ["feat", "fix", "chore", "wip", "junk"] };
+            return { baseBranch: "develop", folders: folders.map((f) => ({ ...f, here: f.root === here })), branches: branches.map((b) => ({ gone: false, ...b })), newFolderParent: "C:\\Users\\chillpert\\Repos\\Marmortal-Worktrees", deleted, branchPrefixes: [{ name: "feat", about: "A new feature, or a change to one players will notice" }, { name: "fix", about: "Repairs a bug" }, { name: "chore", about: "Upkeep nobody plays: tooling, settings, clean-ups" }, { name: "wip", about: "Work in progress you may throw away" }, { name: "junk", about: null }] };
           },
           go_to_folder: ({ root }) => { here = root; return project(); },
           switch_branch: async ({ name, stash }) => {

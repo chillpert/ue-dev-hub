@@ -178,7 +178,7 @@ struct Picker {
     /// Deleted branches that can be brought back, newest first.
     deleted: Vec<vcs::DeletedBranch>,
     /// The kinds of branch the team picks from when making one, like "feat".
-    branch_prefixes: Vec<String>,
+    branch_prefixes: Vec<config::BranchType>,
 }
 
 #[tauri::command]

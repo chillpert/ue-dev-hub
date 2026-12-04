@@ -83,9 +83,35 @@ pub struct ProjectSection {
     pub git_hooks_path: Option<String>,
     /// The letter tile's color in the project swapper, like "#3a68e8".
     pub color: Option<String>,
-    /// The kinds of branch offered when making one, like "feat" for feat/my-work. Empty: any
-    /// name, no kinds shown.
-    pub branch_prefixes: Vec<String>,
+    /// The types of branch offered when making one, like "feat" for feat/my-work, each a word
+    /// or `{ name, about }` with a line on when to use it. Empty: any name, no types shown.
+    pub branch_prefixes: Vec<BranchType>,
+}
+
+/// A type of branch: `"feat"`, or `{ name = "feat", about = "A new feature" }`.
+#[derive(Deserialize, Serialize, Debug, Clone, PartialEq)]
+#[serde(untagged)]
+pub enum BranchType {
+    Name(String),
+    Full {
+        name: String,
+        #[serde(default)]
+        about: Option<String>,
+    },
+}
+
+impl BranchType {
+    pub fn name(&self) -> &str {
+        match self {
+            BranchType::Name(n) | BranchType::Full { name: n, .. } => n,
+        }
+    }
+    pub fn about(&self) -> Option<&str> {
+        match self {
+            BranchType::Name(_) => None,
+            BranchType::Full { about, .. } => about.as_deref().filter(|a| !a.trim().is_empty()),
+        }
+    }
 }
 
 #[derive(Deserialize, Serialize, Debug, Clone)]
@@ -917,9 +943,9 @@ fn validate(mut c: Config, issues: &mut Vec<Issue>, git_problem: &mut Option<Str
         c.project.base_branch = None;
         git_problem.get_or_insert_with(|| paused_message(FILE_NAME));
     }
-    let mut kinds: Vec<String> = vec![];
-    for k in std::mem::take(&mut c.project.branch_prefixes) {
-        let k = k.trim().trim_end_matches('/').to_string();
+    let mut kinds: Vec<BranchType> = vec![];
+    for t in std::mem::take(&mut c.project.branch_prefixes) {
+        let k = t.name().trim().trim_end_matches('/').to_string();
         let ok = !k.is_empty()
             && k.chars().next().is_some_and(|ch| ch.is_ascii_alphanumeric() || ch == '_')
             && k.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-');
@@ -927,8 +953,11 @@ fn validate(mut c: Config, issues: &mut Vec<Issue>, git_problem: &mut Option<Str
             issues.push(Issue::error(format!(
                 "project.branch_prefixes: '{k}' isn't a kind of branch like \"feat\" (letters, digits, - and _). It's left out."
             )));
-        } else if !kinds.contains(&k) {
-            kinds.push(k);
+        } else if !kinds.iter().any(|x| x.name() == k) {
+            kinds.push(BranchType::Full {
+                about: t.about().map(|a| a.trim().to_string()),
+                name: k,
+            });
         }
     }
     c.project.branch_prefixes = kinds;
@@ -966,8 +995,9 @@ base_branch = "{base_branch}"
 # engine_version = "5.8"
 # git_hooks_path = "Hooks"
 # color = "#3a68e8"
-# The kinds of branch offered when making one, like feat/my-work. Leave out for any name.
-# branch_prefixes = ["feat", "fix", "wip"]
+# The types of branch offered when making one, like feat/my-work, each a word or a name with a
+# line on when to use it (shown on hover). Leave out for any name.
+# branch_prefixes = [{{ name = "feat", about = "A new feature or a change to one" }}, {{ name = "fix", about = "Repairs a bug" }}, "wip"]
 
 [requirements]
 visual_studio = "2022"
