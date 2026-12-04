@@ -350,7 +350,7 @@ export function packageScreen() {
   const info = form.info;
   return h(
     "main",
-    { class: "main" },
+    { class: "main narrow" },
     h(
       "header",
       { class: "page-head" },

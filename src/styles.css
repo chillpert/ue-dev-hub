@@ -213,10 +213,34 @@ a:hover {
   gap: 22px;
 }
 
-/* Screens made of cards (Setup, Tools, ...): one column in the middle of the window. */
+/* Screens made of cards and forms (Setup, Tools, Package, Report): one column in the middle of
+   the window. A two-part page (form and summary) stacks its parts in it. */
 .main.narrow > * {
   width: 100%;
   max-width: 920px;
+  margin-inline: auto;
+}
+.main.narrow > .split {
+  flex-direction: column;
+  align-items: stretch;
+}
+.main.narrow > .split > * {
+  flex: none;
+  width: 100%;
+}
+.main.narrow > .split > .sticky {
+  position: static;
+}
+/* Screens whose parts sit side by side (Test a map, Launch, Builds): as wide as they need, then
+   centred, so nothing drifts to the far edge of a big window. */
+.main.capped > * {
+  width: 100%;
+  max-width: 1200px;
+  margin-inline: auto;
+}
+.home-main > * {
+  width: 100%;
+  max-width: 1500px;
   margin-inline: auto;
 }
 
@@ -2033,7 +2057,7 @@ textarea.invalid {
   .main.narrow > .builds-layout,
   .main.narrow:has(> .builds-layout) > .page-head,
   .main.narrow:has(> .builds-layout) > .banner {
-    max-width: none;
+    max-width: 1500px;
   }
   .builds-layout {
     display: grid;
@@ -2144,26 +2168,6 @@ textarea.invalid {
   left: 70px;
   right: auto;
   width: 280px;
-}
-
-/* Report a problem: on a big enough window the form fills it, and the three boxes share the
-   height instead of leaving it empty below. */
-@media (min-height: 700px) and (min-width: 1000px) {
-  .report-main > .split {
-    flex: 1 1 auto;
-    align-items: stretch;
-  }
-  .report-main > .split > .card.sticky {
-    align-self: flex-start;
-  }
-  .report-main > .split > form .field.grows {
-    flex: var(--grow, 3) 1 0;
-    min-height: 96px;
-  }
-  .report-main > .split > form .field.grows textarea {
-    flex: 1;
-    resize: none;
-  }
 }
 
 /* ---------- Home: Launch on the left with your branch below it, what's new on the right ---------- */
@@ -2776,6 +2780,9 @@ textarea.invalid {
 .bp-form { display: grid; grid-template-columns: max-content 1fr; gap: 10px 14px; align-items: center; font-size: 13.5px; }
 .bp-chip { font: 12px var(--mono); padding: 2px 9px; border-radius: 999px; border: 1px solid var(--border-strong); background: none; color: var(--text-2); cursor: pointer; }
 .bp-explain { display: flex; gap: 10px; padding: 10px 12px; border-radius: 10px; background: var(--sunken); color: var(--text-2); font-size: 12.5px; line-height: 1.5; }
+.bp-help { position: relative; display: inline-flex; color: var(--muted); cursor: help; border-radius: 50%; }
+.bp-help:hover, .bp-help:focus-visible { color: var(--text); outline: none; }
+.bp-tip { position: fixed; z-index: 1000; width: 320px; padding: 10px 12px; border-radius: 8px; background: #151922; border: 1px solid var(--border-strong); box-shadow: 0 12px 40px rgba(0,0,0,0.5); color: var(--text-2); font-size: 12.5px; line-height: 1.5; pointer-events: none; }
 .bp-progress { display: flex; flex-direction: column; gap: 6px; }
 .bp-progress[hidden] { display: none; }
 .bp-bar { width: 100%; height: 6px; border-radius: 3px; background: var(--sunken); overflow: hidden; }

@@ -179,7 +179,7 @@ export function reportScreen() {
       : "Compiled without errors, so it's off by default";
   return h(
     "main",
-    { class: "main report-main" },
+    { class: "main narrow report-main" },
     h(
       "header",
       { class: "page-head" },

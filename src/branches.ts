@@ -111,6 +111,9 @@ document.addEventListener("keydown", (e) => {
   else open(true);
 });
 
+// A tooltip whose "?" went away with its dialog goes too.
+for (const ev of ["mousedown", "keydown"]) document.addEventListener(ev, () => document.querySelectorAll(".bp-tip").forEach((t) => t.remove()), true);
+
 document.addEventListener("mousedown", (e) => {
   const t = e.target as HTMLElement;
   if (P.open && !t.closest(".bp-wrap") && !t.closest(".bp-drop") && !t.closest(".ctx-menu")) closePicker();
@@ -428,7 +431,7 @@ async function askBeforeSwitch(name: string, f: PickerFolder): Promise<boolean> 
   const choice = await modal<{ stash: string } | "folder" | null>((close) => {
     let pick: "stash" | "folder" = "stash";
     const stashName = h("input", { class: "bp-input", type: "text", value: f.branch ?? was, "aria-label": "Stash name" });
-    const stashRow = h("div", { class: "bp-form" }, h("span", {}, "Stash name"), h("div", { class: "col gap-xs" }, stashName, h("span", { class: "muted small" }, "So you can find them again.")));
+    const stashRow = h("div", { class: "bp-form" }, h("span", {}, "Stash name"), stashName);
     const cards = h("div", { class: "bp-cards" });
     const go = h("button", { class: "btn primary" });
     const card = (id: typeof pick, ic: string, title: string, text: string) =>
@@ -442,13 +445,10 @@ async function askBeforeSwitch(name: string, f: PickerFolder): Promise<boolean> 
           },
         },
         h("span", { class: "bp-card-t" }, icon(ic, 16), title),
-        h("span", { class: "bp-card-d" }, text),
+        text && h("span", { class: "bp-card-d" }, text),
       );
     const draw = () => {
-      cards.replaceChildren(
-        card("stash", "box", "Stash them, then switch", `Set aside, to bring back on ${was} later.`),
-        card("folder", "folder", "Open it in a new folder", `Your changes stay here on ${was}. Both are open at once.`),
-      );
+      cards.replaceChildren(card("stash", "box", "Stash them, then switch", ""), card("folder", "folder", "Open it in a new folder", ""));
       stashRow.hidden = pick !== "stash";
       go.textContent = pick === "stash" ? "Stash and switch" : "Open in a new folder...";
     };
@@ -457,8 +457,13 @@ async function askBeforeSwitch(name: string, f: PickerFolder): Promise<boolean> 
     return h(
       "div",
       { class: "card", style: "width: 560px" },
-      h("h2", {}, `Switch to ${name}?`),
-      h("p", { class: "muted" }, `This folder has ${f.changed} uncommitted changes on ${was}. Switching here would carry them over to ${name}.`),
+      h(
+        "h2",
+        { class: "row gap-xs" },
+        `Switch to ${name}?`,
+        helpTip(`Stash: your changes are set aside under the name below, to bring back on ${was} later. New folder: your changes stay here on ${was}, and ${name} opens in a second copy of the project, so both are open at once.`),
+      ),
+      h("p", { class: "muted" }, `${f.changed} uncommitted changes on ${was}.`),
       cards,
       stashRow,
       h("div", { class: "actions end" }, h("button", { class: "btn", onclick: () => close(null) }, "Cancel"), go),
@@ -478,8 +483,30 @@ function suggestFolder(name: string): string {
   return `${parent.replace(/[\\/]+$/, "")}${parent.includes("\\") ? "\\" : "/"}${slug}`;
 }
 
-/// Wording shared by the dialogs that make a folder.
-const COMPILE_NOTE = "This gets the files only. Nothing is compiled yet: the first Launch from the new folder compiles it, which takes as long as a fresh copy.";
+/// A "?" that explains on hover or focus, instead of text in the dialog.
+function helpTip(text: string) {
+  let tip: HTMLElement | null = null;
+  const hide = () => {
+    tip?.remove();
+    tip = null;
+  };
+  // Drawn over the page, so a dialog's edge doesn't cut it off.
+  const show = (e: Event) => {
+    hide();
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    tip = h("div", { class: "bp-tip", role: "tooltip" }, text);
+    document.body.append(tip);
+    const t = tip.getBoundingClientRect();
+    const left = Math.max(8, Math.min(r.left + r.width / 2 - t.width / 2, window.innerWidth - t.width - 8));
+    const below = r.bottom + 8 + t.height < window.innerHeight - 8;
+    tip.style.left = `${left}px`;
+    tip.style.top = `${below ? r.bottom + 8 : Math.max(8, r.top - 8 - t.height)}px`;
+  };
+  return h("span", { class: "bp-help", tabindex: "0", role: "button", "aria-label": text, onmouseenter: show, onfocus: show, onmouseleave: hide, onblur: hide }, icon("help", 15));
+}
+
+/// What a new folder is, for the "?" in the dialogs that make one.
+const FOLDER_HELP = "A new folder is a second copy of the project on disk with this branch open in it (Git calls it a worktree). It shares history and downloaded files with your other folders, but has its own Binaries and Saved. Only the files are fetched: the first Launch from it compiles everything, like a fresh copy.";
 
 function folderWork(name: string, folder: string, run: () => Promise<unknown>) {
   const short = folder.split(/[\\/]/).pop() ?? folder;
@@ -503,14 +530,7 @@ function newFolderDialog(name: string) {
     return h(
       "div",
       { class: "card", style: "width: 600px" },
-      h("h2", {}, `Open ${name} in a new folder`),
-      h(
-        "div",
-        { class: "bp-explain" },
-        icon("folder", 16),
-        h("span", {}, `A second copy of ${store.project?.displayName ?? "the project"} on disk, with ${name} open in it. It shares history and downloaded files with your other folders, but has its own Binaries and Saved. Git calls this a worktree.`),
-      ),
-      h("p", { class: "muted small" }, COMPILE_NOTE),
+      h("h2", { class: "row gap-xs" }, `Open ${name} in a new folder`, helpTip(FOLDER_HELP)),
       h("div", { class: "bp-form" }, h("span", {}, "Folder"), path),
       h(
         "div",
@@ -541,7 +561,7 @@ function newBranchDialog(from?: string) {
   rerender();
   const base = P.data?.baseBranch ?? store.project?.baseBranch ?? "main";
   modal<void>((close) => {
-    let where: "here" | "new" = f && f.changed > 0 ? "new" : "here";
+    let where: "here" | "new" = "here";
     const make = h("button", { class: "btn primary" }, "Make branch") as HTMLButtonElement;
     const path = h("input", { class: "bp-input", type: "text", "aria-label": "Folder" }) as HTMLInputElement;
     let pathTouched = false;
@@ -554,9 +574,8 @@ function newBranchDialog(from?: string) {
     const fromSel = h("select", { class: "bp-input", "aria-label": "Starts from" }, ...starts.map((b) => h("option", { value: b }, b))) as HTMLSelectElement;
     const pathRow = h("div", { class: "bp-form" }, h("span", {}, "Folder"), path);
     const cards = h("div", { class: "bp-cards" });
-    const note = h("p", { class: "muted small" }, COMPILE_NOTE);
     const draw = () => {
-      const card = (id: typeof where, ic: string, title: string, text: string) =>
+      const card = (id: typeof where, ic: string, title: string) =>
         h(
           "button",
           {
@@ -567,15 +586,12 @@ function newBranchDialog(from?: string) {
             },
           },
           h("span", { class: "bp-card-t" }, icon(ic, 16), title),
-          h("span", { class: "bp-card-d" }, text),
         );
-      const fl = f ? folderLabel(f) : "This folder";
-      cards.replaceChildren(
-        card("here", "branch", "In this folder", f && f.changed > 0 ? `${fl} switches to it. Your ${f.changed} uncommitted changes come along.` : `${fl} switches to it.`),
-        card("new", "folder", "In a second folder", `${fl} stays on ${f ? branchLabel(f) : "its branch"}, so you can work on both at once.`),
-      );
-      pathRow.hidden = note.hidden = where !== "new";
+      cards.replaceChildren(card("here", "branch", "In this folder"), card("new", "folder", "In a new folder"));
+      pathRow.hidden = where !== "new";
     };
+    const fl = f ? folderLabel(f) : "this folder";
+    const whereHelp = `In this folder: ${fl} switches to the new branch${f && f.changed > 0 ? `, and its ${f.changed} uncommitted changes come along` : ""}. In a new folder: ${fl} stays on ${f ? branchLabel(f) : "its branch"}, so you can work on both at once. ${FOLDER_HELP}`;
     const submit = () => {
       if (!field.ok()) return;
       const n = field.full();
@@ -599,9 +615,8 @@ function newBranchDialog(from?: string) {
       { class: "card", style: "width: 600px" },
       h("h2", {}, "New branch"),
       h("div", { class: "bp-form" }, ...field.rows, h("span", {}, "Starts from"), fromSel),
-      h("div", { class: "col gap-s" }, h("span", { class: "small muted" }, "Where do you want to work on it?"), cards),
+      h("div", { class: "col gap-s" }, h("span", { class: "small muted row gap-xs" }, "Where do you want to work on it?", helpTip(whereHelp)), cards),
       pathRow,
-      note,
       h("div", { class: "actions end" }, h("button", { class: "btn", onclick: () => close() }, "Cancel"), make),
     );
   }, undefined);
@@ -878,18 +893,6 @@ function folderItem(f: PickerFolder, n: number) {
       h(
         "span",
         { class: "bp-acts" },
-        !f.here &&
-          h(
-            "button",
-            {
-              class: "btn small primary",
-              onclick: (e: Event) => {
-                e.stopPropagation();
-                goTo(f);
-              },
-            },
-            "Go there",
-          ),
         h(
           "button",
           {
