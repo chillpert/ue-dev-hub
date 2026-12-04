@@ -2816,7 +2816,6 @@ textarea.invalid {
 .bp-explain { display: flex; gap: 10px; padding: 10px 12px; border-radius: 10px; background: var(--sunken); color: var(--text-2); font-size: 12.5px; line-height: 1.5; }
 .bp-help { position: relative; display: inline-flex; color: var(--muted); cursor: help; border-radius: 50%; }
 .bp-help:hover, .bp-help:focus-visible { color: var(--text); outline: none; }
-.bp-tip { position: fixed; z-index: 1000; width: 320px; padding: 10px 12px; border-radius: 8px; background: #151922; border: 1px solid var(--border-strong); box-shadow: 0 12px 40px rgba(0,0,0,0.5); color: var(--text-2); font-size: 12.5px; line-height: 1.5; pointer-events: none; }
 .bp-progress { display: flex; flex-direction: column; gap: 6px; }
 .bp-progress[hidden] { display: none; }
 .bp-bar { width: 100%; height: 6px; border-radius: 3px; background: var(--sunken); overflow: hidden; }

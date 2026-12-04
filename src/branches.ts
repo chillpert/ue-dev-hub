@@ -109,9 +109,6 @@ document.addEventListener("keydown", (e) => {
   else open(true);
 });
 
-// A tooltip whose "?" went away with its dialog goes too.
-for (const ev of ["mousedown", "keydown"]) document.addEventListener(ev, () => document.querySelectorAll(".bp-tip").forEach((t) => t.remove()), true);
-
 document.addEventListener("mousedown", (e) => {
   const t = e.target as HTMLElement;
   if (P.open && !t.closest(".bp-wrap") && !t.closest(".bp-drop") && !t.closest(".ctx-menu")) closePicker();
@@ -490,38 +487,9 @@ function helpTip(text: string) {
   return withTip(h("span", { class: "bp-help", tabindex: "0", role: "button", "aria-label": text }, icon("help", 15)), text);
 }
 
-/// Shows `text` over the page while `el` is hovered or focused.
+/// Explains `el` in the system's own tooltip, which shows after a moment of hovering.
 function withTip<T extends HTMLElement>(el: T, text: string): T {
-  let tip: HTMLElement | null = null;
-  let timer = 0;
-  const hide = () => {
-    clearTimeout(timer);
-    tip?.remove();
-    tip = null;
-  };
-  // After a moment, like the system's tooltips, so passing over it shows nothing.
-  const later = () => {
-    clearTimeout(timer);
-    timer = window.setTimeout(show, 600);
-  };
-  // Drawn over the page, so a dialog's edge doesn't cut it off.
-  const show = () => {
-    tip?.remove();
-    if (!el.isConnected) return;
-    const r = el.getBoundingClientRect();
-    tip = h("div", { class: "bp-tip", role: "tooltip" }, text);
-    document.body.append(tip);
-    const t = tip.getBoundingClientRect();
-    const left = Math.max(8, Math.min(r.left + r.width / 2 - t.width / 2, window.innerWidth - t.width - 8));
-    const below = r.bottom + 8 + t.height < window.innerHeight - 8;
-    tip.style.left = `${left}px`;
-    tip.style.top = `${below ? r.bottom + 8 : Math.max(8, r.top - 8 - t.height)}px`;
-  };
-  el.addEventListener("mouseenter", later);
-  el.addEventListener("focus", later);
-  el.addEventListener("mouseleave", hide);
-  el.addEventListener("blur", hide);
-  el.addEventListener("click", hide);
+  el.title = text;
   return el;
 }
 
