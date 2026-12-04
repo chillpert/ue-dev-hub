@@ -52,6 +52,8 @@ export function webUrl(addon: string, key: string): Promise<string | null> {
 /// above everything up to that dialog.
 function covered(slot: HTMLElement): boolean {
   if (store.swapperOpen && !slot.closest(".backdrop")) return true;
+  // The branch and folder list opens over the page from the sidebar.
+  if (!slot.closest(".backdrop") && document.querySelector("#app .bp-drop, #app .bp-palette-wrap")) return true;
   if (!slot.closest(".backdrop") && document.querySelector("#app .page-cover")) return true;
   const host = [...document.body.children].find((el) => el.contains(slot));
   let above = false;
