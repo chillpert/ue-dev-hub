@@ -2830,9 +2830,11 @@ textarea.invalid {
 .branch-panel-head .branch-unpushed { margin-left: 6px; }
 
 /* The picker, branch first: each branch with the folder it's open in beside it. */
-.bp-list.wide { width: 660px; }
-.bp-list.wide.palette { width: 700px; }
-.bp-item { position: relative; display: grid; grid-template-columns: 22px minmax(0, 1fr) 190px 86px; gap: 10px; align-items: center; padding: 7px 8px; border-radius: 8px; cursor: pointer; }
+/* Drag the bottom-right corner to resize; the size is kept. */
+.bp-list.wide { width: 660px; max-height: calc(100vh - 100px); resize: both; min-width: 520px; min-height: 280px; max-width: calc(100vw - 40px); }
+.bp-list.wide.palette { width: 700px; max-height: 80vh; }
+.bp-list.wide .bp-body { overflow-x: hidden; }
+.bp-item { position: relative; display: grid; grid-template-columns: 22px minmax(0, 1fr) 180px 136px; gap: 10px; align-items: center; padding: 7px 8px; border-radius: 8px; cursor: pointer; }
 .bp-item:hover, .bp-item.hi { background: var(--nav-on); }
 .bp-item.cur { background: #1a2235; }
 .bp-ic { position: relative; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }

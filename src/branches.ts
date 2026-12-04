@@ -493,14 +493,22 @@ function helpTip(text: string) {
 /// Shows `text` over the page while `el` is hovered or focused.
 function withTip<T extends HTMLElement>(el: T, text: string): T {
   let tip: HTMLElement | null = null;
+  let timer = 0;
   const hide = () => {
+    clearTimeout(timer);
     tip?.remove();
     tip = null;
   };
+  // After a moment, like the system's tooltips, so passing over it shows nothing.
+  const later = () => {
+    clearTimeout(timer);
+    timer = window.setTimeout(show, 600);
+  };
   // Drawn over the page, so a dialog's edge doesn't cut it off.
-  const show = (e: Event) => {
-    hide();
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+  const show = () => {
+    tip?.remove();
+    if (!el.isConnected) return;
+    const r = el.getBoundingClientRect();
     tip = h("div", { class: "bp-tip", role: "tooltip" }, text);
     document.body.append(tip);
     const t = tip.getBoundingClientRect();
@@ -509,8 +517,8 @@ function withTip<T extends HTMLElement>(el: T, text: string): T {
     tip.style.left = `${left}px`;
     tip.style.top = `${below ? r.bottom + 8 : Math.max(8, r.top - 8 - t.height)}px`;
   };
-  el.addEventListener("mouseenter", show);
-  el.addEventListener("focus", show);
+  el.addEventListener("mouseenter", later);
+  el.addEventListener("focus", later);
   el.addEventListener("mouseleave", hide);
   el.addEventListener("blur", hide);
   el.addEventListener("click", hide);
@@ -1027,6 +1035,30 @@ function visible() {
   };
 }
 
+/// The size the person dragged the list to, kept on this computer.
+const SIZE_KEY = "branch-picker-size";
+function savedSize(): { w: number; h: number } | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(SIZE_KEY) ?? "null");
+    return v && v.w > 0 && v.h > 0 ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+/// Keeps the size after the person drags the corner. Dragging sets the element's own width and
+/// height; a list that only grows or shrinks with its rows has none, so that isn't kept.
+let sizeWatch: ResizeObserver | null = null;
+function keepSize(el: HTMLElement) {
+  sizeWatch?.disconnect();
+  sizeWatch = new ResizeObserver(() => {
+    const w = parseFloat(el.style.width);
+    const hgt = parseFloat(el.style.height);
+    if (w > 0 && hgt > 0) localStorage.setItem(SIZE_KEY, JSON.stringify({ w: Math.round(w), h: Math.round(hgt) }));
+  });
+  sizeWatch.observe(el);
+}
+
 function list() {
   const v = visible();
   P.hi = Math.min(P.hi, Math.max(0, rows().length - 1));
@@ -1079,9 +1111,10 @@ function list() {
       text,
     );
   const nothing = P.query && !v.local.length && !v.server.length && !v.deleted.length;
-  return h(
+  const size = savedSize();
+  const el = h(
     "div",
-    { class: `bp-list wide ${P.palette ? "palette" : ""}`, role: "dialog", "aria-label": "Branches and folders" },
+    { class: `bp-list wide ${P.palette ? "palette" : ""}`, role: "dialog", "aria-label": "Branches and folders", style: size ? `width: ${size.w}px; height: ${size.h}px` : undefined },
     // Always in view: finding and making a branch.
     h("div", { class: "bp-head" }, find, h("button", { class: "btn primary bp-new", title: "Make a branch, here or in a new folder", onclick: () => newBranchDialog() }, icon("plus", 15), "New branch")),
     h(
@@ -1106,6 +1139,8 @@ function list() {
       h("span", {}, h("span", { class: "bp-kbd" }, "Esc"), " close"),
     ),
   );
+  keepSize(el);
+  return el;
 }
 
 /// The control under the project name, with its drop-down.
