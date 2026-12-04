@@ -20,17 +20,32 @@
       .opts label { display: inline-flex; gap: 6px; align-items: center; padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; cursor: pointer; }
       .opts label:has(input:checked) { border-color: var(--accent-line); background: var(--accent-soft); }
       .opts input { display: none; }
-      .stage { display: flex; gap: 24px; align-items: flex-start; }
+      .stage { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
       .legend { width: 300px; font-size: 12.5px; color: var(--muted); line-height: 1.55; border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
       .legend h3 { margin: 0 0 6px; font-size: 13px; color: var(--text); }
       .legend .row { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
-      .bp-list.demo { position: static; width: var(--w, 720px); max-height: none; }
+      .bp-list.demo { position: static; width: var(--w, 720px); max-height: none; flex: none; }
 
       /* Dots: one size, centred on the text line. */
       .m-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex: none; }
       .m-dot.chg { background: #f0c674; }
       .m-dot.ed { background: #52c47f; }
       .bp-item.v2 { grid-template-columns: 22px minmax(0, 1fr) 190px 116px; }
+      /* Lined-up columns: every row's marks and numbers in the same place. */
+      .meta.cols { display: grid; grid-template-columns: 16px 10px 30px 30px 30px; gap: 4px; justify-items: end; }
+      .meta.cols .n { font-variant-numeric: tabular-nums; font-size: 11.5px; }
+      .meta.cols .n.z { opacity: 0; }
+      .meta.cols .up { color: #7fc79a; } .meta.cols .down { color: #d8b06a; }
+      .meta.cols .age { color: var(--faint); }
+      .bp-item.v3 { grid-template-columns: 22px minmax(0, 1fr) 190px 136px; }
+      .bp-item.v4 { grid-template-columns: 22px minmax(0, 1fr) 190px 92px; }
+      .namemarks { display: inline-flex; gap: 6px; align-items: center; margin-left: 2px; }
+      .meta.hov .abh { display: none; }
+      .bp-item:hover .meta.hov .abh { display: inline; }
+      .bar { display: inline-flex; align-items: center; width: 44px; height: 6px; position: relative; }
+      .bar::before { content: ""; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: var(--faint); }
+      .bar .b { position: absolute; right: 50%; height: 4px; border-radius: 2px 0 0 2px; background: #d8b06a; }
+      .bar .a { position: absolute; left: 50%; height: 4px; border-radius: 0 2px 2px 0; background: #7fc79a; }
       .meta { display: flex; gap: 8px; justify-content: flex-end; align-items: center; color: var(--muted); font-size: 12px; white-space: nowrap; }
       .meta .slot { width: 7px; display: inline-flex; justify-content: center; }
       .chip2 { display: inline-flex; align-items: center; gap: 6px; max-width: 190px; justify-self: start; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--border-strong); color: var(--text-2); font-size: 12px; white-space: nowrap; overflow: hidden; }
@@ -86,6 +101,14 @@
         <label><input type="radio" name="mrg" value="disc">Purple circle behind the icon</label>
         <label><input type="radio" name="mrg" value="badge" checked>Small purple check on the icon</label>
       </div>
+      <span>Right side</span>
+      <div class="opts" id="rs">
+        <label><input type="radio" name="rs" value="now">As now</label>
+        <label><input type="radio" name="rs" value="cols" checked>Lined-up columns, quieter</label>
+        <label><input type="radio" name="rs" value="name">Marks by the name, numbers on the right</label>
+        <label><input type="radio" name="rs" value="hover">Arrows only on hover</label>
+        <label><input type="radio" name="rs" value="bar">Arrows as a tiny bar</label>
+      </div>
       <span>Width</span>
       <div class="opts" id="wid">
         <label><input type="radio" name="wid" value="660">660</label>
@@ -133,7 +156,7 @@
         { n: "feat/virpi-environment", up: 9, down: 0, t: h(30), local: false, server: true },
         { n: "fix/boss-room-lights", up: 1, down: 6, t: h(80), local: false, server: true, merged: true },
       ];
-      let LOC = "pc", MRG = "badge", W = 780;
+      let LOC = "pc", MRG = "badge", W = 780, RS = "cols";
       const ago = (t) => { const m = Math.round((now - t) / 60); return m < 60 ? `${m}m` : m < 1440 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`; };
       const ab = (x) => (x.up || x.down ? `<span class="bp-num"><span class="bp-ahead">↑${x.up}</span> <span class="bp-behind">↓${x.down}</span></span>` : "");
 
@@ -184,14 +207,34 @@
         if (x.nc) t.push("Its folder isn't compiled yet");
         return t.join("\n");
       }
+      /// The right side of a row, in the style picked above.
+      function right(x) {
+        const dot = x.chg ? '<span class="m-dot chg"></span>' : "";
+        const loc = locMark(x);
+        if (RS === "cols") {
+          const z = (v) => (v ? "" : " z");
+          const showAb = x.up || x.down;
+          return `<span class="meta cols"><span>${loc}</span><span>${dot}</span><span class="n up${showAb ? "" : " z"}">↑${x.up ?? 0}</span><span class="n down${showAb ? "" : " z"}">↓${x.down ?? 0}</span><span class="n age">${ago(x.t)}</span></span>`;
+        }
+        if (RS === "name") return `<span class="meta">${ab(x)}<span>${ago(x.t)}</span></span>`;
+        if (RS === "hover") return `<span class="meta hov">${loc}<span class="slot">${dot}</span><span class="abh">${ab(x)}</span><span>${ago(x.t)}</span></span>`;
+        if (RS === "bar") {
+          const sc = (v) => Math.min(22, Math.round(Math.sqrt(v || 0) * 6));
+          const bar = x.up || x.down ? `<span class="bar" title="↑${x.up} not on develop · ↓${x.down} new on develop"><span class="b" style="width:${sc(x.down)}px"></span><span class="a" style="width:${sc(x.up)}px"></span></span>` : '<span style="width:44px"></span>';
+          return `<span class="meta">${loc}<span class="slot">${dot}</span>${bar}<span>${ago(x.t)}</span></span>`;
+        }
+        return `<span class="meta">${loc}<span class="slot">${dot}</span>${ab(x)}<span>${ago(x.t)}</span></span>`;
+      }
       function row(x) {
         const chip = x.f ? `<span class="chip2">${x.main ? I.homeS : I.folder}<span class="nm">${x.f}</span>${x.ed ? '<span class="m-dot ed"></span>' : ""}${x.nc ? I.wrench : ""}</span>` : "<span></span>";
         const tags = [x.base ? '<span class="bp-tag base">base</span>' : "", x.claude ? '<span class="bp-tag claude">Claude</span>' : ""].join("");
-        return `<div class="bp-item v2 ${x.here ? "cur" : ""} ${!x.local ? "srv-row" : ""} ${!x.local && LOC === "dim" ? "dim" : ""}" title="${tip(x)}">
+        const v = RS === "cols" ? "v3" : RS === "name" ? "v4" : "v2";
+        const nameMarks = RS === "name" ? `<span class="namemarks">${x.chg ? '<span class="m-dot chg"></span>' : ""}${locMark(x)}</span>` : "";
+        return `<div class="bp-item ${v} ${x.here ? "cur" : ""} ${!x.local ? "srv-row" : ""} ${!x.local && LOC === "dim" ? "dim" : ""}" title="${tip(x)}">
           ${iconCell(x)}
-          <span class="bp-t"><span class="ellipsis name ${x.f ? "strong" : ""}">${x.n}</span>${tags}</span>
+          <span class="bp-t"><span class="ellipsis name ${x.f ? "strong" : ""}">${x.n}</span>${nameMarks}${tags}</span>
           ${chip}
-          <span class="meta">${locMark(x)}<span class="slot">${x.chg ? '<span class="m-dot chg"></span>' : ""}</span>${ab(x)}<span>${ago(x.t)}</span></span>
+          ${right(x)}
         </div>`;
       }
       function render() {
@@ -216,7 +259,7 @@
           `<h3>Reading a row</h3>${L}<div class="row"><span class="m-dot chg"></span> uncommitted changes in its folder</div><div class="row"><span class="m-dot ed"></span> Unreal Editor is open there</div><div class="row">${I.wrench} folder not compiled</div>` +
           `<h3 style="margin-top:12px">Merged</h3><div>feat/dev-hub-toml, feat/merged-thing, feat/asset-locks (squashed on GitHub) and fix/boss-room-lights are all in develop: nothing in them would be lost. A branch that got a new commit after its pull request merged is not marked.</div>`;
       }
-      for (const [id, set] of [["loc", (v) => (LOC = v)], ["mrg", (v) => (MRG = v)], ["wid", (v) => (W = +v)]])
+      for (const [id, set] of [["loc", (v) => (LOC = v)], ["mrg", (v) => (MRG = v)], ["wid", (v) => (W = +v)], ["rs", (v) => (RS = v)]])
         document.querySelectorAll(`#${id} input`).forEach((el) => el.addEventListener("change", () => (set(el.value), render())));
       render();
     </script>
