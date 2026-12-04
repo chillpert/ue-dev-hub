@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="/src/styles.css" />
+    <title>Branch and folder picker: layout options</title>
+    <!--
+      Four ways to lay out the branch and folder picker, with the same Marmortal data, to pick
+      from. Open with the dev server: npm run dev, then /mockups/picker-layouts.html.
+    -->
+    <style>
+      html, body { height: auto; }
+      body { padding: 20px; }
+      .intro { color: var(--muted); font-size: 13px; max-width: 1100px; line-height: 1.55; margin-bottom: 18px; }
+      .grid { display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-start; }
+      .opt { display: flex; flex-direction: column; gap: 8px; }
+      .opt h2 { font-size: 15px; margin: 0; }
+      .opt .why { color: var(--muted); font-size: 12.5px; max-width: 470px; line-height: 1.5; }
+      .pk { width: 470px; background: #151922; border: 1px solid var(--border-strong); border-radius: 12px; box-shadow: 0 12px 40px rgba(0,0,0,.45); padding: 8px; display: flex; flex-direction: column; gap: 2px; }
+      .pk.wide { width: 760px; }
+      .find { display: flex; gap: 8px; margin-bottom: 4px; }
+      .find input { flex: 1; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--sunken); color: var(--text); font: inherit; }
+      .sec { padding: 10px 8px 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--faint); font-weight: 600; }
+      .row { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 8px; cursor: pointer; min-width: 0; }
+      .row:hover { background: var(--nav-on); }
+      .row.here { background: #1a2235; }
+      .ico { width: 16px; height: 16px; flex: none; color: var(--muted); display: inline-flex; }
+      .ico svg { width: 16px; height: 16px; }
+      .main-ico { color: #8fb4ff; }
+      .name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+      .name.plain { font-weight: 400; }
+      .sub { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+      .right { display: flex; align-items: center; gap: 8px; flex: none; font-size: 12px; color: var(--muted); }
+      .ab { font: 11.5px var(--mono); }
+      .ab .up { color: #62c98a; } .ab .down { color: #e3a857; }
+      .tag { font-size: 10.5px; padding: 1px 6px; border-radius: 999px; background: var(--neutral-pill, #232a36); color: var(--text-2); white-space: nowrap; }
+      .tag.claude { background: #2a2140; color: #c6b3ff; }
+      .tag.base { background: #1d3049; color: #9cc3ff; }
+      .tag.warn { background: #3a2e18; color: #f0c674; }
+      .chg { display: inline-flex; align-items: center; gap: 3px; color: #f0c674; font-size: 11.5px; }
+      .chg svg { width: 12px; height: 12px; }
+      .dot { width: 7px; height: 7px; border-radius: 50%; background: #52c47f; flex: none; }
+      .nb { color: #f0c674; display: inline-flex; } .nb svg { width: 13px; height: 13px; }
+      .more { padding: 6px 8px; color: var(--link, #7fb0ff); font-size: 12.5px; }
+
+      /* A: pinned main folder */
+      .pin { border: 1px solid #2f4a7a; background: #172238; border-radius: 10px; padding: 2px; margin-bottom: 4px; }
+      .pin .row:hover { background: #1c2a44; }
+
+      /* B: branch first, folder column */
+      .bf { display: grid; grid-template-columns: 18px minmax(0, 1fr) 200px 64px; gap: 10px; align-items: center; padding: 7px 8px; border-radius: 8px; cursor: pointer; }
+      .bf:hover { background: var(--nav-on); }
+      .bf.home { box-shadow: inset 3px 0 0 #5b8def; background: #172238; }
+      .bf.here { outline: 1px solid #3b5fa5; }
+      .chip { display: inline-flex; align-items: center; gap: 5px; max-width: 200px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border-strong); font-size: 11.5px; color: var(--text-2); white-space: nowrap; overflow: hidden; }
+      .chip > span:not(.chg):not(.dot):not(.nb) { flex: 0 1 auto; min-width: 3ch; overflow: hidden; text-overflow: ellipsis; }
+      .chip > .chg, .chip > .dot, .chip > .nb { flex: none; }
+      .pk.b { width: 560px; }
+      .chip svg { width: 12px; height: 12px; flex: none; }
+      .chip.home { border-color: #3b5fa5; color: #b8cfff; }
+      .none { color: var(--faint); font-size: 11.5px; padding-left: 8px; }
+      .colhead { display: grid; grid-template-columns: 18px minmax(0, 1fr) 200px 64px; gap: 10px; padding: 4px 8px; font-size: 10.5px; color: var(--faint); text-transform: uppercase; letter-spacing: .05em; }
+
+      /* C: list and details */
+      .two { display: grid; grid-template-columns: 300px 1fr; gap: 8px; }
+      .list { display: flex; flex-direction: column; gap: 1px; border-right: 1px solid var(--border); padding-right: 6px; }
+      .list .row { padding: 6px 8px; }
+      .list .row.sel { background: #22304d; }
+      .det { padding: 8px 10px; display: flex; flex-direction: column; gap: 12px; }
+      .det h3 { margin: 0; font-size: 15px; display: flex; gap: 8px; align-items: center; }
+      .kv { display: grid; grid-template-columns: 110px 1fr; gap: 6px 10px; font-size: 12.5px; }
+      .kv span:nth-child(odd) { color: var(--muted); }
+      .acts { display: flex; gap: 8px; flex-wrap: wrap; }
+      .commits { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+      .commits div { display: flex; gap: 8px; } .commits code { color: var(--muted); font: 11.5px var(--mono); }
+
+      /* D: folder tiles */
+      .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 6px; }
+      .tile { border: 1px solid var(--border-strong); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 3px; cursor: pointer; min-width: 0; }
+      .tile:hover { background: var(--nav-on); }
+      .tile.home { grid-column: 1 / -1; border-color: #3b5fa5; background: #172238; }
+      .tile.here { outline: 2px solid #5b8def; outline-offset: -1px; }
+      .tile .top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+      .tile .bot { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 11.5px; min-width: 0; }
+    </style>
+  </head>
+  <body>
+    <h1 style="margin: 0 0 6px">Branch and folder picker: four layouts</h1>
+    <p class="intro">
+      The same Marmortal data in each: the main folder on feat/bp-migration with 3 uncommitted changes, six other folders (five made by Claude, one on no branch), and the other
+      branches. In all four, ↑↓ only shows when a branch isn't level with develop, and uncommitted changes are a small amber pencil with a count instead of "3 uncommitted"
+      (hover says it in words). Hover any row: it would show the same actions as today.
+    </p>
+    <div class="grid" id="grid"></div>
+    <script>
+      const I = {
+        home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/></svg>',
+        folder: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+        branch: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="8" r="2"/><path d="M6 7v10M18 10c0 4-6 3-12 7"/></svg>',
+        pen: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>',
+        check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>',
+        hammer: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m14 6 4 4M3 21l9-9M13 3l8 8-3 3-8-8z"/></svg>',
+        commit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M3 12h6M15 12h6"/></svg>',
+      };
+      const folders = [
+        { b: "feat/bp-migration", f: "Marmortal", main: true, here: true, chg: 3, up: 12, down: 4, when: "15h" },
+        { b: "feat/rungoyle-walk", f: "rungoyle-walk", claude: true, chg: 38, editor: true, up: 0, down: 0, when: "1h" },
+        { b: "feat/dev-hub-toml", f: "dev-hub-toml", notCompiled: true, up: 0, down: 0, when: "2h" },
+        { b: "feat/asset-locks", f: "lfs-lock-manager", claude: true, up: 0, down: 1, when: "2d" },
+        { b: "feat/asset-naming-validator", f: "asset-naming-validator", claude: true, chg: 2, up: 5, down: 1, when: "2d" },
+        { b: "fix/asset-naming-rules-link", f: "Marmortal-asset-naming-ci", notCompiled: true, up: 1, down: 2, when: "2d" },
+        { b: null, commit: "f8ff3fa", f: "aggro-test-crash-bbf79c", claude: true, up: 0, down: 0, when: "3d" },
+      ];
+      const others = [
+        { b: "develop", base: true, up: 0, down: 0, when: "30m" },
+        { b: "fix/door-hinge", up: 2, down: 0, when: "3h" },
+        { b: "feat/merged-thing", up: 0, down: 3, when: "1d", gone: true },
+        { b: "feat/inventory-ui", up: 7, down: 15, when: "4d" },
+        { b: "feat/old-work-1", up: 1, down: 2, when: "2d" },
+      ];
+      const ab = (x) => (x.up || x.down ? `<span class="ab"><span class="up">↑${x.up}</span> <span class="down">↓${x.down}</span></span>` : "");
+      const chg = (x) => (x.chg ? `<span class="chg" title="${x.chg} uncommitted changes">${I.pen}${x.chg}</span>` : "");
+      const flags = (x) =>
+        [chg(x), x.editor ? `<span class="dot" title="Unreal Editor is open from it"></span>` : "", x.notCompiled ? `<span class="nb" title="Not compiled yet">${I.hammer}</span>` : ""].join("");
+      const bname = (x) => x.b ?? `on ${x.commit}`;
+      const tags = (x) => [x.base ? '<span class="tag base">base</span>' : "", x.claude ? '<span class="tag claude">Claude</span>' : "", x.b ? "" : '<span class="tag warn">no branch</span>', x.gone ? '<span class="tag">gone from server</span>' : ""].join("");
+      const find = (ph = "Find a branch or folder") => `<div class="find"><input placeholder="${ph}"><button class="btn primary small">New branch</button></div>`;
+      const opt = (title, why, body, cls = "") => `<div class="opt"><h2>${title}</h2><div class="why">${why}</div><div class="pk ${cls}">${body}</div></div>`;
+
+      // A: today's sections, tidier, main folder pinned in a box.
+      const aRow = (x) => `<div class="row ${x.here ? "here" : ""}">
+          <span class="ico ${x.main ? "main-ico" : ""}">${x.main ? I.home : x.here ? I.check : I.folder}</span>
+          <div class="grow"><span class="name">${bname(x)} ${tags(x)}</span><span class="sub">${x.main ? "main folder · you're here" : x.f}</span></div>
+          <div class="right">${flags(x)}${ab(x)}<span>${x.when}</span></div></div>`;
+      const aBranch = (x) => `<div class="row"><span class="ico">${I.branch}</span><div class="grow"><span class="name plain">${x.b} ${tags(x)}</span></div><div class="right">${ab(x)}<span>${x.when}</span></div></div>`;
+      const A =
+        find() +
+        `<div class="pin">${aRow(folders[0])}</div>` +
+        `<div class="sec">Other folders</div>` +
+        folders.slice(1).map(aRow).join("") +
+        `<div class="sec">Other branches</div>` +
+        others.map(aBranch).join("") +
+        `<div class="more">Show 24 older · Show 31 on the server</div>`;
+
+      // B: one list of branches; the folder it's open in is a chip on the right.
+      const bRow = (x, isFolder) => `<div class="bf ${x.main ? "home" : ""} ${x.here ? "here" : ""}">
+          <span class="ico ${x.main ? "main-ico" : ""}">${x.main ? I.home : I.branch}</span>
+          <span class="name ${isFolder ? "" : "plain"}">${bname(x)} ${tags(x)}</span>
+          ${isFolder ? `<span class="chip ${x.main ? "home" : ""}" title="${x.f}">${x.main ? I.home : I.folder}<span>${x.main ? "main folder" : x.f}</span>${flags(x)}</span>` : `<span class="none">no folder</span>`}
+          <span class="right" style="justify-content:flex-end">${ab(x)}</span></div>`;
+      const B =
+        find() +
+        `<div class="colhead"><span></span><span>Branch</span><span>Open in</span><span style="text-align:right">vs develop</span></div>` +
+        folders.filter((x) => x.b).map((x) => bRow(x, true)).join("") +
+        others.map((x) => bRow(x, false)).join("") +
+        `<div class="sec">Folders on no branch</div>` +
+        folders.filter((x) => !x.b).map((x) => bRow(x, true)).join("") +
+        `<div class="more">Show 24 older · Show 31 on the server</div>`;
+
+      // C: short list on the left, the highlighted row's details on the right.
+      const cRow = (x, sel) => `<div class="row ${sel ? "sel" : ""}"><span class="ico ${x.main ? "main-ico" : ""}">${x.main ? I.home : x.f ? I.folder : I.branch}</span><span class="name ${x.f ? "" : "plain"}" style="flex:1">${bname(x)}</span><span class="right">${chg(x)}${x.editor ? '<span class="dot"></span>' : ""}</span></div>`;
+      const sel = folders[4];
+      const C =
+        find() +
+        `<div class="two"><div class="list">` +
+        cRow(folders[0]) +
+        `<div class="sec">Folders</div>` +
+        folders.slice(1).map((x) => cRow(x, x === sel)).join("") +
+        `<div class="sec">Branches</div>` +
+        others.map((x) => cRow(x)).join("") +
+        `</div><div class="det">
+          <h3>${sel.b} ${tags(sel)}</h3>
+          <div class="kv">
+            <span>Folder</span><span>asset-naming-validator<br><span class="sub">C:\\Users\\chillpert\\Repos\\Marmortal\\.claude\\worktrees\\asset-naming-validator</span></span>
+            <span>Uncommitted</span><span style="color:#f0c674">2 changes</span>
+            <span>vs develop</span><span>${ab(sel)} &nbsp;5 commits not on develop, 1 new on develop</span>
+            <span>Compiled</span><span>Yes</span>
+            <span>Unreal Editor</span><span>Not running</span>
+          </div>
+          <div class="commits"><span class="sub">Latest commits</span>
+            <div><code>7f2c246</code><span>Validate prefixes</span></div><div><code>3e81a0c</code><span>Add naming rules table</span></div><div><code>a10b2f9</code><span>Skip redirectors</span></div></div>
+          <div class="acts"><button class="btn primary small">Go there</button><button class="btn small">Launch (no update)</button><button class="btn small">Open in Explorer</button><button class="btn small">More…</button></div>
+        </div></div>`;
+
+      // D: folders as tiles on top (main one full width), plain branch list under them.
+      const tile = (x) => `<div class="tile ${x.main ? "home" : ""} ${x.here ? "here" : ""}">
+          <div class="top"><span class="ico ${x.main ? "main-ico" : ""}">${x.main ? I.home : I.folder}</span><span class="name">${bname(x)}</span>${x.claude ? '<span class="tag claude">Claude</span>' : ""}</div>
+          <div class="bot"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${x.main ? "main folder · you're here" : x.f}</span><span style="margin-left:auto;display:flex;gap:6px;align-items:center">${flags(x)}${ab(x)}</span></div></div>`;
+      const D =
+        find() +
+        `<div class="sec">Folders</div><div class="tiles">${folders.map(tile).join("")}</div>` +
+        `<div class="sec">Other branches</div>` +
+        others.map(aBranch).join("") +
+        `<div class="more">Show 24 older · Show 31 on the server</div>`;
+
+      document.getElementById("grid").innerHTML =
+        opt("A. Today's sections, tidier", "Closest to now. The main folder is pinned on top in a blue box with a house icon; other folders follow, then branches. Rows lose the \"N uncommitted\" text: a pencil with a count, a green dot for a running editor, a hammer for not compiled.", A) +
+        opt("B. Branch first, folder beside it", "One list of branches. If a branch is open in a folder, that folder is a chip on the right (house for the main folder, which also gets a blue edge); otherwise \"no folder\". The few folders on no branch (Claude's detached ones) get their own small section at the end.", B, "b") +
+        opt("C. Short list, details on the right", "Rows are only an icon, a name and the pencil count. The row you hover or move to with the arrow keys shows everything on the right: folder path, changes, ↑↓ in words, latest commits, and buttons. Wider, but each row is calm.", C, "wide") +
+        opt("D. Folder tiles, then branches", "Folders become tiles in two columns, the main folder a full-width blue tile at the top; the branches not open anywhere are a plain list under them. Folders stand apart from branches at a glance.", D);
+    </script>
+  </body>
+</html>

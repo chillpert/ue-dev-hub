@@ -149,7 +149,8 @@ function ago(seconds: number): string {
 }
 
 function aheadBehind(b: BranchRow | null) {
-  if (!b) return null;
+  // Level with the base branch: nothing to say.
+  if (!b || (b.ahead === 0 && b.behind === 0)) return null;
   const base = P.data?.baseBranch ?? "";
   return h(
     "span",
@@ -815,7 +816,6 @@ function model() {
 
 function folderMenu(e: MouseEvent, f: PickerFolder) {
   const entries: MenuEntry[] = [{ heading: folderLabel(f) }];
-  if (!f.here) entries.push({ label: "Go to this folder", onClick: () => goTo(f) });
   entries.push({ label: f.editor ? "Unreal Editor is open from it" : "Launch (no update)", disabled: f.editor, onClick: () => launchFrom(f) });
   entries.push({ label: "Open in file explorer", onClick: () => api.openPath(f.root).catch((err) => toast(errorText(err), "error")) });
   entries.push("separator");
