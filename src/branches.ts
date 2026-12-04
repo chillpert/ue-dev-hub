@@ -1035,30 +1035,6 @@ function visible() {
   };
 }
 
-/// The size the person dragged the list to, kept on this computer.
-const SIZE_KEY = "branch-picker-size";
-function savedSize(): { w: number; h: number } | null {
-  try {
-    const v = JSON.parse(localStorage.getItem(SIZE_KEY) ?? "null");
-    return v && v.w > 0 && v.h > 0 ? v : null;
-  } catch {
-    return null;
-  }
-}
-
-/// Keeps the size after the person drags the corner. Dragging sets the element's own width and
-/// height; a list that only grows or shrinks with its rows has none, so that isn't kept.
-let sizeWatch: ResizeObserver | null = null;
-function keepSize(el: HTMLElement) {
-  sizeWatch?.disconnect();
-  sizeWatch = new ResizeObserver(() => {
-    const w = parseFloat(el.style.width);
-    const hgt = parseFloat(el.style.height);
-    if (w > 0 && hgt > 0) localStorage.setItem(SIZE_KEY, JSON.stringify({ w: Math.round(w), h: Math.round(hgt) }));
-  });
-  sizeWatch.observe(el);
-}
-
 function list() {
   const v = visible();
   P.hi = Math.min(P.hi, Math.max(0, rows().length - 1));
@@ -1111,10 +1087,9 @@ function list() {
       text,
     );
   const nothing = P.query && !v.local.length && !v.server.length && !v.deleted.length;
-  const size = savedSize();
-  const el = h(
+  return h(
     "div",
-    { class: `bp-list wide ${P.palette ? "palette" : ""}`, role: "dialog", "aria-label": "Branches and folders", style: size ? `width: ${size.w}px; height: ${size.h}px` : undefined },
+    { class: `bp-list wide ${P.palette ? "palette" : ""}`, role: "dialog", "aria-label": "Branches and folders" },
     // Always in view: finding and making a branch.
     h("div", { class: "bp-head" }, find, h("button", { class: "btn primary bp-new", title: "Make a branch, here or in a new folder", onclick: () => newBranchDialog() }, icon("plus", 15), "New branch")),
     h(
@@ -1139,8 +1114,6 @@ function list() {
       h("span", {}, h("span", { class: "bp-kbd" }, "Esc"), " close"),
     ),
   );
-  keepSize(el);
-  return el;
 }
 
 /// The control under the project name, with its drop-down.
@@ -1188,7 +1161,7 @@ function dropPlace(): string {
     return "visibility: hidden";
   }
   const top = Math.round(a.bottom + 6);
-  // The list never reaches past the bottom of the window, also when dragged taller.
+  // The list grows with its rows up to a point, and never past the bottom of the window.
   return `left: ${Math.round(a.left)}px; top: ${top}px; --bp-room: ${Math.max(240, window.innerHeight - top - 16)}px`;
 }
 
