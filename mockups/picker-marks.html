@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="/src/styles.css" />
+    <title>Branch list: marks for local, server and merged</title>
+    <!--
+      The branch-first picker with the hub's own styles, to choose how a row says "only here",
+      "only on the server" and "merged" without words. Switches at the top change every row.
+      npm run dev, then /mockups/picker-marks.html.
+    -->
+    <style>
+      html, body { height: auto; }
+      body { padding: 20px; }
+      .intro { color: var(--muted); font-size: 13px; max-width: 980px; line-height: 1.55; margin: 0 0 14px; }
+      .ctl { display: grid; grid-template-columns: max-content 1fr; gap: 8px 14px; align-items: start; margin-bottom: 16px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; font-size: 13px; max-width: 980px; }
+      .ctl > span { color: var(--muted); padding-top: 4px; }
+      .opts { display: flex; flex-wrap: wrap; gap: 6px; }
+      .opts label { display: inline-flex; gap: 6px; align-items: center; padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; cursor: pointer; }
+      .opts label:has(input:checked) { border-color: var(--accent-line); background: var(--accent-soft); }
+      .opts input { display: none; }
+      .stage { display: flex; gap: 24px; align-items: flex-start; }
+      .legend { width: 300px; font-size: 12.5px; color: var(--muted); line-height: 1.55; border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+      .legend h3 { margin: 0 0 6px; font-size: 13px; color: var(--text); }
+      .legend .row { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
+      .bp-list.demo { position: static; width: var(--w, 720px); max-height: none; }
+
+      /* Dots: one size, centred on the text line. */
+      .m-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex: none; }
+      .m-dot.chg { background: #f0c674; }
+      .m-dot.ed { background: #52c47f; }
+      .bp-item.v2 { grid-template-columns: 22px minmax(0, 1fr) 190px 116px; }
+      .meta { display: flex; gap: 8px; justify-content: flex-end; align-items: center; color: var(--muted); font-size: 12px; white-space: nowrap; }
+      .meta .slot { width: 7px; display: inline-flex; justify-content: center; }
+      .chip2 { display: inline-flex; align-items: center; gap: 6px; max-width: 190px; justify-self: start; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--border-strong); color: var(--text-2); font-size: 12px; white-space: nowrap; overflow: hidden; }
+      .chip2 > svg { flex: none; color: var(--muted); }
+      .chip2 .nm { min-width: 3ch; overflow: hidden; text-overflow: ellipsis; }
+
+      /* Icon cell, with room for a corner badge. */
+      .ic { position: relative; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
+      .ic svg { width: 15px; height: 15px; }
+      .ic.home { color: var(--link); }
+      .ic.trunk { color: var(--text); }
+      .ic.dim { color: var(--faint); }
+      /* Merged: three ways */
+      .ic.merged-color { color: #b48cff; }
+      .ic.merged-disc { background: #3a2a5c; color: #d2bcff; border-radius: 50%; }
+      .ic .badge { position: absolute; right: -3px; bottom: -2px; width: 11px; height: 11px; border-radius: 50%; background: #8b5cf6; color: #fff; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 2px #151922; }
+      .ic .badge svg { width: 8px; height: 8px; }
+      /* Server only / local only marks */
+      .srv-row .name { color: var(--text-2); }
+      .srv-row.dim .name { color: var(--muted); font-style: italic; }
+      .loc { display: inline-flex; color: var(--muted); }
+      .loc svg { width: 14px; height: 14px; }
+      .loc.warn { color: #f0c674; }
+      .pair { display: inline-flex; gap: 2px; }
+      .pair i { width: 6px; height: 10px; border-radius: 2px; border: 1px solid var(--muted); display: inline-block; }
+      .pair i.on { background: var(--text-2); border-color: var(--text-2); }
+      .ic.ring { box-shadow: inset 0 0 0 1.5px var(--faint); border-radius: 50%; }
+      .ic.dashed svg { stroke-dasharray: 2.5 2.5; }
+      .grp { padding: 10px 8px 4px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--faint); font-weight: 600; display: flex; gap: 8px; align-items: center; }
+      .grp .line { flex: 1; height: 1px; background: var(--border-soft); }
+    </style>
+  </head>
+  <body>
+    <h1 style="margin: 0 0 6px">Branch list: marks for here, server and merged</h1>
+    <p class="intro">
+      Already decided and shown here: the list is wider; the uncommitted-changes dot moved out of the folder chip to the left of the arrows, so it never sits next to the green
+      "Unreal Editor is open" dot; both dots are one size. Local branches are one group, newest first, whether or not they're open in a folder (the main folder's branch stays
+      on top); branches only on the server follow, always shown. Use the switches to compare the open questions. Hover a row for what its marks mean.
+    </p>
+    <div class="ctl">
+      <span>Here or on the server</span>
+      <div class="opts" id="loc">
+        <label><input type="radio" name="loc" value="cloud" checked>Cloud on server-only, amber arrow on never-pushed</label>
+        <label><input type="radio" name="loc" value="pair">Two small boxes: here · server</label>
+        <label><input type="radio" name="loc" value="icon">Branch icon dashed for server-only, ring for never-pushed</label>
+        <label><input type="radio" name="loc" value="dim">Server-only rows dimmed and italic, no icons</label>
+      </div>
+      <span>Merged into develop</span>
+      <div class="opts" id="mrg">
+        <label><input type="radio" name="mrg" value="color" checked>Purple branch icon</label>
+        <label><input type="radio" name="mrg" value="disc">Purple circle behind the icon</label>
+        <label><input type="radio" name="mrg" value="badge">Small purple check on the icon</label>
+      </div>
+      <span>Width</span>
+      <div class="opts" id="wid">
+        <label><input type="radio" name="wid" value="660">660</label>
+        <label><input type="radio" name="wid" value="720" checked>720</label>
+        <label><input type="radio" name="wid" value="780">780</label>
+      </div>
+    </div>
+    <div class="stage">
+      <div class="bp-list demo" id="list"></div>
+      <div class="legend" id="legend"></div>
+    </div>
+    <script>
+      const now = Math.floor(Date.now() / 1000);
+      const I = {
+        home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/></svg>',
+        branch: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="8" r="2"/><path d="M6 7v10M18 10c0 4-6 3-12 7"/></svg>',
+        trunk: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 3v18"/><circle cx="12" cy="8" r="2.2"/><circle cx="12" cy="16" r="2.2"/></svg>',
+        commit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.5"/><path d="M3 12h5.5M15.5 12H21"/></svg>',
+        folder: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+        homeS: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/></svg>',
+        wrench: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="#f0c674" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/></svg>',
+        cloud: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a4 4 0 0 1-.5-8A6 6 0 0 1 18 9a4.5 4.5 0 0 1-.5 9z"/></svg>',
+        up: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V6M6 11l6-6 6 6"/></svg>',
+        check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>',
+      };
+      const h = (d) => now - d * 3600;
+      // folder: chip; chg: uncommitted changes; ed: editor open; nc: not compiled
+      const local = [
+        { n: "feat/bp-migration", main: true, here: true, f: "main folder", chg: 3, up: 12, down: 4, t: h(15), local: true, server: true },
+        { n: "feat/rungoyle-walk", f: "rungoyle-walk", claude: true, chg: 38, ed: true, up: 3, down: 0, t: h(1), local: true, server: false },
+        { n: "wip/engine-docs", f: "engine-docs", claude: true, up: 11, down: 1, t: h(2), local: true, server: false },
+        { n: "feat/dev-hub-toml", f: "dev-hub-toml", nc: true, up: 0, down: 0, t: h(2.1), local: true, server: false, merged: true },
+        { n: "develop", base: true, up: 0, down: 1, t: h(0.5), local: true, server: true },
+        { n: "fix/door-hinge", up: 2, down: 0, t: h(3), local: true, server: true },
+        { n: "feat/merged-thing", up: 0, down: 3, t: h(25), local: true, server: false, merged: true },
+        { n: "feat/asset-locks", f: "lfs-lock-manager", claude: true, up: 4, down: 1, t: h(48), local: true, server: true, merged: true, why: "squash" },
+        { n: "feat/asset-naming-validator", f: "asset-naming-validator", claude: true, chg: 2, up: 5, down: 1, t: h(48.1), local: true, server: true },
+        { n: "fix/asset-naming-rules-link", f: "Marmortal-asset-naming-ci", nc: true, up: 1, down: 2, t: h(48.2), local: true, server: true },
+        { n: "commit f8ff3fa", f: "aggro-test-crash-bbf79c", claude: true, detached: true, t: h(72), local: true, server: false },
+        { n: "feat/inventory-ui", up: 7, down: 15, t: h(96), local: true, server: false },
+      ];
+      const server = [
+        { n: "feat/guardgoyle-ai", up: 4, down: 2, t: h(5), local: false, server: true },
+        { n: "feat/virpi-environment", up: 9, down: 0, t: h(30), local: false, server: true },
+        { n: "fix/boss-room-lights", up: 1, down: 6, t: h(80), local: false, server: true, merged: true },
+      ];
+      let LOC = "cloud", MRG = "color", W = 720;
+      const ago = (t) => { const m = Math.round((now - t) / 60); return m < 60 ? `${m}m` : m < 1440 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`; };
+      const ab = (x) => (x.up || x.down ? `<span class="bp-num"><span class="bp-ahead">↑${x.up}</span> <span class="bp-behind">↓${x.down}</span></span>` : "");
+
+      function iconCell(x) {
+        const kind = x.main ? "home" : x.base ? "trunk" : x.detached ? "commit" : "branch";
+        let cls = x.main ? "home" : x.base ? "trunk" : "";
+        let badge = "";
+        if (x.merged && !x.main && !x.base) {
+          if (MRG === "color") cls += " merged-color";
+          if (MRG === "disc") cls += " merged-disc";
+          if (MRG === "badge") badge = `<span class="badge">${I.check}</span>`;
+        }
+        if (LOC === "icon" && !x.main && !x.base && !x.detached) {
+          if (!x.local) cls += " dashed dim";
+          else if (!x.server) cls += " ring";
+        }
+        if (LOC === "dim" && !x.local) cls += " dim";
+        return `<span class="ic ${cls}">${I[kind]}${badge}</span>`;
+      }
+      function locMark(x) {
+        if (x.detached || x.base) return "";
+        if (LOC === "cloud") {
+          if (!x.local) return `<span class="loc" title="Only on the server">${I.cloud}</span>`;
+          // A merged branch has nothing to push, so it isn't flagged.
+          if (!x.server && !x.merged) return `<span class="loc warn" title="Only on this computer: never pushed">${I.up}</span>`;
+          return "";
+        }
+        if (LOC === "pair") return `<span class="pair" title="${x.local ? "here" : "not here"} · ${x.server ? "on the server" : "not on the server"}"><i class="${x.local ? "on" : ""}"></i><i class="${x.server ? "on" : ""}"></i></span>`;
+        return "";
+      }
+      function tip(x) {
+        const t = [];
+        if (x.main) t.push("The main folder's branch");
+        if (x.base) t.push("The team's base branch");
+        if (x.detached) t.push("No branch here: a single commit checked out");
+        if (x.merged) t.push(x.why === "squash" ? "Merged into develop (squashed): safe to delete here" : "Everything in it is on develop: safe to delete here");
+        if (!x.detached && !x.base) t.push(!x.local ? "Only on the server" : !x.server ? "Only on this computer, never pushed" : "Here and on the server");
+        if (x.chg) t.push(`${x.chg} uncommitted changes`);
+        if (x.ed) t.push("Unreal Editor is open from its folder");
+        if (x.nc) t.push("Its folder isn't compiled yet");
+        return t.join("\n");
+      }
+      function row(x) {
+        const chip = x.f ? `<span class="chip2">${x.main ? I.homeS : I.folder}<span class="nm">${x.f}</span>${x.ed ? '<span class="m-dot ed"></span>' : ""}${x.nc ? I.wrench : ""}</span>` : "<span></span>";
+        const tags = [x.base ? '<span class="bp-tag base">base</span>' : "", x.claude ? '<span class="bp-tag claude">Claude</span>' : ""].join("");
+        return `<div class="bp-item v2 ${x.here ? "cur" : ""} ${!x.local ? "srv-row" : ""} ${!x.local && LOC === "dim" ? "dim" : ""}" title="${tip(x)}">
+          ${iconCell(x)}
+          <span class="bp-t"><span class="ellipsis name ${x.f ? "strong" : ""}">${x.n}</span>${tags}</span>
+          ${chip}
+          <span class="meta">${locMark(x)}<span class="slot">${x.chg ? '<span class="m-dot chg"></span>' : ""}</span>${ab(x)}<span>${ago(x.t)}</span></span>
+        </div>`;
+      }
+      function render() {
+        document.documentElement.style.setProperty("--w", `${W}px`);
+        const sorted = [local[0], ...local.slice(1).sort((a, b) => b.t - a.t)];
+        document.getElementById("list").innerHTML =
+          `<div class="bp-head"><input class="bp-find" placeholder="Find a branch or folder"><button class="btn primary bp-new">New branch</button></div>` +
+          `<div class="bp-body" style="padding-top:6px">` +
+          sorted.map(row).join("") +
+          `<div class="grp">On the server<span class="line"></span></div>` +
+          server.map(row).join("") +
+          `</div>`;
+        const L = {
+          cloud: `<div class="row"><span class="loc">${I.cloud}</span> only on the server</div><div class="row"><span class="loc warn">${I.up}</span> only here, never pushed</div><div class="row">no mark: here and on the server</div>`,
+          pair: `<div class="row"><span class="pair"><i class="on"></i><i class="on"></i></span> here and on the server</div><div class="row"><span class="pair"><i class="on"></i><i></i></span> only here</div><div class="row"><span class="pair"><i></i><i class="on"></i></span> only on the server</div>`,
+          icon: `<div class="row"><span class="ic dashed dim">${I.branch}</span> dashed: only on the server</div><div class="row"><span class="ic ring">${I.branch}</span> ring: only here</div><div class="row"><span class="ic">${I.branch}</span> plain: both</div>`,
+          dim: `<div class="row">dimmed italic name, under "On the server": only there</div><div class="row">nothing marks never-pushed branches</div>`,
+        }[LOC];
+        document.getElementById("legend").innerHTML =
+          `<h3>Reading a row</h3>${L}<div class="row"><span class="m-dot chg"></span> uncommitted changes in its folder</div><div class="row"><span class="m-dot ed"></span> Unreal Editor is open there</div><div class="row">${I.wrench} folder not compiled</div>` +
+          `<h3 style="margin-top:12px">Merged</h3><div>feat/dev-hub-toml, feat/merged-thing, feat/asset-locks (squashed on GitHub) and fix/boss-room-lights are all in develop: nothing in them would be lost. A branch that got a new commit after its pull request merged is not marked.</div>`;
+      }
+      for (const [id, set] of [["loc", (v) => (LOC = v)], ["mrg", (v) => (MRG = v)], ["wid", (v) => (W = +v)]])
+        document.querySelectorAll(`#${id} input`).forEach((el) => el.addEventListener("change", () => (set(el.value), render())));
+      render();
+    </script>
+  </body>
+</html>
