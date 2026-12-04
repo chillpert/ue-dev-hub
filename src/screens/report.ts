@@ -179,7 +179,7 @@ export function reportScreen() {
       : "Compiled without errors, so it's off by default";
   return h(
     "main",
-    { class: "main narrow report-main" },
+    { class: "main report-main" },
     h(
       "header",
       { class: "page-head" },
@@ -197,8 +197,8 @@ export function reportScreen() {
             { class: "card col gap grow-3", onsubmit: (e: Event) => e.preventDefault() },
             field("Title", "title", 1, "What's wrong, in a few words", true),
             field("Steps to reproduce", "steps", 4, "1. Open ...\n2. ...\n3. ..."),
-            field("What happened", "happened", 3, "What you saw"),
-            field("What should happen", "expected", 3, "What you expected"),
+            field("What happened", "happened", 4, "What you saw"),
+            field("What should happen", "expected", 4, "What you expected"),
             r.media.length > 0 &&
               h(
                 "ul",

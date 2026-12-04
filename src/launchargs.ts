@@ -189,6 +189,16 @@ export function notFromPresets(args: string, active: string[]): string {
     .join(" ");
 }
 
+/// `args` without the flags a Shipping build ignores, like -trace.
+export function withoutShippingIgnored(args: string): string {
+  const devOnly = BUILT_IN.filter((p) => p.notInShipping).flatMap((p) => splitArgs(p.args).map((a) => parse(a).key));
+  return splitArgs(args)
+    .map(parse)
+    .filter((t) => !devOnly.includes(t.key))
+    .map(write)
+    .join(" ");
+}
+
 /// Flags in `args` that a Shipping build ignores.
 export function ignoredInShipping(args: string): string[] {
   const devOnly = BUILT_IN.filter((p) => p.notInShipping).flatMap((p) => splitArgs(p.args).map((a) => parse(a).key));

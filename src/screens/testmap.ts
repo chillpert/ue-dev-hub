@@ -4,7 +4,7 @@ import { jobView, startJob } from "../job";
 import { busy, busyLabel, current, rerender, store } from "../store";
 import { onEditorChange } from "./launch";
 import { confirmDialog, errorText, h, icon, modal, plural, toast } from "../ui";
-import { argsSummary, presetPicker } from "../launchargs";
+import { argsSummary, presetPicker, withoutShippingIgnored } from "../launchargs";
 
 const t = {
   info: null as TestMapInfo | null,
@@ -140,11 +140,20 @@ function renameRun(run: TestRun) {
 
 // ---------- Launch settings of saved runs ----------
 
+/// The parameters a new run starts with: the team's, without what a Shipping build ignores
+/// (like -trace), until the person changes them.
+function newRunArgs(): string {
+  const team = store.project!.launchArgs;
+  return t.args ?? (t.buildType === "Shipping" ? withoutShippingIgnored(team) : team);
+}
+
+/// What a saved run plays with: a Shipping run never gets flags it ignores.
+const runArgs = (r: TestRun) => (r.buildType === "Shipping" ? withoutShippingIgnored(r.launchArgs) : r.launchArgs);
+
 /// Launch parameters used elsewhere on this screen, to copy instead of typing them again:
 /// the ones for new runs, then each saved run's. The same parameters are listed once.
 function argSources(except?: string): { label: string; args: string }[] {
-  const p = store.project!;
-  const all = [{ label: "New runs", args: (t.args ?? p.launchArgs).trim() }, ...(t.info?.runs ?? []).filter((r) => r.id !== except).map((r) => ({ label: r.name, args: r.launchArgs.trim() }))];
+  const all = [{ label: "New runs", args: newRunArgs().trim() }, ...(t.info?.runs ?? []).filter((r) => r.id !== except).map((r) => ({ label: r.name, args: runArgs(r).trim() }))];
   return all.filter((x, i) => all.findIndex((y) => y.args === x.args) === i);
 }
 
@@ -175,7 +184,7 @@ function launchSettings(run: TestRun) {
   const others = (t.info?.runs ?? []).filter((r) => r.id !== run.id);
   const sources = argSources(run.id);
   const shipping = run.buildType === "Shipping";
-  let value = run.launchArgs;
+  let value = runArgs(run);
   const also = new Set<string>();
   modal<"save" | "play" | null>((close) => {
     const body = h("div", { class: "col gap-s" });
@@ -238,7 +247,7 @@ function launchSettings(run: TestRun) {
                       "span",
                       { class: "col min0" },
                       h("span", { class: "ellipsis" }, r.name),
-                      h("span", { class: "muted small mono ellipsis", title: r.launchArgs }, r.launchArgs ? `Now: ${shorten(r.launchArgs)}` : "Now: no parameters"),
+                      h("span", { class: "muted small mono ellipsis", title: runArgs(r) }, runArgs(r) ? `Now: ${shorten(runArgs(r))}` : "Now: no parameters"),
                     ),
                   ),
                 ),
@@ -315,7 +324,7 @@ function runsCard() {
               { class: "muted small ellipsis" },
               [r.map.split("/").pop(), r.buildType, r.bakeQuality ? `${r.bakeQuality} bake` : "no bake", r.commit && `${r.branch} ${r.commit}`, when(r.createdMs), size(r.size)].filter(Boolean).join(" · "),
             ),
-            h("span", { class: "muted small ellipsis", title: r.launchArgs }, r.launchArgs ? h("span", { class: "mono" }, r.launchArgs) : "No launch parameters"),
+            h("span", { class: "muted small ellipsis", title: runArgs(r) }, runArgs(r) ? h("span", { class: "mono" }, runArgs(r)) : "No launch parameters"),
           ),
           h("button", { class: "btn primary small", onclick: () => runAction(() => api.playTestRun(r.id), false) }, icon("launch", 14, 'fill="currentColor" stroke="none"'), "Play"),
           h("button", { class: "btn small", onclick: () => launchSettings(r) }, icon("settings", 14), "Launch settings"),
@@ -507,7 +516,7 @@ export function testMapScreen() {
               h(
                 "div",
                 { class: "col gap-s" },
-                copyFrom(argSources().slice(1), t.args ?? p.launchArgs, (v) => {
+                copyFrom(argSources().slice(1), newRunArgs(), (v) => {
                   t.args = v;
                   rerender();
                 }),
@@ -515,12 +524,12 @@ export function testMapScreen() {
                   class: "mono small",
                   rows: 3,
                   "aria-label": "Launch parameters",
-                  value: t.args ?? p.launchArgs,
+                  value: newRunArgs(),
                   oninput: (e: Event) => (t.args = (e.target as HTMLTextAreaElement).value),
                   onchange: rerender,
                 }),
-                presetPicker({ value: t.args ?? p.launchArgs, set: (v) => (t.args = v), team: p.launchPresets, shipping: t.buildType === "Shipping", noMaps: true, rerender }),
-                argsSummary(t.args ?? p.launchArgs, "The run starts", t.buildType === "Shipping"),
+                presetPicker({ value: newRunArgs(), set: (v) => (t.args = v), team: p.launchPresets, shipping: t.buildType === "Shipping", noMaps: true, rerender }),
+                argsSummary(newRunArgs(), "The run starts", t.buildType === "Shipping"),
               ),
             ),
             h(
@@ -535,7 +544,7 @@ export function testMapScreen() {
                       buildType: t.buildType,
                       name: t.name,
                       bakeQuality: t.bake ? t.quality : null,
-                      launchArgs: t.args ?? p.launchArgs,
+                      launchArgs: newRunArgs(),
                       commandlets: commandlets(),
                     }),
                   ),

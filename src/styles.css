@@ -213,35 +213,62 @@ a:hover {
   gap: 22px;
 }
 
-/* Screens made of cards and forms (Setup, Tools, Package, Report): one column in the middle of
-   the window. A two-part page (form and summary) stacks its parts in it. */
+/* Screens made of cards (Setup, Tools): one column in the middle of the window. */
 .main.narrow > * {
   width: 100%;
   max-width: 920px;
   margin-inline: auto;
 }
-.main.narrow > .split {
-  flex-direction: column;
-  align-items: stretch;
-}
-.main.narrow > .split > * {
-  flex: none;
-  width: 100%;
-}
-.main.narrow > .split > .sticky {
-  position: static;
-}
-/* Screens whose parts sit side by side (Test a map, Launch, Builds): as wide as they need, then
-   centred, so nothing drifts to the far edge of a big window. */
+/* Screens whose parts sit side by side (Test a map, Package, Builds): as wide as they need,
+   then centred, so nothing drifts to the far edge of a big window. Launch only stops on a very
+   big one. */
 .main.capped > * {
   width: 100%;
   max-width: 1200px;
   margin-inline: auto;
 }
+.main.capped.wide > * {
+  max-width: 1500px;
+}
 .home-main > * {
   width: 100%;
-  max-width: 1500px;
+  max-width: 2400px;
   margin-inline: auto;
+}
+/* Package: on a wide window "What will happen" sits beside the settings and stays in view while
+   they scroll, like the launch parameters on Builds. */
+@media (min-width: 1100px) {
+  .package-main > .split {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(340px, 34%);
+    align-items: start;
+  }
+  .package-main > .split > .sticky {
+    position: sticky;
+    top: 0;
+    max-height: calc(100vh - 64px);
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+}
+/* Report a problem: on a big enough window the form fills it, and the boxes share the height
+   instead of leaving it empty below. What's attached stays beside it. */
+@media (min-height: 700px) and (min-width: 1000px) {
+  .report-main > .split {
+    flex: 1 1 auto;
+    align-items: stretch;
+  }
+  .report-main > .split > .card.sticky {
+    align-self: flex-start;
+  }
+  .report-main > .split > form .field.grows {
+    flex: var(--grow, 3) 1 0;
+    min-height: 96px;
+  }
+  .report-main > .split > form .field.grows textarea {
+    flex: 1;
+    resize: none;
+  }
 }
 
 .welcome {

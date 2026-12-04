@@ -186,7 +186,6 @@ function mapsSection() {
       ),
     ),
     ...bakeMapPicker(info.maps, info.qualities, form, rerender),
-    h("p", { class: "muted small" }, "Changed is a guess: it compares each map's own .umap files with your last bake on this computer. Baked maps stay modified in your working copy."),
   );
 }
 
@@ -197,7 +196,7 @@ function commandletsSection() {
   return h(
     "section",
     { class: "card", "aria-labelledby": "commandlets" },
-    h("div", { class: "col gap-xs" }, h("h2", { id: "commandlets" }, "Before cooking"), h("span", { class: "muted small" }, "Editor commandlets from ue-dev-hub.toml. They run without a window after the lighting bake. What you untick stays unticked for your next build.")),
+    h("h2", { id: "commandlets" }, "Before cooking"),
     ...list.map((c) =>
       h(
         "label",
@@ -350,7 +349,7 @@ export function packageScreen() {
   const info = form.info;
   return h(
     "main",
-    { class: "main narrow" },
+    { class: "main capped wide package-main" },
     h(
       "header",
       { class: "page-head" },
