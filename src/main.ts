@@ -1,7 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { api, type DownloadSnapshot, type JobSnapshot, type Progress } from "./api";
 import { appendJobLine, onJobEvent, refreshJob } from "./job";
-import { go, onEnter, onEnterAddon, onLeaveLaunch, setAddonNavItems, setProjectHandlers, sidebar, toggleSidebar } from "./nav";
+import { go, onEnter, onEnterAddon, onLeaveLaunch, setAddonNavItems, setProjectHandlers, setSettingsDialog, sidebar, toggleSidebar } from "./nav";
 import { startDeepLinks } from "./deeplinks";
 import { branchPalette, onFolderChanged, resetPicker } from "./branches";
 import { addonCover, addonLog, addonNavItems, addonScreen, enterAddon, installDefaults, projectChangedAddons, refreshAddons, resetAddons } from "./addons";
@@ -16,7 +16,7 @@ import { appendLaunchLine, cancelCountdown, chooseProjectFolder, isLaunching, la
 import { loadPackage, packageScreen, resetPackage } from "./screens/package";
 import { buildsScreen, loadBuilds, onBuildDownloaded, resetBuilds, setDownloads } from "./screens/builds";
 import { loadReport, reportScreen, resetReport } from "./screens/report";
-import { loadSettings, settingsScreen } from "./screens/settings";
+import { closeSettings, openSettingsDialog, redrawSettings } from "./screens/settings";
 import { runChecks, setReloadProject, setupScreen } from "./screens/setup";
 import { loadTestMap, resetTestMap, testMapScreen } from "./screens/testmap";
 import { loadTools, resetTools, toolsScreen } from "./screens/tools";
@@ -138,6 +138,7 @@ function render() {
   const focus = focusedField();
   if (!store.project) {
     app.replaceChildren(welcome());
+    redrawSettings();
     restoreFocus(focus);
     syncWeb();
     return;
@@ -150,7 +151,6 @@ function render() {
     report: reportScreen,
     tools: toolsScreen,
     setup: setupScreen,
-    settings: settingsScreen,
   };
   const view = store.screen.startsWith("addon:") ? addonScreen(store.screen) : builtinScreen(screens[store.screen as BuiltinScreen]);
   if (view.matches(".main.narrow:not(.builds-page)")) view.replaceChildren(cardColumns([...view.childNodes]));
@@ -159,6 +159,7 @@ function render() {
   app.replaceChildren(h("div", { class: "shell" }, sidebar(), cover ? h("div", { class: "page-area" }, view, cover) : view, branchPalette()));
   const next = document.querySelector(".main");
   if (next) next.scrollTop = scroll;
+  redrawSettings();
   restoreScrolls(lists);
   restoreOutputs();
   restoreFocus(focus);
@@ -261,7 +262,6 @@ function enterCurrent() {
     test: loadTestMap,
     report: loadReport,
     tools: loadTools,
-    settings: loadSettings,
     launch: () => loadHome(false),
   };
   if (store.screen.startsWith("addon:")) enterAddon(store.screen);
@@ -317,7 +317,7 @@ onEnter("builds", loadBuilds);
 onEnter("test", loadTestMap);
 onEnter("report", loadReport);
 onEnter("tools", loadTools);
-onEnter("settings", loadSettings);
+setSettingsDialog(openSettingsDialog, closeSettings);
 onEnter("setup", runChecks);
 onEnter("launch", () => loadHome(false));
 

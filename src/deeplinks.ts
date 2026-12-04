@@ -10,14 +10,14 @@
 // anything.
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { go } from "./nav";
+import { go, openSettings } from "./nav";
 import { openLinkHere, routeAddonLink } from "./links";
 import { screenOf } from "./addons";
 import { focusBuild } from "./screens/builds";
 import { store, type BuiltinScreen } from "./store";
 import { toast } from "./ui";
 
-const SCREENS: BuiltinScreen[] = ["launch", "package", "builds", "test", "report", "tools", "settings"];
+const SCREENS: BuiltinScreen[] = ["launch", "package", "builds", "test", "report", "tools"];
 
 /// The parts of a link: `uedevhub://build/x` has host "build" and path "x".
 function parts(link: string): { host: string; path: string[]; params: URLSearchParams } | null {
@@ -44,6 +44,7 @@ export async function openDeepLink(link: string) {
       return p.path[0] ? focusBuild(p.path.join("/")) : go("builds");
     case "screen": {
       const s = (p.path[0] ?? "").toLowerCase() as BuiltinScreen;
+      if ((s as string) === "settings") return openSettings();
       return SCREENS.includes(s) ? go(s) : unknown();
     }
     case "open": {

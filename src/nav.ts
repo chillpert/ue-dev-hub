@@ -21,6 +21,17 @@ export function onEnterAddon(fn: (screen: Screen) => void) {
   enterAddon = fn;
 }
 
+// Settings is a dialog over the page you're on, not a page of its own.
+let settingsDialog = { open: () => {}, close: () => {} };
+export function setSettingsDialog(open: () => void, close: () => void) {
+  settingsDialog = { open, close };
+}
+
+/// Opens Settings over the screen you're on; closing it leaves you there.
+export function openSettings() {
+  settingsDialog.open();
+}
+
 let addonItems: () => { screen: Screen; icon: string; label: string }[] = () => [];
 export function setAddonNavItems(fn: typeof addonItems) {
   addonItems = fn;
@@ -113,6 +124,7 @@ export async function saveSidebar(items: SidebarItem[] | null) {
 }
 
 export function go(screen: Screen) {
+  settingsDialog.close();
   if (screen !== "launch") leaveLaunch();
   store.screen = screen;
   store.swapperOpen = false;
@@ -351,7 +363,22 @@ export function sidebar() {
         h("span", { class: "dot-wrap" }, h("span", { class: `dot ${store.checking ? "" : problems > 0 ? "error" : "ok"}` })),
         h("span", { class: "grow nav-label" }, setupText),
       ),
-      navItem("settings", "settings", "Settings"),
+      h(
+        "a",
+        {
+          href: "#",
+          class: "nav",
+          "aria-label": "Settings",
+          "aria-haspopup": "dialog",
+          title: collapsed ? "Settings" : undefined,
+          onclick: (e: Event) => {
+            e.preventDefault();
+            openSettings();
+          },
+        },
+        icon("settings", 18),
+        h("span", { class: "grow nav-label" }, "Settings"),
+      ),
       h(
         "button",
         {

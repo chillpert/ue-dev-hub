@@ -1274,6 +1274,35 @@ details textarea {
   width: min(620px, 100%);
 }
 
+/* Settings: a big dialog over the page, its sections in one scrolling column. */
+.modal.settings-dialog {
+  width: min(880px, 100%);
+  height: calc(100vh - 48px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+}
+.settings-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 22px 24px 18px;
+  border-bottom: 1px solid var(--border-soft);
+}
+.settings-head h1 {
+  margin: 0;
+}
+.settings-dialog .settings-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 22px 24px 28px;
+  gap: 22px;
+}
+
 .commits {
   margin: 0;
   padding-left: 18px;
