@@ -213,13 +213,11 @@ a:hover {
   gap: 22px;
 }
 
+/* Screens made of cards (Setup, Tools, ...): one column in the middle of the window. */
 .main.narrow > * {
+  width: 100%;
   max-width: 920px;
-}
-.page-cards {
-  display: flex;
-  flex-direction: column;
-  gap: 22px;
+  margin-inline: auto;
 }
 
 .welcome {
@@ -2139,26 +2137,6 @@ textarea.invalid {
   }
 }
 
-/* Screens made of cards (Settings, Setup, Tools): on a wide window the cards flow into two
-   columns instead of one long, narrow one. Builds has its own layout. */
-@media (min-width: 1600px) {
-  /* Masonry: each card takes as many 1px rows as it is tall plus the gap (set from main.ts),
-     and grid placement then drops the next card into whichever column ends higher. */
-  .main.narrow > .page-cards {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    grid-auto-rows: 1px;
-    gap: 0 22px;
-    max-width: none;
-  }
-  .page-cards > * {
-    align-self: start;
-  }
-  .page-cards > :is(.page-head, .banner, header) {
-    grid-column: 1 / -1;
-  }
-}
-
 /* ---------- Home: Launch on the left with your branch below it, what's new on the right ---------- */
 
 .home-grid {
@@ -2376,6 +2354,12 @@ textarea.invalid {
   }
   .card.launch.home-fill .home-log[open] {
     flex: 1 1 0;
+  }
+  .card.launch.home-fill .home-log[open] .output-wrap {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
   }
   .card.launch.home-fill .home-log[open] .output {
     flex: 1;
@@ -2763,6 +2747,12 @@ textarea.invalid {
 .bp-form { display: grid; grid-template-columns: max-content 1fr; gap: 10px 14px; align-items: center; font-size: 13.5px; }
 .bp-chip { font: 12px var(--mono); padding: 2px 9px; border-radius: 999px; border: 1px solid var(--border-strong); background: none; color: var(--text-2); cursor: pointer; }
 .bp-explain { display: flex; gap: 10px; padding: 10px 12px; border-radius: 10px; background: var(--sunken); color: var(--text-2); font-size: 12.5px; line-height: 1.5; }
+.bp-progress { display: flex; flex-direction: column; gap: 6px; }
+.bp-progress[hidden] { display: none; }
+.bp-bar { width: 100%; height: 6px; border-radius: 3px; background: var(--sunken); overflow: hidden; }
+.bp-fill { height: 100%; width: 0; background: var(--accent); transition: width 0.2s; }
+.bp-details summary { cursor: pointer; }
+.bp-log { margin: 8px 0 0; max-height: 260px; overflow: auto; padding: 10px 12px; border-radius: 8px; background: #0b0d11; border: 1px solid #232834; color: #b9c2d0; font: 11.5px/1.5 var(--mono); white-space: pre-wrap; word-break: break-word; }
 .bp-form[hidden] { display: none; }
 
 /* A commit the server doesn't have yet, on the Launch screen's Your commits. */

@@ -3,7 +3,7 @@ import { api, type DownloadSnapshot, type JobSnapshot, type Progress } from "./a
 import { appendJobLine, onJobEvent, refreshJob } from "./job";
 import { go, onEnter, onEnterAddon, onLeaveLaunch, setAddonNavItems, setProjectHandlers, sidebar, toggleSidebar } from "./nav";
 import { startDeepLinks } from "./deeplinks";
-import { branchPalette, onFolderChanged, resetPicker } from "./branches";
+import { branchPalette, onFolderChanged, resetPicker, workLog } from "./branches";
 import { addonCover, addonLog, addonNavItems, addonScreen, enterAddon, installDefaults, projectChangedAddons, refreshAddons, resetAddons } from "./addons";
 import { busy, current, jobRunning, renderNow, setRenderer, store, type BuiltinScreen } from "./store";
 import { errorText, h, setPlatform, toast } from "./ui";
@@ -114,23 +114,6 @@ function builtinScreen(draw: (() => HTMLElement) | undefined): HTMLElement {
   }
 }
 
-/// Card pages go into two columns on a wide window (styles.css), each card into whichever column
-/// is shorter. Every card spans as many 1px grid rows as it is tall plus the gap, kept up to date
-/// as cards change size; on a narrow window the spans do nothing.
-let cardSizes: ResizeObserver | null = null;
-function cardColumns(cards: Node[]) {
-  cardSizes?.disconnect();
-  const box = h("div", { class: "page-cards" }, ...cards);
-  cardSizes = new ResizeObserver((entries) => {
-    for (const e of entries) {
-      const height = e.borderBoxSize[0]?.blockSize ?? e.contentRect.height;
-      (e.target as HTMLElement).style.gridRowEnd = `span ${Math.ceil(height) + 22}`;
-    }
-  });
-  for (const card of box.children) cardSizes.observe(card);
-  return box;
-}
-
 function render() {
   const main = document.querySelector(".main");
   const scroll = main?.scrollTop ?? 0;
@@ -153,7 +136,6 @@ function render() {
     settings: settingsScreen,
   };
   const view = store.screen.startsWith("addon:") ? addonScreen(store.screen) : builtinScreen(screens[store.screen as BuiltinScreen]);
-  if (view.matches(".main.narrow:not(.builds-page)")) view.replaceChildren(cardColumns([...view.childNodes]));
   // Built after the page, which may have just added or removed its cover.
   const cover = store.screen.startsWith("addon:") ? addonCover(store.screen) : null;
   app.replaceChildren(h("div", { class: "shell" }, sidebar(), cover ? h("div", { class: "page-area" }, view, cover) : view, branchPalette()));
@@ -333,6 +315,7 @@ window.addEventListener("unhandledrejection", (e) => {
 listen<{ id?: string; level: string; text: string }[]>("log-lines", (e) => {
   for (const line of e.payload) {
     if (line.id) addonLog(line.id, line.level, line.text);
+    else if (workLog(line.level, line.text)) continue;
     else if (isLaunching()) appendLaunchLine(line.level, line.text);
     else if (jobRunning()) appendJobLine(line.level, line.text);
     else appendLaunchLine(line.level, line.text);

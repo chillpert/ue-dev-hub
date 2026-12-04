@@ -12,13 +12,17 @@ use super::git::{
     READ_ONLY, checked_out_elsewhere, git, git_ok, native_path, read, repo_busy, same_dir,
     update_submodules, worktrees,
 };
-use super::{Branch, DeleteCheck, Folder};
+use super::{Branch, DeleteCheck, DeletedBranch, Folder};
 use crate::log::Log;
 use crate::proc;
 use crate::project::{self, Project};
 use std::path::{Path, PathBuf};
 
 const DELETED: &str = "refs/ue-dev-hub/deleted";
+/// Deleted branches kept to bring back; older copies go.
+const KEEP_DELETED: usize = 50;
+/// How the time a copy was kept is written in its ref.
+const STAMP: &str = "%Y%m%d-%H%M%S%3f";
 
 fn lines(p: &Project, args: &[&str]) -> Vec<String> {
     read(p, args)
@@ -197,7 +201,7 @@ pub fn branches(log: &Log, p: &Project, fetch: bool) -> Result<Vec<Branch>, Stri
     }
     let base = base_ref(p);
     let format = format!(
-        "%(refname)%09%(ahead-behind:{base})%09%(committerdate:unix)%09%(contents:subject)"
+        "%(refname)%09%(ahead-behind:{base})%09%(committerdate:unix)%09%(upstream:track)%09%(contents:subject)"
     );
     let rows = lines(
         p,
@@ -210,8 +214,8 @@ pub fn branches(log: &Log, p: &Project, fetch: bool) -> Result<Vec<Branch>, Stri
     );
     let mut out: Vec<Branch> = vec![];
     for row in rows {
-        let f: Vec<&str> = row.splitn(4, '\t').collect();
-        if f.len() < 4 {
+        let f: Vec<&str> = row.splitn(5, '\t').collect();
+        if f.len() < 5 {
             continue;
         }
         let (name, local) = if let Some(n) = f[0].strip_prefix("refs/heads/") {
@@ -229,11 +233,12 @@ pub fn branches(log: &Log, p: &Project, fetch: bool) -> Result<Vec<Branch>, Stri
             .map(|(a, b)| (a.parse().unwrap_or(0), b.parse().unwrap_or(0)))
             .unwrap_or((0, 0));
         let time = f[2].parse().unwrap_or(0);
+        let gone = local && f[3].contains("gone");
         if let Some(b) = out.iter_mut().find(|b| b.name == name) {
             if local {
                 // The local copy is what the person works on; it decides the numbers.
-                (b.local, b.ahead, b.behind, b.time) = (true, ahead, behind, time);
-                b.subject = f[3].to_string();
+                (b.local, b.ahead, b.behind, b.time, b.gone) = (true, ahead, behind, time, gone);
+                b.subject = f[4].to_string();
             } else {
                 b.on_server = true;
             }
@@ -246,7 +251,8 @@ pub fn branches(log: &Log, p: &Project, fetch: bool) -> Result<Vec<Branch>, Stri
             ahead,
             behind,
             time,
-            subject: f[3].to_string(),
+            gone,
+            subject: f[4].to_string(),
         });
     }
     out.sort_by_key(|b| std::cmp::Reverse(b.time));
@@ -289,8 +295,10 @@ fn lfs_fetch(log: &Log, p: &Project, rev: &str) -> Result<(), String> {
     if read(p, &["lfs", "version"]).is_none() {
         return Ok(());
     }
+    log.info("Downloading the art and audio files it needs (Git LFS)");
     let mut cmd = proc::command("git");
     cmd.args(["lfs", "fetch", "origin", rev])
+        .env("GIT_LFS_FORCE_PROGRESS", "1")
         .current_dir(&p.root);
     let (ok, said) = proc::stream(log, cmd, None, |_| true)?;
     if !ok {
@@ -331,10 +339,21 @@ pub fn switch_branch(
     if !local && !ref_exists(p, &server) {
         return Err(format!("There's no branch called {name}."));
     }
-    if uncommitted(p) {
-        let Some(label) = stash.map(str::trim).filter(|s| !s.is_empty()) else {
-            return Err("This folder has uncommitted changes. Stash them or open the branch in a new folder.".into());
-        };
+    let label = stash.map(str::trim).filter(|s| !s.is_empty());
+    let changes = uncommitted(p);
+    if changes && label.is_none() {
+        return Err("This folder has uncommitted changes. Stash them or open the branch in a new folder.".into());
+    }
+    // Before anything changes here, so cancelling it leaves the folder as it was.
+    lfs_fetch(log, p, if local { name } else { &server })?;
+    log.check_cancel()?;
+    // From here on files change: a cancel now would leave the folder half switched.
+    let log = &Log {
+        job: None,
+        ..log.clone()
+    };
+    if changes && let Some(label) = label {
+        log.info(format!("Setting your uncommitted changes aside as \"{label}\""));
         git_ok(
             log,
             p,
@@ -342,7 +361,7 @@ pub fn switch_branch(
             "Couldn't stash your changes. Nothing was switched.",
         )?;
     }
-    lfs_fetch(log, p, if local { name } else { &server })?;
+    log.info(format!("Switching the files to {name}"));
     let args: Vec<&str> = if local {
         vec!["switch", name]
     } else {
@@ -418,7 +437,8 @@ pub fn add_folder(
     let local = ref_exists(p, &format!("refs/heads/{branch}"));
     let server = format!("refs/remotes/origin/{branch}");
     let start;
-    let mut args = vec!["worktree", "add"];
+    // Without the checkout: it runs after, with its progress shown.
+    let mut args = vec!["worktree", "add", "--no-checkout"];
     match new_from {
         Some(from) => {
             if local {
@@ -441,29 +461,53 @@ pub fn add_folder(
         None => return Err(format!("There's no branch called {branch}.")),
     }
     lfs_fetch(log, p, &start)?;
-    // The checkout downloads nothing more and may write many files: no time limit, progress shown.
-    let mut cmd = proc::command("git");
-    cmd.args(&args).current_dir(&p.root);
-    let (ok, said) = proc::stream(log, cmd, None, |_| true)?;
-    if !ok {
-        let tail: Vec<&str> = said
-            .iter()
-            .rev()
-            .take(6)
-            .rev()
-            .map(String::as_str)
-            .collect();
-        return Err(format!(
-            "Couldn't make the folder.\n\nGit said:\n{}",
-            tail.join("\n")
-        ));
+    log.check_cancel()?;
+    let made_branch = !local;
+    let result = (|| {
+        log.info(format!("Making the folder {}", top.display()));
+        let mut cmd = proc::command("git");
+        cmd.args(&args).current_dir(&p.root);
+        let (ok, said) = proc::stream(log, cmd, None, |_| true)?;
+        if !ok {
+            return Err(git_said("Couldn't make the folder.", &said));
+        }
+        // The checkout downloads nothing more and may write many files: no time limit.
+        log.info(format!("Writing {branch}'s files into it"));
+        let mut cmd = proc::command("git");
+        cmd.args(["checkout", "--progress", "--force"]).current_dir(top);
+        let (ok, said) = proc::stream(log, cmd, None, |_| true)?;
+        if !ok {
+            return Err(git_said("Couldn't write the files into the new folder.", &said));
+        }
+        let root = top.join(&inside);
+        let new = Project::load(&root)?;
+        log.info("Updating nested repositories (submodules)");
+        for warning in update_submodules(log, &new) {
+            log.info(warning);
+        }
+        Ok(root)
+    })();
+    if result.is_err() {
+        // Cancelled or failed halfway: take back what was made, so it can simply be tried again.
+        let quiet = Log::default();
+        let _ = git(&quiet, p, &["worktree", "remove", "--force", &path]);
+        let _ = std::fs::remove_dir_all(top);
+        let _ = git(&quiet, p, &["worktree", "prune"]);
+        if made_branch {
+            let _ = git(&quiet, p, &["branch", "-D", branch]);
+        }
     }
-    let root = top.join(inside);
-    let new = Project::load(&root)?;
-    for warning in update_submodules(log, &new) {
-        log.info(warning);
-    }
-    Ok(root)
+    result
+}
+
+fn git_said(what: &str, said: &[String]) -> String {
+    let kept: Vec<&str> = said
+        .iter()
+        .filter(|l| !l.contains('%'))
+        .map(String::as_str)
+        .collect();
+    let tail = &kept[kept.len().saturating_sub(6)..];
+    format!("{what}\n\nGit said:\n{}", tail.join("\n"))
 }
 
 /// Removes the folder whose project is at `root`, never the main one. Its branch stays; a
@@ -503,20 +547,188 @@ pub fn remove_folder(log: &Log, p: &Project, root: &Path, force: bool) -> Result
     Ok(())
 }
 
-/// Saves a commit under refs/ue-dev-hub/deleted/, so it can be brought back.
+/// Saves a commit under refs/ue-dev-hub/deleted/<when>/<branch>, so it can be brought back.
+/// Only the newest copies are kept.
 fn back_up(log: &Log, p: &Project, name: &str, sha: &str) -> Result<(), String> {
-    let id = format!(
-        "{DELETED}/{}/{}",
-        name.replace(['/', '\\'], "-"),
-        chrono::Local::now().format("%Y%m%d-%H%M%S%3f")
-    );
+    let id = format!("{DELETED}/{}/{name}", chrono::Local::now().format(STAMP));
     git_ok(
         log,
         p,
         &["update-ref", &id, sha],
         "Couldn't keep a copy, so nothing was deleted.",
     )?;
+    for old in deleted_branches(p).iter().skip(KEEP_DELETED) {
+        let _ = git(log, p, &["update-ref", "-d", &old.id]);
+    }
     Ok(())
+}
+
+/// The kept copies of deleted branches (and of removed folders' commits), newest first.
+pub fn deleted_branches(p: &Project) -> Vec<DeletedBranch> {
+    // Copies the Git addon kept name the branch in its own list; their refs spell "/" as "-".
+    let addon_names: std::collections::HashMap<String, String> = read(p, &["rev-parse", "--path-format=absolute", "--git-common-dir"])
+        .map(|d| native_path(&d).join("ue-dev-hub").join("deleted-branches.json"))
+        .and_then(|f| std::fs::read_to_string(f).ok())
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .and_then(|v| {
+            v.as_object().map(|o| {
+                o.iter()
+                    .filter_map(|(id, d)| Some((id.clone(), d.get("name")?.as_str()?.to_string())))
+                    .collect()
+            })
+        })
+        .unwrap_or_default();
+    let rows = lines(
+        p,
+        &[
+            "for-each-ref",
+            "--format=%(refname)%09%(objectname:short)%09%(contents:subject)",
+            DELETED,
+        ],
+    );
+    let mut out: Vec<DeletedBranch> = rows
+        .iter()
+        .filter_map(|row| {
+            let f: Vec<&str> = row.splitn(3, '\t').collect();
+            let id = f.first()?.to_string();
+            let rest = id.strip_prefix(DELETED)?.strip_prefix('/')?;
+            let (first, tail) = rest.split_once('/')?;
+            let when = |s: &str| {
+                chrono::NaiveDateTime::parse_from_str(s, STAMP)
+                    .ok()
+                    .and_then(|t| t.and_local_timezone(chrono::Local).single())
+                    .map(|t| t.timestamp())
+            };
+            // refs/ue-dev-hub/deleted/<when>/<branch>, or the older <branch>/<when>.
+            let (name, time) = match when(first) {
+                Some(t) => (tail.to_string(), t),
+                None => (
+                    addon_names.get(&id).cloned().unwrap_or_else(|| first.to_string()),
+                    when(tail).unwrap_or(0),
+                ),
+            };
+            Some(DeletedBranch {
+                commit: f.get(1).unwrap_or(&"").to_string(),
+                subject: f.get(2).unwrap_or(&"").to_string(),
+                id,
+                name,
+                time,
+            })
+        })
+        .collect();
+    out.sort_by_key(|d| std::cmp::Reverse(d.time));
+    out
+}
+
+/// Brings a deleted branch back on this computer, under its old name or, when that's taken,
+/// with "-restored". Returns the name.
+pub fn restore_branch(log: &Log, p: &Project, id: &str) -> Result<String, String> {
+    let d = deleted_branches(p)
+        .into_iter()
+        .find(|d| d.id == id)
+        .ok_or("That copy isn't kept anymore.")?;
+    let wanted = d.name.strip_prefix("detached-").map_or(d.name.as_str(), |_| "restored");
+    let mut name = wanted.to_string();
+    let mut n = 1;
+    while ref_exists(p, &format!("refs/heads/{name}")) || valid_name(p, &name).is_err() {
+        name = if n == 1 { format!("{wanted}-restored") } else { format!("{wanted}-restored-{n}") };
+        n += 1;
+        if n > 50 {
+            return Err("Couldn't find a free name to bring it back under.".into());
+        }
+    }
+    git_ok(
+        log,
+        p,
+        &["branch", &name, id],
+        "Couldn't bring the branch back.",
+    )?;
+    let _ = git(log, p, &["update-ref", "-d", id]);
+    Ok(name)
+}
+
+/// Renames the local branch `old` to `new`, also when it's open in another folder. The server
+/// isn't touched: the next push puts it there under the new name. Returns whether the old name
+/// is still on the server.
+pub fn rename_branch(log: &Log, p: &Project, old: &str, new: &str) -> Result<bool, String> {
+    let new = new.trim();
+    valid_name(p, new)?;
+    refuse_if_busy(p)?;
+    let base = p.default_branch();
+    if old == base {
+        return Err(format!("{base} is the team's base branch, so it can't be renamed."));
+    }
+    if new == base {
+        return Err(format!("{base} is the team's base branch. Pick another name."));
+    }
+    if new == old {
+        return Err("That's its name already.".into());
+    }
+    if !ref_exists(p, &format!("refs/heads/{old}")) {
+        return Err(format!("There's no branch called {old} on this computer."));
+    }
+    // Names differing only in case clash on Windows.
+    let taken = lines(p, &["for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads"])
+        .into_iter()
+        .any(|b| b.eq_ignore_ascii_case(new) && b != old);
+    if taken {
+        return Err(format!("There's already a branch called {new}."));
+    }
+    // Pushing under someone else's branch name would put your work on their branch.
+    if !new.eq_ignore_ascii_case(old) && ref_exists(p, &format!("refs/remotes/origin/{new}")) {
+        return Err(format!(
+            "There's a branch called {new} on the server already. Pick another name."
+        ));
+    }
+    let old_on_server = ref_exists(p, &format!("refs/remotes/origin/{old}"));
+    git_ok(
+        log,
+        p,
+        &["branch", "-m", old, new],
+        "Couldn't rename the branch.",
+    )?;
+    // Otherwise pushing would go to the old name.
+    let _ = git(log, p, &["branch", "--unset-upstream", new]);
+    Ok(old_on_server)
+}
+
+/// Renames (moves) the folder whose project is at `root` to `new_top`, never the main one.
+/// Returns where the project is in it now.
+pub fn move_folder(log: &Log, p: &Project, root: &Path, new_top: &Path) -> Result<PathBuf, String> {
+    let folder = folders(p)
+        .into_iter()
+        .find(|f| same_dir(&f.root, root))
+        .ok_or("That folder isn't one of this project's anymore.")?;
+    if folder.main {
+        return Err("The main folder can't be renamed from here.".into());
+    }
+    if new_top.exists() {
+        return Err(format!(
+            "{} already exists. Pick another name.",
+            new_top.display()
+        ));
+    }
+    refuse_if_editor_open(&folder.root, "renaming it")?;
+    let there = Project::load(&folder.root)?;
+    refuse_if_busy(&there)?;
+    let inside = folder
+        .root
+        .strip_prefix(&folder.top)
+        .map(Path::to_path_buf)
+        .unwrap_or_default();
+    if let Some(parent) = new_top.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("Couldn't make {}: {e}", parent.display()))?;
+    }
+    let from = folder.top.to_string_lossy().to_string();
+    let to = new_top.to_string_lossy().to_string();
+    git_ok(
+        log,
+        p,
+        &["worktree", "move", &from, &to],
+        "Couldn't rename the folder. Close programs that have files open in it (Rider, Visual Studio, Explorer, a terminal) and try again.",
+    )?;
+    Ok(new_top.join(inside))
 }
 
 fn count(p: &Project, args: &[&str]) -> usize {
@@ -764,7 +976,7 @@ mod tests {
         // A new branch here, and one in a new folder.
         create_branch(&log, &p, "feat/y", "develop").unwrap();
         assert_eq!(p.current_branch().as_deref(), Some("feat/y"));
-        let top = work.parent().unwrap().join("work.folders/z");
+        let top = work.parent().unwrap().join("work-Worktrees/z");
         let root = add_folder(&log, &p, "feat/z", &top, Some("develop")).unwrap();
         let z = Project::load(&root).unwrap();
         assert_eq!(z.current_branch().as_deref(), Some("feat/z"));
@@ -813,7 +1025,7 @@ mod tests {
         );
         delete_branch(&log, &p, "feat/z", false, true, None).unwrap();
         assert!(!ref_exists(&p, "refs/heads/feat/z"));
-        assert!(sh(&work, &["for-each-ref", DELETED]).contains("feat-z"));
+        assert!(sh(&work, &["for-each-ref", DELETED]).contains("/feat/z"));
 
         // On the server too, only if it didn't change since.
         let sha = sh(&work, &["rev-parse", "origin/feat/x"]);
@@ -825,6 +1037,32 @@ mod tests {
         delete_branch(&log, &p, "feat/x", true, false, Some(sha.trim())).unwrap();
         assert!(sh(&work, &["ls-remote", "origin", "refs/heads/feat/x"]).is_empty());
         assert!(delete_branch(&log, &p, "develop", false, true, None).is_err());
+
+        // Deleted branches are listed, newest first, and come back under their name.
+        let gone = deleted_branches(&p);
+        assert_eq!(gone[0].name, "feat/x", "{gone:?}");
+        assert!(gone.iter().any(|d| d.name == "feat/z"));
+        let z = gone.iter().find(|d| d.name == "feat/z").unwrap().id.clone();
+        assert_eq!(restore_branch(&log, &p, &z).unwrap(), "feat/z");
+        assert!(ref_exists(&p, "refs/heads/feat/z"));
+        assert!(!deleted_branches(&p).iter().any(|d| d.id == z));
+
+        // Renaming a branch, also one open in another folder; never the base branch.
+        assert!(rename_branch(&log, &p, "develop", "dev").is_err());
+        assert!(rename_branch(&log, &p, "feat/y", "feat/z").unwrap_err().contains("already"));
+        assert!(!rename_branch(&log, &p, "feat/y", "feat/why").unwrap());
+        assert!(ref_exists(&p, "refs/heads/feat/why") && !ref_exists(&p, "refs/heads/feat/y"));
+        let root = add_folder(&log, &p, "feat/z", &top, None).unwrap();
+        rename_branch(&log, &p, "feat/z", "feat/zed").unwrap();
+        let there = Project::load(&root).unwrap();
+        assert_eq!(there.current_branch().as_deref(), Some("feat/zed"));
+
+        // Renaming a folder keeps its branch; never the main folder.
+        let moved = move_folder(&log, &p, &root, &top.with_file_name("zed")).unwrap();
+        assert!(!top.exists() && moved.is_dir());
+        let moved_project = Project::load(&moved).unwrap();
+        assert_eq!(moved_project.current_branch().as_deref(), Some("feat/zed"));
+        assert!(move_folder(&log, &p, &work, &top).unwrap_err().contains("main folder"));
         let _ = std::fs::remove_dir_all(work.parent().unwrap());
     }
 }

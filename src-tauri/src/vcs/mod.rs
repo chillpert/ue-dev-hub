@@ -133,6 +133,23 @@ pub trait Vcs: Sync + std::fmt::Debug {
         allow_loss: bool,
         expect_server: Option<&str>,
     ) -> Result<(), String>;
+    /// Renames the local branch `old` to `new`, also when another folder has it open. Returns
+    /// whether the old name is still on the server.
+    fn rename_branch(&self, log: &Log, p: &Project, old: &str, new: &str)
+    -> Result<bool, String>;
+    /// Renames or moves the folder whose project is at `root` to `new_top`. Returns where the
+    /// project is in it now.
+    fn move_folder(
+        &self,
+        log: &Log,
+        p: &Project,
+        root: &Path,
+        new_top: &Path,
+    ) -> Result<PathBuf, String>;
+    /// Copies kept of deleted branches, newest first.
+    fn deleted_branches(&self, p: &Project) -> Vec<DeletedBranch>;
+    /// Brings a deleted branch back. Returns its name, which may differ when the old is taken.
+    fn restore_branch(&self, log: &Log, p: &Project, id: &str) -> Result<String, String>;
 }
 
 /// The version control a project folder uses. Git is the only one so far.
@@ -177,6 +194,20 @@ pub struct Branch {
     pub behind: usize,
     /// The newest commit: when (seconds since the epoch), and its summary.
     pub time: i64,
+    pub subject: String,
+    /// It was on the server and isn't anymore, usually because it was merged there.
+    pub gone: bool,
+}
+
+/// A deleted branch's kept copy, to bring it back.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DeletedBranch {
+    pub id: String,
+    pub name: String,
+    /// When it was deleted, seconds since the epoch.
+    pub time: i64,
+    pub commit: String,
     pub subject: String,
 }
 

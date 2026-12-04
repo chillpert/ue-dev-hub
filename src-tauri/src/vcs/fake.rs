@@ -2,7 +2,7 @@
 //! nothing. Leak one per test (`Box::leak`) and put it in `Project::vcs`.
 
 use super::{
-    Branch, DeleteCheck, Folder, Head, Hooks, RepoStatus, Requirement, UpdateInfo, UpdateResult,
+    Branch, DeleteCheck, DeletedBranch, Folder, Head, Hooks, RepoStatus, Requirement, UpdateInfo, UpdateResult,
     Vcs,
 };
 use crate::log::Log;
@@ -189,6 +189,22 @@ impl Vcs for Fake {
         _: bool,
         _: Option<&str>,
     ) -> Result<(), String> {
+        Err(NOT_HERE.into())
+    }
+
+    fn rename_branch(&self, _: &Log, _: &Project, _: &str, _: &str) -> Result<bool, String> {
+        Err(NOT_HERE.into())
+    }
+
+    fn move_folder(&self, _: &Log, _: &Project, _: &Path, _: &Path) -> Result<PathBuf, String> {
+        Err(NOT_HERE.into())
+    }
+
+    fn deleted_branches(&self, _: &Project) -> Vec<DeletedBranch> {
+        vec![]
+    }
+
+    fn restore_branch(&self, _: &Log, _: &Project, _: &str) -> Result<String, String> {
         Err(NOT_HERE.into())
     }
 }

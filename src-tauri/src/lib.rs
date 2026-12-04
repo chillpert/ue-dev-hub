@@ -173,8 +173,12 @@ struct Picker {
     base_branch: String,
     folders: Vec<PickerFolder>,
     branches: Vec<vcs::Branch>,
-    /// Where new folders go by default: next to the main folder, in `<name>.folders`.
+    /// Where new folders go by default: next to the main folder, in `<name>-Worktrees`.
     new_folder_parent: PathBuf,
+    /// Deleted branches that can be brought back, newest first.
+    deleted: Vec<vcs::DeletedBranch>,
+    /// The kinds of branch the team picks from when making one, like "feat".
+    branch_prefixes: Vec<String>,
 }
 
 #[tauri::command]
@@ -201,7 +205,7 @@ async fn branch_picker(app: AppHandle, fetch: bool) -> Result<Picker, String> {
             .map(|f| f.top.clone())
             .unwrap_or_else(|| p.main_root.clone());
         let new_folder_parent = main_top.with_file_name(format!(
-            "{}.folders",
+            "{}-Worktrees",
             main_top.file_name().unwrap_or_default().to_string_lossy()
         ));
         let branches = vcs.branches(&Log::new(&app), &p, fetch)?;
@@ -234,6 +238,8 @@ async fn branch_picker(app: AppHandle, fetch: bool) -> Result<Picker, String> {
             folders,
             branches,
             new_folder_parent,
+            deleted: vcs.deleted_branches(&p),
+            branch_prefixes: p.config.project.branch_prefixes.clone(),
         })
     })
     .await
@@ -271,10 +277,9 @@ async fn switch_branch(
     stash: Option<String>,
 ) -> Result<ProjectInfo, String> {
     blocking(move || {
-        let _busy = jobs::begin("Switching branches", false)?;
+        let (_busy, log) = jobs::begin_cancellable(&app, "Switching branches", false)?;
         let p = current_project(&app)?;
-        p.vcs()
-            .switch_branch(&Log::new(&app), &p, &name, stash.as_deref())?;
+        p.vcs().switch_branch(&log, &p, &name, stash.as_deref())?;
         Ok(current_project(&app)?.info())
     })
     .await
@@ -290,9 +295,8 @@ async fn create_branch(
     folder: Option<PathBuf>,
 ) -> Result<ProjectInfo, String> {
     blocking(move || {
-        let _busy = jobs::begin("Making a branch", false)?;
+        let (_busy, log) = jobs::begin_cancellable(&app, "Making a branch", false)?;
         let p = current_project(&app)?;
-        let log = Log::new(&app);
         match folder {
             Some(top) => {
                 let root = p.vcs().add_folder(&log, &p, &name, &top, Some(&from))?;
@@ -315,11 +319,9 @@ async fn open_in_new_folder(
     folder: PathBuf,
 ) -> Result<ProjectInfo, String> {
     blocking(move || {
-        let _busy = jobs::begin("Making a folder", false)?;
+        let (_busy, log) = jobs::begin_cancellable(&app, "Making a folder", false)?;
         let p = current_project(&app)?;
-        let root = p
-            .vcs()
-            .add_folder(&Log::new(&app), &p, &branch, &folder, None)?;
+        let root = p.vcs().add_folder(&log, &p, &branch, &folder, None)?;
         open_folder(&app, &root)
     })
     .await
@@ -384,6 +386,65 @@ async fn delete_branch(
             allow_loss,
             expect_server.as_deref(),
         )
+    })
+    .await
+}
+
+/// Renames a local branch. Resolves with whether the old name is still on the server.
+#[tauri::command]
+async fn rename_branch(app: AppHandle, old: String, new: String) -> Result<bool, String> {
+    blocking(move || {
+        let _busy = jobs::begin("Renaming a branch", false)?;
+        let p = current_project(&app)?;
+        p.vcs().rename_branch(&Log::new(&app), &p, &old, &new)
+    })
+    .await
+}
+
+/// Gives a folder (not the main one) a new name, in the same place. When it's the open one, the
+/// hub follows it.
+#[tauri::command]
+async fn rename_folder(app: AppHandle, root: PathBuf, name: String) -> Result<ProjectInfo, String> {
+    blocking(move || {
+        let _busy = jobs::begin("Renaming a folder", false)?;
+        let name = name.trim();
+        if name.is_empty()
+            || name == "."
+            || name == ".."
+            || name.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|'])
+        {
+            return Err(format!(
+                "'{name}' can't be a folder name. Use letters, digits and dashes."
+            ));
+        }
+        let p = current_project(&app)?;
+        let folder = p
+            .vcs()
+            .folders(&p)
+            .into_iter()
+            .find(|f| vcs::git::same_dir(&f.root, &root))
+            .ok_or("That folder isn't one of this project's anymore.")?;
+        let new_top = folder
+            .top
+            .parent()
+            .ok_or("That folder has no parent folder.")?
+            .join(name);
+        let new_root = p.vcs().move_folder(&Log::new(&app), &p, &root, &new_top)?;
+        if vcs::git::same_dir(&root, &p.root) || settings::same_path(&root, &p.root) {
+            return open_folder(&app, &new_root);
+        }
+        Ok(p.info())
+    })
+    .await
+}
+
+/// Brings a deleted branch back. Resolves with its name.
+#[tauri::command]
+async fn restore_branch(app: AppHandle, id: String) -> Result<String, String> {
+    blocking(move || {
+        let _busy = jobs::begin("Bringing a branch back", false)?;
+        let p = current_project(&app)?;
+        p.vcs().restore_branch(&Log::new(&app), &p, &id)
     })
     .await
 }
@@ -2203,6 +2264,9 @@ pub fn run() {
             remove_folder,
             delete_check,
             delete_branch,
+            rename_branch,
+            rename_folder,
+            restore_branch,
             get_prefs,
             set_build_sort,
             set_widgets,

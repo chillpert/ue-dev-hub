@@ -83,6 +83,9 @@ pub struct ProjectSection {
     pub git_hooks_path: Option<String>,
     /// The letter tile's color in the project swapper, like "#3a68e8".
     pub color: Option<String>,
+    /// The kinds of branch offered when making one, like "feat" for feat/my-work. Empty: any
+    /// name, no kinds shown.
+    pub branch_prefixes: Vec<String>,
 }
 
 #[derive(Deserialize, Serialize, Debug, Clone)]
@@ -914,6 +917,21 @@ fn validate(mut c: Config, issues: &mut Vec<Issue>, git_problem: &mut Option<Str
         c.project.base_branch = None;
         git_problem.get_or_insert_with(|| paused_message(FILE_NAME));
     }
+    let mut kinds: Vec<String> = vec![];
+    for k in std::mem::take(&mut c.project.branch_prefixes) {
+        let k = k.trim().trim_end_matches('/').to_string();
+        let ok = !k.is_empty()
+            && k.chars().next().is_some_and(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+            && k.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-');
+        if !ok {
+            issues.push(Issue::error(format!(
+                "project.branch_prefixes: '{k}' isn't a kind of branch like \"feat\" (letters, digits, - and _). It's left out."
+            )));
+        } else if !kinds.contains(&k) {
+            kinds.push(k);
+        }
+    }
+    c.project.branch_prefixes = kinds;
     if let Some(v) = c.project.engine_version.as_deref()
         && !is_engine_version(v)
     {
@@ -948,6 +966,8 @@ base_branch = "{base_branch}"
 # engine_version = "5.8"
 # git_hooks_path = "Hooks"
 # color = "#3a68e8"
+# The kinds of branch offered when making one, like feat/my-work. Leave out for any name.
+# branch_prefixes = ["feat", "fix", "wip"]
 
 [requirements]
 visual_studio = "2022"
@@ -1277,6 +1297,7 @@ checksum = "abc"
             "soundbanks",
             "zip",
             "main_level_suffix",
+            "branch_prefixes",
         ] {
             assert!(full.contains(key), "{key}");
         }

@@ -367,6 +367,14 @@ async function run(mode: Mode) {
       }
     } else {
       setStep("update", "skipped", "Skipped");
+      // A folder made outside the hub (by Claude Code, say) may not have its nested
+      // repositories yet, and the code needs them. This gets them without updating anything.
+      try {
+        await api.prepareRepo();
+      } catch (e) {
+        appendLaunchLine("info", errorText(e));
+      }
+      if (stopped()) return;
     }
     if (stopped()) return;
 
@@ -817,6 +825,11 @@ function branchCard(compact: boolean) {
               ]),
         ],
   );
+}
+
+/// Launch without updating, as if the button was pressed: compiles first when needed.
+export function launchNow() {
+  return run("launch");
 }
 
 export function launchScreen() {

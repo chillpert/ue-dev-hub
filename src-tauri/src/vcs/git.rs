@@ -1637,6 +1637,28 @@ impl Vcs for Git {
     ) -> Result<(), String> {
         super::git_branches::delete_branch(log, p, name, server, allow_loss, expect_server)
     }
+
+    fn rename_branch(&self, log: &Log, p: &Project, old: &str, new: &str) -> Result<bool, String> {
+        super::git_branches::rename_branch(log, p, old, new)
+    }
+
+    fn move_folder(
+        &self,
+        log: &Log,
+        p: &Project,
+        root: &Path,
+        new_top: &Path,
+    ) -> Result<PathBuf, String> {
+        super::git_branches::move_folder(log, p, root, new_top)
+    }
+
+    fn deleted_branches(&self, p: &Project) -> Vec<super::DeletedBranch> {
+        super::git_branches::deleted_branches(p)
+    }
+
+    fn restore_branch(&self, log: &Log, p: &Project, id: &str) -> Result<String, String> {
+        super::git_branches::restore_branch(log, p, id)
+    }
 }
 
 #[cfg(test)]

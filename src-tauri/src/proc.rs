@@ -2,7 +2,7 @@
 
 use crate::log::Log;
 use std::ffi::OsStr;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufReader, Read, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
@@ -391,19 +391,34 @@ pub fn stream(
         std::thread::spawn(move || {
             let mut reader = BufReader::new(stream);
             let mut buf = Vec::new();
+            let mut chunk = [0u8; 8192];
+            // A lone \r ends a line too: progress like "Updating files: 45%" rewrites its line
+            // with \r, and would otherwise arrive as one line at the end.
+            let mut after_cr = false;
             // Lines may not be valid UTF-8 (Windows tools print in the console code page).
-            while reader
-                .read_until(b'\n', &mut buf)
-                .map(|n| n > 0)
-                .unwrap_or(false)
-            {
-                let line = String::from_utf8_lossy(&buf)
-                    .trim_end_matches(['\r', '\n'])
-                    .to_string();
-                buf.clear();
-                if tx.send(line).is_err() {
+            'read: while let Ok(n) = reader.read(&mut chunk) {
+                if n == 0 {
                     break;
                 }
+                for &b in &chunk[..n] {
+                    if b == b'\n' && after_cr {
+                        after_cr = false;
+                        continue;
+                    }
+                    after_cr = b == b'\r';
+                    if b == b'\n' || b == b'\r' {
+                        let line = String::from_utf8_lossy(&buf).to_string();
+                        buf.clear();
+                        if tx.send(line).is_err() {
+                            break 'read;
+                        }
+                    } else {
+                        buf.push(b);
+                    }
+                }
+            }
+            if !buf.is_empty() {
+                let _ = tx.send(String::from_utf8_lossy(&buf).to_string());
             }
         })
     })

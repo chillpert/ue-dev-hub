@@ -535,6 +535,18 @@ export interface BranchRow {
   /** Seconds since the epoch. */
   time: number;
   subject: string;
+  /** It was on the server and isn't anymore, usually because it was merged there. */
+  gone: boolean;
+}
+
+/** A deleted branch's kept copy. */
+export interface DeletedBranch {
+  id: string;
+  name: string;
+  /** When it was deleted, seconds since the epoch. */
+  time: number;
+  commit: string;
+  subject: string;
 }
 
 export interface Picker {
@@ -542,6 +554,9 @@ export interface Picker {
   folders: PickerFolder[];
   branches: BranchRow[];
   newFolderParent: string;
+  deleted: DeletedBranch[];
+  /** The kinds of branch the team picks from, like "feat". Empty: any name. */
+  branchPrefixes: string[];
 }
 
 export interface DeleteCheck {
@@ -569,6 +584,11 @@ export const api = {
   deleteCheck: (name: string) => invoke<DeleteCheck>("delete_check", { name }),
   deleteBranch: (name: string, server: boolean, allowLoss: boolean, expectServer: string | null, withFolder: boolean) =>
     invoke<void>("delete_branch", { name, server, allowLoss, expectServer, withFolder }),
+  /** Resolves with whether the old name is still on the server. */
+  renameBranch: (old: string, name: string) => invoke<boolean>("rename_branch", { old, new: name }),
+  renameFolder: (root: string, name: string) => invoke<ProjectInfo>("rename_folder", { root, name }),
+  /** Resolves with the name it came back under. */
+  restoreBranch: (id: string) => invoke<string>("restore_branch", { id }),
   getPrefs: () => invoke<Prefs>("get_prefs"),
   setBuildSort: (sort: BuildSort) => invoke<void>("set_build_sort", { sort }),
   setWidgets: (widgets: string[] | null) => invoke<void>("set_widgets", { widgets }),

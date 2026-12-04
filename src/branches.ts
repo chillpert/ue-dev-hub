@@ -1,8 +1,10 @@
 // The branch and folder picker under the project name. A branch is a line of work; a folder is
 // a copy of the project on disk with one branch open (Git calls it a worktree). Every folder has
 // one branch, and a branch is open in at most one folder.
-import { api, type BranchRow, type Picker, type PickerFolder } from "./api";
+import { api, type BranchRow, type DeletedBranch, type Picker, type PickerFolder } from "./api";
 import { contextMenu, type MenuEntry } from "./menu";
+import { go } from "./nav";
+import { launchNow } from "./screens/launch";
 import { busy, busyLabel, rerender, store } from "./store";
 import { errorText, h, icon, modal, toast } from "./ui";
 
@@ -14,6 +16,8 @@ const P = {
   showServer: false,
   /// Other branches beyond the newest few.
   showOlder: false,
+  /// Deleted branches that can come back.
+  showDeleted: false,
   /// Bring the highlighted row into view after the next drawing (it moved by keyboard).
   reveal: false,
   data: null as Picker | null,
@@ -58,6 +62,7 @@ function open(palette: boolean) {
   P.hi = 0;
   P.showServer = false;
   P.showOlder = false;
+  P.showDeleted = false;
   rerender();
   focusFind();
   // What's known right away, then again after asking the server.
@@ -130,48 +135,235 @@ function refuseWhileBusy(): boolean {
   return true;
 }
 
-/// Runs a change with a dialog that says what's happening, then loads the project again.
-async function work(title: string, run: () => Promise<unknown>, done: string) {
+// ---------- Progress ----------
+
+/// The open progress dialog, which `workLog` fills with the backend's log lines.
+let live: { step: HTMLElement; bar: HTMLElement; fill: HTMLElement; barText: HTMLElement; log: HTMLElement; lines: string[]; lastProgress: string } | null = null;
+
+/// Progress the tools print, like "Updating files:  45% (1215/2700)".
+const PROGRESS = /^\s*(.*?):\s+(\d{1,3})%/;
+
+/// A log line from the backend. True when a progress dialog is open and took it.
+export function workLog(level: string, text: string): boolean {
+  if (!live) return false;
+  const l = live;
+  const p = PROGRESS.exec(text);
+  if (p) {
+    l.bar.hidden = false;
+    l.fill.style.width = `${Math.min(100, Number(p[2]))}%`;
+    l.barText.textContent = text.trim();
+    // One line per kind of progress in the details, not one per percent.
+    if (l.lastProgress === p[1]) l.lines[l.lines.length - 1] = text;
+    else l.lines.push(text);
+    l.lastProgress = p[1];
+  } else {
+    l.lastProgress = "";
+    l.lines.push(text);
+    // Steps in plain words; "> git ..." lines are the commands, for the details only.
+    if (level === "info" && !text.startsWith("> ")) {
+      l.step.textContent = text;
+      l.bar.hidden = true;
+    }
+  }
+  if (l.lines.length > 500) l.lines.splice(0, l.lines.length - 500);
+  const following = l.log.scrollTop + l.log.clientHeight >= l.log.scrollHeight - 12;
+  l.log.textContent = l.lines.join("\n");
+  if (following) l.log.scrollTop = l.log.scrollHeight;
+  return true;
+}
+
+interface Work<T> {
+  title: string;
+  /// What it does first, until the backend says more.
+  first: string;
+  run: () => Promise<T>;
+  done: (result: T) => string;
+  /// It may be stopped: the backend takes back what it did, or stops before changing anything.
+  cancel?: boolean;
+  note?: string;
+}
+
+/// Runs a change with a dialog that shows its steps and progress, the tools' output on request,
+/// and a Cancel button where it can be stopped. Then loads the project again.
+async function work<T>(w: Work<T>): Promise<T | null> {
   P.open = P.palette = false;
   rerender();
-  let close: (v: void) => void = () => {};
+  let close: () => void = () => {};
+  const step = h("span", { class: "grow min0" }, w.first);
+  const fill = h("div", { class: "bp-fill" });
+  const barText = h("span", { class: "muted small ellipsis" });
+  const bar = h("div", { class: "bp-progress" }, h("div", { class: "bp-bar" }, fill), barText);
+  bar.hidden = true;
+  const log = h("pre", { class: "bp-log" });
+  let cancelled = false;
+  const cancel = h("button", { class: "btn" }, "Cancel") as HTMLButtonElement;
+  cancel.onclick = () => {
+    cancelled = true;
+    cancel.disabled = true;
+    cancel.textContent = "Cancelling...";
+    api.cancelJob().catch((e) => toast(errorText(e), "error"));
+  };
+  live = { step, bar, fill, barText, log, lines: [], lastProgress: "" };
   const shown = modal<void>(
     (c) => {
-      close = c;
-      return h("div", { class: "card", style: "width: 420px" }, h("div", { class: "row gap-s" }, h("span", { class: "spinner" }), h("span", {}, title)), h("p", { class: "muted small" }, "Downloading files can take a while for a big project."));
+      close = () => c();
+      return h(
+        "div",
+        { class: "card bp-work", style: "width: 620px" },
+        h("h2", {}, w.title),
+        h("div", { class: "row gap-s" }, h("span", { class: "spinner" }), step),
+        bar,
+        w.note && h("p", { class: "muted small" }, w.note),
+        h("details", { class: "bp-details" }, h("summary", { class: "small muted" }, "Show details"), log),
+        w.cancel && h("div", { class: "actions end" }, cancel),
+      );
     },
     undefined,
     { dismissible: false },
   );
+  let result: T | null = null;
+  let error: unknown = null;
   try {
-    await run();
-    close();
-    await shown;
-    toast(done);
+    result = await w.run();
   } catch (e) {
-    close();
-    await shown;
-    toast(errorText(e), "error");
+    error = e;
   }
+  live = null;
+  close();
+  await shown;
+  if (error === null) toast(cancelled ? `${w.done(result as T)}. It was too far along to cancel.` : w.done(result as T));
+  else if (cancelled && /cancel/i.test(errorText(error))) toast("Cancelled. Nothing was changed.");
+  else toast(errorText(error), "error");
   P.data = null;
   await changed();
+  return error === null ? result : null;
 }
+
+// ---------- Branch names ----------
+
+/// Why Git wouldn't take `name`, or "" when it would. The backend asks Git itself too.
+function nameProblem(name: string, others: string[]): string {
+  if (!name) return "";
+  if (/\s/.test(name)) return "No spaces. Use dashes between words, like fix/save-menu-crash.";
+  const invalid =
+    name === "@" ||
+    name === "HEAD" ||
+    name.startsWith("-") ||
+    name.startsWith("/") ||
+    name.endsWith("/") ||
+    name.endsWith(".") ||
+    name.includes("..") ||
+    name.includes("//") ||
+    name.includes("@{") ||
+    /[\u0000-\u001f\u007f~^:?*[\\]/.test(name) ||
+    name.split("/").some((part) => part.startsWith(".") || part.endsWith(".lock"));
+  if (invalid) return "Git doesn't take that name. Use letters, digits, dashes and slashes, like fix/save-menu-crash.";
+  if (others.some((b) => b.toLowerCase() === name.toLowerCase())) return "There's already a branch with this name.";
+  return "";
+}
+
+/// The name of a branch, with the team's kinds of branch (`branch_prefixes` in [project] of
+/// ue-dev-hub.toml) to pick from, if it lists any. Rows for a `.bp-form`.
+function nameField(start: string, others: string[], onChange: () => void) {
+  const kinds = P.data?.branchPrefixes ?? [];
+  const startKind = kinds.find((k) => start.startsWith(`${k}/`)) ?? (start ? "" : (kinds[0] ?? ""));
+  let kind = startKind;
+  let words = startKind ? start.slice(startKind.length + 1) : start;
+  const full = () => (kind ? `${kind}/${words}` : words);
+  const err = h("span", { class: "small error-text" });
+  const preview = h("span", { class: "mono small muted" });
+  const problem = () => (words ? nameProblem(full(), others) : "");
+  const refresh = () => {
+    preview.textContent = kinds.length ? `Branch: ${full()}` : "";
+    err.textContent = problem();
+    onChange();
+  };
+  const input = h("input", {
+    class: "bp-input",
+    type: "text",
+    name: "branch-name",
+    value: words,
+    placeholder: kinds.length ? "door-sounds" : "feat/door-sounds",
+    oninput: (e: Event) => {
+      words = (e.target as HTMLInputElement).value.trim();
+      refresh();
+    },
+  }) as HTMLInputElement;
+  const seg =
+    kinds.length > 0 &&
+    h(
+      "div",
+      { class: "segmented wrap", role: "radiogroup", "aria-label": "Kind of branch" },
+      ...kinds.map((k) =>
+        h(
+          "button",
+          {
+            class: `seg ${k === kind ? "on" : ""}`,
+            role: "radio",
+            "aria-checked": k === kind ? "true" : "false",
+            onclick: (e: Event) => {
+              kind = k;
+              const me = e.currentTarget as HTMLElement;
+              me.parentElement!.querySelectorAll(".seg").forEach((el) => {
+                el.classList.toggle("on", el === me);
+                el.setAttribute("aria-checked", el === me ? "true" : "false");
+              });
+              refresh();
+              input.focus();
+            },
+          },
+          k,
+        ),
+      ),
+    );
+  queueMicrotask(() => {
+    refresh();
+    input.focus();
+  });
+  return {
+    rows: [seg && h("span", {}, "Kind"), seg, h("span", {}, "Name"), h("div", { class: "col gap-xs" }, input, err, preview)],
+    input,
+    full,
+    /// The part after the kind, for the folder's name.
+    words: () => words,
+    ok: () => !!words && !problem(),
+  };
+}
+
+/// Whether `name` is taken by a branch, here or on the server.
+const branchNames = () => P.data?.branches.map((b) => b.name) ?? [];
 
 // ---------- Actions ----------
 
-async function goTo(f: PickerFolder) {
-  if (f.here) return closePicker();
-  if (refuseWhileBusy()) return;
+async function goTo(f: PickerFolder, quiet = false): Promise<boolean> {
+  if (f.here) {
+    closePicker();
+    return true;
+  }
+  if (refuseWhileBusy()) return false;
   P.open = P.palette = false;
   P.data = null;
   rerender();
   try {
     await api.goToFolder(f.root);
     await changed();
-    toast(`Now in ${folderLabel(f)}: ${branchLabel(f)}`);
+    if (!quiet) toast(`Now in ${folderLabel(f)}: ${branchLabel(f)}`);
+    return true;
   } catch (e) {
     toast(errorText(e), "error");
+    return false;
   }
+}
+
+/// Goes to the folder and launches Unreal Editor from it, without updating.
+async function launchFrom(f: PickerFolder) {
+  if (f.editor) {
+    toast("Unreal Editor is open from this folder already.", "error");
+    return;
+  }
+  if (!(await goTo(f, true))) return;
+  go("launch");
+  launchNow();
 }
 
 function switchHere(name: string) {
@@ -182,7 +374,18 @@ function switchHere(name: string) {
     return;
   }
   if (f.changed > 0) return askBeforeSwitch(name, f);
-  work(`Switching ${folderLabel(f)} to ${name}...`, () => api.switchBranch(name, null), `Switched ${folderLabel(f)} to ${name}`);
+  switchWork(f, name, null);
+}
+
+function switchWork(f: PickerFolder, name: string, stash: string | null) {
+  work({
+    title: `Switching ${folderLabel(f)} to ${name}`,
+    first: "Getting ready",
+    cancel: true,
+    note: "Cancel works until the files start changing.",
+    run: () => api.switchBranch(name, stash),
+    done: () => (stash ? `Stashed ${f.changed} changes as "${stash}" and switched to ${name}` : `Switched ${folderLabel(f)} to ${name}`),
+  });
 }
 
 function askBeforeSwitch(name: string, f: PickerFolder) {
@@ -219,8 +422,7 @@ function askBeforeSwitch(name: string, f: PickerFolder) {
     go.onclick = () => {
       close();
       if (pick === "folder") return newFolderDialog(name);
-      const label = stashName.value.trim() || was;
-      work(`Stashing your changes and switching to ${name}...`, () => api.switchBranch(name, label), `Stashed ${f.changed} changes as "${label}" and switched to ${name}`);
+      switchWork(f, name, stashName.value.trim() || was);
     };
     draw();
     return h(
@@ -235,10 +437,28 @@ function askBeforeSwitch(name: string, f: PickerFolder) {
   }, undefined);
 }
 
+/// The folder a branch gets by default: its name without the kind, in the project's
+/// "-Worktrees" folder next to the main one.
 function suggestFolder(name: string): string {
   const parent = P.data?.newFolderParent ?? "";
-  const slug = name.split("/").pop() || name;
+  const kind = (P.data?.branchPrefixes ?? []).find((k) => name.startsWith(`${k}/`));
+  const slug = (kind ? name.slice(kind.length + 1) : name).replace(/[\\/]+/g, "-") || "new-branch";
   return `${parent.replace(/[\\/]+$/, "")}${parent.includes("\\") ? "\\" : "/"}${slug}`;
+}
+
+/// Wording shared by the dialogs that make a folder.
+const COMPILE_NOTE = "This gets the files only. Nothing is compiled yet: the first Launch from the new folder compiles it, which takes as long as a fresh copy.";
+
+function folderWork(name: string, folder: string, run: () => Promise<unknown>) {
+  const short = folder.split(/[\\/]/).pop() ?? folder;
+  work({
+    title: `Setting up ${short} for ${name}`,
+    first: "Getting ready",
+    cancel: true,
+    note: `${folder}. Cancel takes back the half-made folder.`,
+    run,
+    done: () => `${name} is ready in ${short}. Launch compiles it the first time.`,
+  });
 }
 
 function newFolderDialog(name: string) {
@@ -255,8 +475,9 @@ function newFolderDialog(name: string) {
         "div",
         { class: "bp-explain" },
         icon("folder", 16),
-        h("span", {}, `A second copy of ${store.project?.displayName ?? "the project"} on disk, with ${name} open in it. It shares history and downloaded files with your other folders, but has its own Binaries and Saved: expect a full compile. Git calls this a worktree.`),
+        h("span", {}, `A second copy of ${store.project?.displayName ?? "the project"} on disk, with ${name} open in it. It shares history and downloaded files with your other folders, but has its own Binaries and Saved. Git calls this a worktree.`),
       ),
+      h("p", { class: "muted small" }, COMPILE_NOTE),
       h("div", { class: "bp-form" }, h("span", {}, "Folder"), path),
       h(
         "div",
@@ -270,7 +491,7 @@ function newFolderDialog(name: string) {
               const folder = path.value.trim();
               if (!folder) return toast("Pick a folder.", "error");
               close();
-              work(`Making the folder for ${name}...`, () => api.openInNewFolder(name, folder), `Opened ${name} in a new folder`);
+              folderWork(name, folder, () => api.openInNewFolder(name, folder));
             },
           },
           "Make folder",
@@ -286,18 +507,21 @@ function newBranchDialog(from?: string) {
   P.open = P.palette = false;
   rerender();
   const base = P.data?.baseBranch ?? store.project?.baseBranch ?? "main";
-  const prefixes = ["feat/", "fix/", "wip/"];
   modal<void>((close) => {
     let where: "here" | "new" = f && f.changed > 0 ? "new" : "here";
-    const name = h("input", { class: "bp-input", type: "text", value: prefixes[0], placeholder: "feat/my-change" });
+    const make = h("button", { class: "btn primary" }, "Make branch") as HTMLButtonElement;
+    const path = h("input", { class: "bp-input", type: "text", "aria-label": "Folder" }) as HTMLInputElement;
+    let pathTouched = false;
+    path.addEventListener("input", () => (pathTouched = true));
+    const field = nameField("", branchNames(), () => {
+      if (!pathTouched) path.value = suggestFolder(field?.full() ?? "");
+      make.disabled = !field?.ok();
+    });
     const starts = [...new Set([from, base, f?.branch].filter((b): b is string => !!b))];
-    const fromSel = h("select", { class: "bp-input" }, ...starts.map((b) => h("option", { value: b }, b)));
-    const path = h("input", { class: "bp-input", type: "text" });
+    const fromSel = h("select", { class: "bp-input", "aria-label": "Starts from" }, ...starts.map((b) => h("option", { value: b }, b))) as HTMLSelectElement;
     const pathRow = h("div", { class: "bp-form" }, h("span", {}, "Folder"), path);
     const cards = h("div", { class: "bp-cards" });
-    const syncPath = () => {
-      path.value = suggestFolder(name.value.trim() || "new-branch");
-    };
+    const note = h("p", { class: "muted small" }, COMPILE_NOTE);
     const draw = () => {
       const card = (id: typeof where, ic: string, title: string, text: string) =>
         h(
@@ -315,71 +539,124 @@ function newBranchDialog(from?: string) {
       const fl = f ? folderLabel(f) : "This folder";
       cards.replaceChildren(
         card("here", "branch", "In this folder", f && f.changed > 0 ? `${fl} switches to it. Your ${f.changed} uncommitted changes come along.` : `${fl} switches to it.`),
-        card("new", "folder", "In a new folder", `${fl} stays on ${f ? branchLabel(f) : "its branch"}. Work on both at once; needs a full compile.`),
+        card("new", "folder", "In a second folder", `${fl} stays on ${f ? branchLabel(f) : "its branch"}, so you can work on both at once.`),
       );
-      pathRow.hidden = where !== "new";
+      pathRow.hidden = note.hidden = where !== "new";
     };
-    name.addEventListener("input", syncPath);
-    syncPath();
+    const submit = () => {
+      if (!field.ok()) return;
+      const n = field.full();
+      const from = fromSel.value;
+      close();
+      if (where === "new") {
+        const folder = path.value.trim();
+        if (!folder) return toast("Pick a folder.", "error");
+        folderWork(n, folder, () => api.createBranch(n, from, folder));
+      } else {
+        work({ title: `Making ${n}`, first: "Making the branch", run: () => api.createBranch(n, from, null), done: () => `Made ${n} and switched to it` });
+      }
+    };
+    make.onclick = submit;
+    field.input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") submit();
+    });
     draw();
     return h(
       "div",
       { class: "card", style: "width: 600px" },
       h("h2", {}, "New branch"),
-      h(
-        "div",
-        { class: "bp-form" },
-        h("span", {}, "Name"),
-        h(
-          "div",
-          { class: "col gap-xs" },
-          name,
-          h(
-            "div",
-            { class: "row gap-xs" },
-            ...prefixes.map((pre) =>
-              h(
-                "button",
-                {
-                  class: "bp-chip",
-                  onclick: () => {
-                    name.value = pre + name.value.replace(/^[a-z]+\//, "");
-                    syncPath();
-                    name.focus();
-                  },
-                },
-                pre,
-              ),
-            ),
-          ),
-        ),
-        h("span", {}, "Starts from"),
-        fromSel,
-      ),
+      h("div", { class: "bp-form" }, ...field.rows, h("span", {}, "Starts from"), fromSel),
       h("div", { class: "col gap-s" }, h("span", { class: "small muted" }, "Where do you want to work on it?"), cards),
       pathRow,
-      h(
-        "div",
-        { class: "actions end" },
-        h("button", { class: "btn", onclick: () => close() }, "Cancel"),
-        h(
-          "button",
-          {
-            class: "btn primary",
-            onclick: () => {
-              const n = name.value.trim();
-              if (!n || prefixes.includes(n)) return toast("Give the branch a name, like feat/door-sounds.", "error");
-              if (P.data?.branches.some((b) => b.name === n)) return toast(`There's already a branch called ${n}.`, "error");
-              close();
-              const folder = where === "new" ? path.value.trim() : null;
-              work(where === "new" ? `Making ${n} in a new folder...` : `Making ${n}...`, () => api.createBranch(n, fromSel.value, folder), where === "new" ? `Made ${n} in a new folder` : `Made ${n} and switched to it`);
-            },
-          },
-          "Make branch",
-        ),
-      ),
+      note,
+      h("div", { class: "actions end" }, h("button", { class: "btn", onclick: () => close() }, "Cancel"), make),
     );
   }, undefined);
+}
+
+function renameBranchDialog(old: string) {
+  if (refuseWhileBusy()) return;
+  P.open = P.palette = false;
+  rerender();
+  const row = branchRow(old);
+  modal<void>((close) => {
+    const ok = h("button", { class: "btn primary" }, "Rename") as HTMLButtonElement;
+    const field = nameField(old, branchNames().filter((b) => b !== old), () => {
+      ok.disabled = !field?.ok() || field.full() === old;
+    });
+    const submit = () => {
+      if (ok.disabled) return;
+      const name = field.full();
+      close();
+      work({
+        title: `Renaming ${old}`,
+        first: "Renaming the branch",
+        run: () => api.renameBranch(old, name),
+        done: (oldOnServer) => (oldOnServer ? `Renamed to ${name}. The server still has ${old} until someone deletes it; your next push puts it there as ${name}.` : `Renamed to ${name}`),
+      });
+    };
+    ok.onclick = submit;
+    field.input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") submit();
+    });
+    return h(
+      "div",
+      { class: "card", style: "width: 560px" },
+      h("h2", {}, `Rename ${old}`),
+      h("div", { class: "bp-form" }, ...field.rows),
+      row?.onServer && h("p", { class: "muted small" }, "Only the copy on this computer is renamed. The old name stays on the server (it may have a pull request) until someone deletes it."),
+      h("div", { class: "actions end" }, h("button", { class: "btn", onclick: () => close() }, "Cancel"), ok),
+    );
+  }, undefined);
+}
+
+function renameFolderDialog(f: PickerFolder) {
+  if (refuseWhileBusy()) return;
+  P.open = P.palette = false;
+  rerender();
+  const block = f.main ? "The main folder can't be renamed from here." : f.editor ? "Unreal Editor is open from this folder. Close it first." : null;
+  const parent = f.top.slice(0, f.top.length - f.name.length);
+  modal<void>((close) => {
+    const where = h("span", { class: "mono small muted" });
+    const name = h("input", { class: "bp-input", type: "text", value: f.name, "aria-label": "Folder name" }) as HTMLInputElement;
+    const ok = h("button", { class: "btn primary", disabled: !!block }, "Rename") as HTMLButtonElement;
+    const sync = () => {
+      const n = name.value.trim();
+      where.textContent = parent + n;
+      ok.disabled = !!block || !n || n === f.name || /[\\/:*?"<>|]/.test(n);
+    };
+    name.addEventListener("input", sync);
+    const submit = () => {
+      if (ok.disabled) return;
+      const n = name.value.trim();
+      close();
+      work({ title: `Renaming ${f.name}`, first: "Moving the folder", run: () => api.renameFolder(f.root, n), done: () => `Renamed the folder to ${n}` });
+    };
+    ok.onclick = submit;
+    name.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") submit();
+    });
+    queueMicrotask(() => {
+      sync();
+      name.focus();
+      name.select();
+    });
+    return h(
+      "div",
+      { class: "card", style: "width: 560px" },
+      h("h2", {}, `Rename the folder ${f.name}`),
+      h("div", { class: "bp-form" }, h("span", {}, "Name"), h("div", { class: "col gap-xs" }, name, where)),
+      h("p", { class: "muted small" }, `Its branch ${f.branch ?? "(none)"} and its files stay as they are. Close programs that have files open in it first (Rider, Visual Studio, Explorer, a terminal).`),
+      block && h("div", { class: "banner error" }, icon("alert", 16), block),
+      f.claude && h("div", { class: "banner warn" }, icon("alert", 16), "Claude Code made this folder. A session still working in it would lose track of its files."),
+      h("div", { class: "actions end" }, h("button", { class: "btn", onclick: () => close() }, "Cancel"), ok),
+    );
+  }, undefined);
+}
+
+function restoreBranch(d: DeletedBranch) {
+  if (refuseWhileBusy()) return;
+  work({ title: `Bringing back ${d.name}`, first: "Making the branch again", run: () => api.restoreBranch(d.id), done: (name) => (name === d.name ? `${name} is back` : `Brought it back as ${name}`) });
 }
 
 function removeFolderDialog(f: PickerFolder) {
@@ -408,7 +685,7 @@ function removeFolderDialog(f: PickerFolder) {
               disabled: !!block,
               onclick: () => {
                 close();
-                work(`Removing ${f.name}...`, () => api.removeFolder(f.root, f.changed > 0), `Removed the folder ${f.name}`);
+                work({ title: `Removing ${f.name}`, first: "Deleting the folder", run: () => api.removeFolder(f.root, f.changed > 0), done: () => `Removed the folder ${f.name}` });
               },
             },
             "Remove folder",
@@ -447,13 +724,13 @@ async function deleteBranchDialog(name: string) {
     sync();
     del.onclick = () => {
       close();
-      work(`Deleting ${name}...`, () => api.deleteBranch(name, server.checked, loss.checked, check.serverSha, !!f), f ? `Deleted ${name} and its folder` : `Deleted ${name}`);
+      work({ title: `Deleting ${name}`, first: "Keeping a copy, then deleting", run: () => api.deleteBranch(name, server.checked, loss.checked, check.serverSha, !!f), done: () => (f ? `Deleted ${name} and its folder` : `Deleted ${name}`) });
     };
     return h(
       "div",
       { class: "card", style: "width: 560px" },
       h("h2", {}, f ? `Delete ${name} and its folder?` : `Delete ${name}?`),
-      h("p", { class: "muted" }, "A copy is kept as a restore point, so it can come back."),
+      h("p", { class: "muted" }, "A copy is kept, so it can come back: open the list and choose Show recently deleted."),
       block && h("div", { class: "banner error" }, icon("alert", 16), block),
       f && h("div", { class: "banner warn" }, icon("alert", 16), `It's open in the folder ${f.name}, which is removed too${f.changed ? `, with ${f.changed} uncommitted changes` : ""}.`),
       check.onServer && h("label", { class: "row gap-xs small" }, server, "Also delete it on the server"),
@@ -491,11 +768,27 @@ function model() {
 function folderMenu(e: MouseEvent, f: PickerFolder) {
   const entries: MenuEntry[] = [{ heading: folderLabel(f) }];
   if (!f.here) entries.push({ label: "Go to this folder", onClick: () => goTo(f) });
+  entries.push({ label: f.editor ? "Unreal Editor is open from it" : "Launch (no update)", disabled: f.editor, onClick: () => launchFrom(f) });
   entries.push({ label: "Open in file explorer", onClick: () => api.openPath(f.root).catch((err) => toast(errorText(err), "error")) });
+  entries.push("separator");
+  if (!f.main) entries.push({ label: "Rename folder...", onClick: () => renameFolderDialog(f) });
+  if (f.branch && f.branch !== P.data?.baseBranch) entries.push({ label: "Rename branch...", onClick: () => renameBranchDialog(f.branch!) });
   entries.push("separator");
   if (!f.main) entries.push({ label: "Remove folder...", danger: true, onClick: () => removeFolderDialog(f) });
   if (f.branch && f.branch !== P.data?.baseBranch && !f.here) entries.push({ label: "Delete branch and folder...", danger: true, onClick: () => deleteBranchDialog(f.branch!) });
-  contextMenu(e, entries);
+  contextMenu(e, tidy(entries));
+}
+
+/// Without separators that would sit next to each other or at the end.
+function tidy(entries: MenuEntry[]): MenuEntry[] {
+  const out: MenuEntry[] = [];
+  for (const x of entries) {
+    const last = out[out.length - 1];
+    if (x === "separator" && (last === undefined || last === "separator" || "heading" in last)) continue;
+    out.push(x);
+  }
+  while (out[out.length - 1] === "separator") out.pop();
+  return out;
 }
 
 function branchMenu(e: MouseEvent, b: BranchRow) {
@@ -506,6 +799,7 @@ function branchMenu(e: MouseEvent, b: BranchRow) {
     { label: "Open in a new folder...", onClick: () => newFolderDialog(b.name) },
     { label: "New branch from it...", onClick: () => newBranchDialog(b.name) },
   ];
+  if (b.local && b.name !== P.data?.baseBranch) entries.push({ label: "Rename...", onClick: () => renameBranchDialog(b.name) });
   if (b.name !== P.data?.baseBranch) entries.push("separator", { label: b.local ? "Delete branch..." : "Delete on the server...", danger: true, onClick: () => deleteBranchDialog(b.name) });
   contextMenu(e, entries);
 }
@@ -593,7 +887,13 @@ function branchItem(b: BranchRow, n: number) {
     h(
       "div",
       { class: "col min0" },
-      h("span", { class: "bp-t" }, h("span", { class: "ellipsis" }, b.name), b.name === P.data?.baseBranch && h("span", { class: "bp-tag base" }, "base")),
+      h(
+        "span",
+        { class: "bp-t" },
+        h("span", { class: "ellipsis" }, b.name),
+        b.name === P.data?.baseBranch && h("span", { class: "bp-tag base" }, "base"),
+        b.gone && h("span", { class: "bp-tag", title: "It was on the server and isn't anymore, usually because it was merged. Delete it when you're done with it." }, "gone from server"),
+      ),
       h("span", { class: "bp-s" }, b.local ? (b.onServer ? "not open in a folder" : "not open · only on this computer") : `on the server · ${b.subject}`),
     ),
     h(
@@ -633,6 +933,30 @@ function branchItem(b: BranchRow, n: number) {
   );
 }
 
+function deletedItem(d: DeletedBranch) {
+  return h(
+    "div",
+    { class: "bp-row", title: `Deleted ${ago(d.time)}. Its last commit: ${d.commit} ${d.subject}` },
+    h("span", { class: "bp-faint" }, icon("trash", 15)),
+    h("div", { class: "col min0" }, h("span", { class: "bp-t" }, h("span", { class: "ellipsis" }, d.name)), h("span", { class: "bp-s" }, h("span", { class: "ellipsis" }, `deleted ${ago(d.time)} · ${d.subject}`))),
+    h(
+      "div",
+      { class: "bp-r" },
+      h(
+        "button",
+        {
+          class: "btn small",
+          onclick: (e: Event) => {
+            e.stopPropagation();
+            restoreBranch(d);
+          },
+        },
+        "Bring back",
+      ),
+    ),
+  );
+}
+
 /// The rows in the order they show, for the keyboard.
 function rows(): (["f", PickerFolder] | ["b", BranchRow])[] {
   const v = visible();
@@ -655,6 +979,8 @@ function visible() {
     older: local.length - shownLocal.length,
     server: all || P.showServer ? server : [],
     serverHidden: all || P.showServer ? 0 : server.length,
+    deleted: P.showDeleted || all ? (P.data?.deleted ?? []).filter((d) => matches(d.name)) : [],
+    deletedHidden: P.showDeleted || all ? 0 : (P.data?.deleted.length ?? 0),
   };
 }
 
@@ -710,7 +1036,7 @@ function list() {
       },
       text,
     );
-  const nothing = P.query && !v.folders.length && !v.local.length && !v.server.length;
+  const nothing = P.query && !v.folders.length && !v.local.length && !v.server.length && !v.deleted.length;
   return h(
     "div",
     { class: `bp-list ${P.palette ? "palette" : ""}`, role: "dialog", "aria-label": "Branches and folders" },
@@ -729,6 +1055,9 @@ function list() {
       v.server.length > 0 && h("div", { class: "bp-sec" }, "On the server", h("span", { class: "bp-why" }, "teammates' branches")),
       ...v.server.map((b) => branchItem(b, n++)),
       v.serverHidden > 0 && more(`Show ${v.serverHidden} branches that are only on the server`, () => (P.showServer = true)),
+      v.deleted.length > 0 && h("div", { class: "bp-sec" }, "Recently deleted", h("span", { class: "bp-why" }, "kept so they can come back")),
+      ...v.deleted.map((d) => deletedItem(d)),
+      v.deletedHidden > 0 && more(`Show ${v.deletedHidden} recently deleted`, () => (P.showDeleted = true)),
     ),
     h(
       "div",

@@ -119,14 +119,22 @@ function showMenu(entries: MenuEntry[], place: (r: DOMRect) => { left: number; t
     window.removeEventListener("pointerdown", onDown, true);
     window.removeEventListener("blur", close);
     window.removeEventListener("resize", close);
-    window.removeEventListener("scroll", close, true);
+    window.removeEventListener("scroll", onScroll, true);
     if (before && document.contains(before)) before.focus({ preventScroll: true });
+  };
+  // A repaint that rebuilds a list puts its scroll position back, which fires a scroll on the new
+  // list: that isn't the person scrolling, so the menu stays.
+  const scrollers = new WeakSet(document.querySelectorAll("[data-keep-scroll]"));
+  const onScroll = (s: Event) => {
+    const t = s.target;
+    if (t instanceof Element && t.hasAttribute("data-keep-scroll") && !scrollers.has(t)) return;
+    close();
   };
   window.addEventListener("keydown", onKey, true);
   window.addEventListener("pointerdown", onDown, true);
   window.addEventListener("blur", close);
   window.addEventListener("resize", close);
-  window.addEventListener("scroll", close, true);
+  window.addEventListener("scroll", onScroll, true);
   open = { el, close, anchor };
 }
 

@@ -27,12 +27,37 @@
           { name: "feat/level-path-progress", local: true, onServer: true, ahead: 6, behind: 0, time: now() - 240, subject: "Track path progress" },
           { name: "feat/asset-naming-validator", local: true, onServer: false, ahead: 5, behind: 1, time: now() - 1200, subject: "Validate prefixes" },
           { name: "fix/door-hinge", local: true, onServer: true, ahead: 2, behind: 0, time: now() - 10800, subject: "Fix the hinge" },
+          { name: "feat/merged-thing", local: true, onServer: false, gone: true, ahead: 0, behind: 3, time: now() - 90000, subject: "Merged already" },
           { name: "feat/inventory-ui", local: true, onServer: false, ahead: 7, behind: 15, time: now() - 345600, subject: "Inventory grid" },
           { name: "feat/guardgoyle-ai", local: false, onServer: true, ahead: 4, behind: 2, time: now() - 18000, subject: "Guardgoyle patrols" },
         ];
         // Enough branches to scroll, like a real project.
         for (let i = 1; i <= 24; i++) branches.push({ name: `feat/old-work-${i}`, local: i % 3 !== 0, onServer: i % 2 === 0, ahead: i, behind: i * 2, time: now() - i * 86400 * 2, subject: `Old work ${i}` });
+        const deleted = [
+          { id: "refs/ue-dev-hub/deleted/20261203-101010000/feat/old-door", name: "feat/old-door", time: now() - 86400, commit: "1a2b3c4", subject: "Door prototype" },
+          { id: "refs/ue-dev-hub/deleted/20261201-090000000/wip/try-ai", name: "wip/try-ai", time: now() - 3 * 86400, commit: "5d6e7f8", subject: "Try new AI" },
+        ];
         let here = MAIN;
+        // Events to the frontend, like the backend's log lines.
+        const callbacks = {};
+        const listeners = {};
+        const emit = (event, payload) => (listeners[event] ?? []).forEach((id) => callbacks[id]?.({ event, id: 0, payload }));
+        const log = (level, text) => emit("log-lines", [{ level, text }]);
+        let cancelled = false;
+        /// Plays a step with progress lines, stopping with "Cancelled." when asked.
+        const steps = async (list) => {
+          cancelled = false;
+          for (const [info, progress] of list) {
+            log("info", info);
+            log("info", "> git something " + info.split(" ")[0].toLowerCase());
+            for (let i = 0; progress && i <= 20; i++) {
+              if (cancelled) throw "Cancelled.";
+              log("detail", `${progress}: ${String(i * 5).padStart(3)}% (${i}/20)`);
+              await wait(120);
+            }
+            await wait(300);
+          }
+        };
         const folderAt = (r) => folders.find((f) => f.root === r);
         const project = () => {
           const f = folderAt(here);
@@ -70,7 +95,7 @@
           },
           branch_picker: async ({ fetch }) => {
             await wait(fetch ? 600 : 150);
-            return { baseBranch: "develop", folders: folders.map((f) => ({ ...f, here: f.root === here })), branches, newFolderParent: "C:/Users/chillpert/Repos/Marmortal.folders" };
+            return { baseBranch: "develop", folders: folders.map((f) => ({ ...f, here: f.root === here })), branches: branches.map((b) => ({ gone: false, ...b })), newFolderParent: "C:\\Users\\chillpert\\Repos\\Marmortal-Worktrees", deleted, branchPrefixes: ["feat", "fix", "chore", "wip", "junk"] };
           },
           go_to_folder: ({ root }) => { here = root; return project(); },
           switch_branch: async ({ name, stash }) => {
@@ -84,7 +109,8 @@
             return project();
           },
           create_branch: async ({ name, from, folder }) => {
-            await wait(1000);
+            if (folder) await steps([["Downloading the art and audio files it needs (Git LFS)", "Downloading LFS objects"], [`Making the folder ${folder}`, null], [`Writing ${name}'s files into it`, "Updating files"]]);
+            else await wait(500);
             branches.push({ name, local: true, onServer: false, ahead: 0, behind: 0, time: now(), subject: "" });
             if (folder) {
               const slug = folder.split(/[\\/]/).pop();
@@ -95,8 +121,33 @@
             }
             return project();
           },
+          cancel_job: () => { cancelled = true; },
+          rename_branch: async ({ old, new: name }) => {
+            await wait(300);
+            const b = branches.find((x) => x.name === old);
+            b.name = name;
+            folders.filter((f) => f.branch === old).forEach((f) => (f.branch = name));
+            return b.onServer;
+          },
+          rename_folder: async ({ root, name }) => {
+            await wait(300);
+            const f = folderAt(root);
+            const parent = f.top.slice(0, f.top.length - f.name.length);
+            const was = f.root;
+            f.root = f.top = parent + name;
+            f.name = name;
+            if (here === was) here = f.root;
+            return project();
+          },
+          restore_branch: async ({ id }) => {
+            await wait(300);
+            const i = deleted.findIndex((d) => d.id === id);
+            const d = deleted.splice(i, 1)[0];
+            branches.push({ name: d.name, local: true, onServer: false, ahead: 1, behind: 0, time: d.time, subject: d.subject });
+            return d.name;
+          },
           open_in_new_folder: async ({ branch, folder }) => {
-            await wait(1500);
+            await steps([["Downloading the art and audio files it needs (Git LFS)", "Downloading LFS objects"], [`Making the folder ${folder}`, null], [`Writing ${branch}'s files into it`, "Updating files"], ["Updating nested repositories (submodules)", null]]);
             const b = branches.find((x) => x.name === branch);
             if (b) b.local = true;
             folders.push({ root: folder, top: folder, branch, commit: "1234567", main: false, name: folder.split(/[\\/]/).pop(), claude: false, changed: 0, compiled: false, editor: false });
@@ -127,11 +178,18 @@
         let cb = 0;
         window.__TAURI_INTERNALS__ = {
           metadata: { currentWindow: { label: "main" }, currentWebview: { windowLabel: "main", label: "main" } },
-          transformCallback: () => ++cb,
+          transformCallback: (fn) => {
+            callbacks[++cb] = fn;
+            return cb;
+          },
           unregisterCallback: () => {},
           convertFileSrc: (p) => p,
           invoke: async (cmd, args) => {
-            if (cmd.startsWith("plugin:")) return cmd.endsWith("|listen") ? ++cb : null;
+            if (cmd === "plugin:event|listen") {
+              (listeners[args.event] ??= []).push(args.handler);
+              return args.handler;
+            }
+            if (cmd.startsWith("plugin:")) return null;
             const fn = handlers[cmd];
             if (!fn) return null;
             try {
