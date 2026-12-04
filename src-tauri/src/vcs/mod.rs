@@ -197,6 +197,9 @@ pub struct Branch {
     pub subject: String,
     /// It was on the server and isn't anymore, usually because it was merged there.
     pub gone: bool,
+    /// Everything in it is on the base branch already, also when it was squashed or rebased
+    /// there: deleting it loses nothing. A commit added after it was merged makes this false.
+    pub merged: bool,
 }
 
 /// A deleted branch's kept copy, to bring it back.

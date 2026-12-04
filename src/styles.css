@@ -2830,27 +2830,33 @@ textarea.invalid {
 .branch-panel-head .branch-unpushed { margin-left: 6px; }
 
 /* The picker, branch first: each branch with the folder it's open in beside it. */
-.bp-list.wide { width: 620px; }
-.bp-list.wide.palette { width: 660px; }
-.bp-colhead { display: grid; grid-template-columns: 18px minmax(0, 1fr) 200px 86px; gap: 10px; padding: 8px 8px 2px; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--faint); }
-.bp-colhead .r { text-align: right; }
-.bp-item { position: relative; display: grid; grid-template-columns: 18px minmax(0, 1fr) 200px 86px; gap: 10px; align-items: center; padding: 7px 8px; border-radius: 8px; cursor: pointer; }
+.bp-list.wide { width: 660px; }
+.bp-list.wide.palette { width: 700px; }
+.bp-item { position: relative; display: grid; grid-template-columns: 22px minmax(0, 1fr) 190px 86px; gap: 10px; align-items: center; padding: 7px 8px; border-radius: 8px; cursor: pointer; }
 .bp-item:hover, .bp-item.hi { background: var(--nav-on); }
 .bp-item.cur { background: #1a2235; }
-.bp-home { color: var(--link); display: inline-flex; }
-.bp-brico { color: var(--muted); display: inline-flex; }
-.bp-fchip { display: inline-flex; align-items: center; gap: 6px; max-width: 200px; justify-self: start; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--border-strong); color: var(--text-2); font-size: 12px; white-space: nowrap; overflow: hidden; }
+.bp-ic { position: relative; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
+.bp-ic.home { color: var(--link); }
+.bp-ic.trunk { color: var(--text); }
+/* Merged into the base branch: a small purple check on the icon. */
+.bp-merged { position: absolute; right: -3px; bottom: -2px; width: 11px; height: 11px; border-radius: 50%; background: #8b5cf6; color: #fff; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 2px #151922; }
+.bp-merged svg { stroke-width: 3.2; }
+/* Uncommitted changes: an amber count after the name. */
+.bp-cnt { font-size: 10.5px; font-weight: 600; padding: 0 6px; border-radius: 999px; background: #3a2e18; color: #f0c674; line-height: 16px; flex: none; }
+.bp-loc { display: inline-flex; color: var(--muted); flex: none; }
+.bp-fchip { display: inline-flex; align-items: center; gap: 6px; max-width: 190px; justify-self: start; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--border-strong); color: var(--text-2); font-size: 12px; white-space: nowrap; overflow: hidden; }
 .bp-fchip > svg { flex: none; color: var(--muted); }
+/* Never compiled: dashed and dimmed. */
+.bp-fchip.nc { border-style: dashed; color: var(--muted); }
 .bp-fname { min-width: 3ch; overflow: hidden; text-overflow: ellipsis; }
-.bp-cdot { width: 7px; height: 7px; border-radius: 50%; background: #f0c674; display: inline-block; flex: none; }
-.bp-nocomp { color: var(--warn-pill-text); display: inline-flex; flex: none; }
+.bp-play { display: inline-flex; color: #52c47f; flex: none; }
 .bp-meta2 { display: flex; gap: 8px; justify-content: flex-end; align-items: center; color: var(--muted); font-size: 12px; white-space: nowrap; }
 .bp-ago { min-width: 3ch; text-align: right; }
 .bp-acts2 { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); display: none; gap: 4px; padding-left: 12px; background: var(--nav-on); }
 .bp-item:hover .bp-acts2, .bp-item.hi .bp-acts2 { display: flex; }
-.bp-split { height: 1px; background: var(--border-soft); margin: 4px 8px; }
+.bp-grp { display: flex; align-items: center; gap: 8px; padding: 12px 8px 4px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--faint); font-weight: 600; }
+.bp-grp-line { flex: 1; height: 1px; background: var(--border-soft); }
 
 /* A label next to a field with notes under it sits level with the field, not the notes. */
 .bp-label-top { align-self: start; padding-top: 9px; }
 .bp-list.wide .bp-body { padding-top: 6px; }
-.bp-trunk { color: var(--text); display: inline-flex; }

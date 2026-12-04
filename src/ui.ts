@@ -133,6 +133,7 @@ const ICONS: Record<string, string> = {
 // Other names addons may already use.
 ICONS.wrench = ICONS.tools;
 ICONS.home = '<path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/>';
+ICONS.play = '<path d="M7 4v16l13-8z" fill="currentColor" stroke="none"/>';
 ICONS.trunk = '<path d="M12 3v18"/><circle cx="12" cy="8" r="2.2"/><circle cx="12" cy="16" r="2.2"/>';
 ICONS.commit = '<circle cx="12" cy="12" r="3.5"/><path d="M3 12h5.5M15.5 12H21"/>';
 ICONS.help = '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.2a2.6 2.6 0 1 1 3.6 2.4c-.7.3-1.1.9-1.1 1.6v.6"/><path d="M12 17h.01"/>';

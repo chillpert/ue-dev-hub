@@ -201,7 +201,7 @@ pub fn branches(log: &Log, p: &Project, fetch: bool) -> Result<Vec<Branch>, Stri
     }
     let base = base_ref(p);
     let format = format!(
-        "%(refname)%09%(ahead-behind:{base})%09%(committerdate:unix)%09%(upstream:track)%09%(contents:subject)"
+        "%(refname)%09%(objectname)%09%(ahead-behind:{base})%09%(committerdate:unix)%09%(upstream:track)%09%(contents:subject)"
     );
     let rows = lines(
         p,
@@ -213,11 +213,15 @@ pub fn branches(log: &Log, p: &Project, fetch: bool) -> Result<Vec<Branch>, Stri
         ],
     );
     let mut out: Vec<Branch> = vec![];
+    // Each branch's newest commit: the local copy's when there is one.
+    let mut tips: std::collections::HashMap<String, String> = std::collections::HashMap::new();
     for row in rows {
-        let f: Vec<&str> = row.splitn(5, '\t').collect();
-        if f.len() < 5 {
+        let all: Vec<&str> = row.splitn(6, '\t').collect();
+        if all.len() < 6 {
             continue;
         }
+        let sha = all[1];
+        let f: Vec<&str> = [all[0]].into_iter().chain(all[2..].iter().copied()).collect();
         let (name, local) = if let Some(n) = f[0].strip_prefix("refs/heads/") {
             (n, true)
         } else if let Some(n) = f[0].strip_prefix("refs/remotes/origin/") {
@@ -227,6 +231,9 @@ pub fn branches(log: &Log, p: &Project, fetch: bool) -> Result<Vec<Branch>, Stri
         };
         if name == "HEAD" {
             continue;
+        }
+        if local || !tips.contains_key(name) {
+            tips.insert(name.to_string(), sha.to_string());
         }
         let (ahead, behind) = f[1]
             .split_once(' ')
@@ -252,11 +259,90 @@ pub fn branches(log: &Log, p: &Project, fetch: bool) -> Result<Vec<Branch>, Stri
             behind,
             time,
             gone,
+            merged: false,
             subject: f[4].to_string(),
         });
     }
+    mark_merged(p, &base, &mut out, &tips);
     out.sort_by_key(|b| std::cmp::Reverse(b.time));
     Ok(out)
+}
+
+type MergedCache = std::collections::HashMap<(String, String), bool>;
+
+/// Answers of `mark_merged`, by the branch's and the base branch's commit: they only change when
+/// one of them moves, and the list is read every time the picker opens.
+static MERGED: std::sync::Mutex<Option<MergedCache>> = std::sync::Mutex::new(None);
+
+/// Marks the branches whose changes are all on the base branch: merging one into it would change
+/// nothing. That holds after a plain merge, and after GitHub's "Squash and merge" or "Rebase and
+/// merge" too, which put the changes there under other commits. A commit added after the merge
+/// makes it false again, unless the base branch has that change as well.
+fn mark_merged(
+    p: &Project,
+    base: &str,
+    branches: &mut [Branch],
+    tips: &std::collections::HashMap<String, String>,
+) {
+    let base_name = p.default_branch();
+    let Some(base_sha) = read(p, &["rev-parse", "--verify", "--quiet", base]) else {
+        return;
+    };
+    let base_sha = base_sha.trim().to_string();
+    let Some(base_tree) = read(p, &["rev-parse", &format!("{base_sha}^{{tree}}")]) else {
+        return;
+    };
+    let base_tree = base_tree.trim().to_string();
+    let cache = || MERGED.lock().unwrap_or_else(|e| e.into_inner());
+    let mut todo: Vec<(usize, String)> = vec![];
+    for (i, b) in branches.iter_mut().enumerate() {
+        if b.name == base_name {
+            continue;
+        }
+        let Some(tip) = tips.get(&b.name) else {
+            continue;
+        };
+        // Nothing that isn't on the base branch.
+        if b.ahead == 0 {
+            b.merged = true;
+            continue;
+        }
+        let known = cache()
+            .get_or_insert_with(Default::default)
+            .get(&(tip.clone(), base_sha.clone()))
+            .copied();
+        match known {
+            Some(known) => b.merged = known,
+            None => todo.push((i, tip.clone())),
+        }
+    }
+    // Each check is its own Git call; a few at a time keeps a long list quick.
+    for chunk in todo.chunks(8) {
+        let found: Vec<(usize, String, bool)> = std::thread::scope(|s| {
+            let jobs: Vec<_> = chunk
+                .iter()
+                .map(|(i, tip)| {
+                    let (base_sha, base_tree) = (&base_sha, &base_tree);
+                    s.spawn(move || {
+                        // Only writes the merged tree to Git's object store; no branch or file
+                        // changes. A conflict fails it, which means not merged.
+                        let tree = read(p, &["merge-tree", "--write-tree", base_sha, tip]);
+                        let merged = tree
+                            .and_then(|t| t.lines().next().map(|l| l.trim() == base_tree))
+                            .unwrap_or(false);
+                        (*i, tip.clone(), merged)
+                    })
+                })
+                .collect();
+            jobs.into_iter().filter_map(|j| j.join().ok()).collect()
+        });
+        let mut c = cache();
+        let map = c.get_or_insert_with(Default::default);
+        for (i, tip, merged) in found {
+            branches[i].merged = merged;
+            map.insert((tip, base_sha.clone()), merged);
+        }
+    }
 }
 
 fn refuse_if_busy(p: &Project) -> Result<(), String> {
@@ -943,6 +1029,40 @@ mod tests {
         sh(&work, &["branch", "-q", "-D", "feat/x"]);
         sh(&work, &["fetch", "-q", "origin"]);
         work
+    }
+
+    #[test]
+    fn marks_branches_whose_changes_are_on_the_base_branch() {
+        let work = repo("merged");
+        let log = Log::none();
+        let p = Project::load(&work).unwrap();
+        let merged = |name: &str| {
+            branches(&log, &p, false)
+                .unwrap()
+                .into_iter()
+                .find(|b| b.name == name)
+                .unwrap()
+                .merged
+        };
+        // feat/x has a commit develop doesn't have.
+        assert!(!merged("feat/x"));
+        // Squashed into develop on the server, like GitHub's "Squash and merge".
+        sh(&work, &["merge", "--squash", "origin/feat/x"]);
+        sh(&work, &["commit", "-qm", "Squashed feat/x"]);
+        sh(&work, &["push", "-q", "origin", "develop"]);
+        sh(&work, &["fetch", "-q", "origin"]);
+        assert!(merged("feat/x"));
+        // A commit added after the merge: not merged anymore.
+        sh(&work, &["switch", "-q", "-c", "feat/x", "origin/feat/x"]);
+        std::fs::write(work.join("More.txt"), b"more\n").unwrap();
+        sh(&work, &["add", "-A"]);
+        sh(&work, &["commit", "-qm", "More"]);
+        sh(&work, &["switch", "-q", "develop"]);
+        assert!(!merged("feat/x"));
+        // A new branch with nothing in it loses nothing either.
+        sh(&work, &["branch", "feat/empty"]);
+        assert!(merged("feat/empty"));
+        let _ = std::fs::remove_dir_all(work.parent().unwrap());
     }
 
     #[test]

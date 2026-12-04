@@ -34,13 +34,15 @@
           { name: "feat/rungoyle-walk", local: true, onServer: false, ahead: 0, behind: 0, time: now() - 3600, subject: "Rungoyle walk cycle" },
           { name: "wip/engine-docs", local: true, onServer: false, ahead: 11, behind: 1, time: now() - 7200, subject: "Engine notes" },
           { name: "feat/dev-hub-toml", local: true, onServer: false, ahead: 0, behind: 0, time: now() - 7300, subject: "Hub settings" },
-          { name: "feat/asset-locks", local: true, onServer: true, ahead: 0, behind: 1, time: now() - 172800, subject: "Asset locks tool" },
+          { name: "feat/asset-locks", local: true, onServer: true, merged: true, ahead: 4, behind: 1, time: now() - 172800, subject: "Asset locks tool" },
           { name: "feat/asset-naming-validator", local: true, onServer: true, ahead: 5, behind: 1, time: now() - 173000, subject: "Validate prefixes" },
           { name: "fix/asset-naming-rules-link", local: true, onServer: true, ahead: 1, behind: 2, time: now() - 174000, subject: "Fix rules link" },
           { name: "fix/door-hinge", local: true, onServer: true, ahead: 2, behind: 0, time: now() - 10800, subject: "Fix the hinge" },
           { name: "feat/merged-thing", local: true, onServer: false, gone: true, ahead: 0, behind: 3, time: now() - 90000, subject: "Merged already" },
           { name: "feat/inventory-ui", local: true, onServer: false, ahead: 7, behind: 15, time: now() - 345600, subject: "Inventory grid" },
           { name: "feat/guardgoyle-ai", local: false, onServer: true, ahead: 4, behind: 2, time: now() - 18000, subject: "Guardgoyle patrols" },
+          { name: "feat/virpi-environment", local: false, onServer: true, ahead: 9, behind: 0, time: now() - 90000, subject: "Environment pass" },
+          { name: "fix/boss-room-lights", local: false, onServer: true, merged: true, ahead: 1, behind: 6, time: now() - 260000, subject: "Boss room lights" },
         ];
         // Enough branches to scroll, like a real project.
         for (let i = 1; i <= 24; i++) branches.push({ name: `feat/old-work-${i}`, local: i % 3 !== 0, onServer: i % 2 === 0, ahead: i, behind: i * 2, time: now() - i * 86400 * 2, subject: `Old work ${i}` });
@@ -124,7 +126,7 @@
           },
           branch_picker: async ({ fetch }) => {
             await wait(fetch ? 600 : 150);
-            return { baseBranch: "develop", folders: folders.map((f) => ({ ...f, here: f.root === here })), branches: branches.map((b) => ({ gone: false, ...b })), newFolderParent: "C:\\Users\\chillpert\\Repos\\Marmortal-Worktrees", deleted, branchPrefixes: [{ name: "feat", about: "A new feature, or a change to one players will notice" }, { name: "fix", about: "Repairs a bug" }, { name: "chore", about: "Upkeep nobody plays: tooling, settings, clean-ups" }, { name: "wip", about: "Work in progress you may throw away" }, { name: "junk", about: null }] };
+            return { baseBranch: "develop", folders: folders.map((f) => ({ ...f, here: f.root === here })), branches: branches.map((b) => ({ gone: false, merged: b.name !== "develop" && b.ahead === 0, ...b })), newFolderParent: "C:\\Users\\chillpert\\Repos\\Marmortal-Worktrees", deleted, branchPrefixes: [{ name: "feat", about: "A new feature, or a change to one players will notice" }, { name: "fix", about: "Repairs a bug" }, { name: "chore", about: "Upkeep nobody plays: tooling, settings, clean-ups" }, { name: "wip", about: "Work in progress you may throw away" }, { name: "junk", about: null }] };
           },
           go_to_folder: ({ root }) => { here = root; return project(); },
           switch_branch: async ({ name, stash }) => {

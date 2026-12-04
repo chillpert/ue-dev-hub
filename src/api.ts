@@ -537,6 +537,8 @@ export interface BranchRow {
   subject: string;
   /** It was on the server and isn't anymore, usually because it was merged there. */
   gone: boolean;
+  /** Everything in it is on the base branch: deleting it loses nothing. */
+  merged: boolean;
 }
 
 /** A deleted branch's kept copy. */
