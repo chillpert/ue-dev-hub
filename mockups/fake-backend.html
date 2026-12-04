@@ -8,7 +8,7 @@
     <!--
       The real hub frontend in a browser, answered by a stand-in for the Rust side, to try the UI
       without building the app: npm run dev, then open /mockups/fake-backend.html. Only what the
-      sidebar, Launch and the branch picker need is answered; other calls get null.
+      sidebar, Launch, the branch picker and Test a map need is answered; other calls get null.
     -->
     <script>
       (() => {
@@ -45,7 +45,25 @@
           };
         };
         const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        // Test a map: a few saved test runs to play with different launch parameters.
+        const testRun = (id, name, buildType, launchArgs, hoursAgo) => ({ id, name, map: "/Game/Maps/Crypt_P", buildType, bakeQuality: null, launchArgs, createdMs: Date.now() - hoursAgo * 3600e3, commit: "a899533", branch: "feat/bp-migration", size: 2.4e9 });
+        const testRuns = [
+          testRun("20261204-101500", "Crypt_P, Development", "Development", "-windowed -ResX=1280 -ResY=720 -nosound", 1),
+          testRun("20261203-171000", "Crypt_P, Shipping", "Shipping", "", 18),
+          testRun("20261202-093000", "Crypt_P, Test", "Test", "-trace=default -statnamedevents", 50),
+        ];
         const handlers = {
+          test_map_info: () => ({
+            maps: [{ name: "Crypt_P", package: "/Game/Maps/Crypt_P" }, { name: "Garden_P", package: "/Game/Maps/Garden_P" }],
+            recent: ["/Game/Maps/Crypt_P"], sourceBuild: true, engineLabel: "5.6", runs: testRuns.map((r) => ({ ...r })), lastBuildType: null,
+            qualities: ["Preview", "Medium", "High", "Production"], editorRunning: false, commandlets: [],
+          }),
+          map_lighting: () => ({ kind: "unchanged" }),
+          play_test_run: ({ id }) => console.log("play_test_run", id, testRuns.find((r) => r.id === id)?.launchArgs),
+          set_test_runs_args: ({ ids, args }) => {
+            if (ids.some((id) => !testRuns.find((r) => r.id === id))) throw "A test run doesn't exist anymore. Refresh and try again.";
+            for (const r of testRuns) if (ids.includes(r.id)) r.launchArgs = args.trim();
+          },
           hub_info: () => ({ version: "0.2.0", installed: true, packageManaged: false, offerInstall: false, platform: "windows", addonApi: 1 }),
           get_project: project,
           list_projects: () => [{ root: MAIN, displayName: "Marmortal", color: "#7a5cd6", branch: folderAt(here).branch, engineVersion: "5.6", missing: false, selected: true }],

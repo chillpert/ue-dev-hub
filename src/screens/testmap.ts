@@ -3,7 +3,7 @@ import { api, type MapInfo, type MapStatus, type TestMapInfo, type TestRun } fro
 import { jobView, startJob } from "../job";
 import { busy, busyLabel, current, rerender, store } from "../store";
 import { onEditorChange } from "./launch";
-import { confirmDialog, errorText, h, icon, modal, toast } from "../ui";
+import { confirmDialog, errorText, h, icon, modal, plural, toast } from "../ui";
 import { argsSummary, presetPicker } from "../launchargs";
 
 const t = {
@@ -138,6 +138,143 @@ function renameRun(run: TestRun) {
   });
 }
 
+// ---------- Launch settings of saved runs ----------
+
+/// Launch parameters used elsewhere on this screen, to copy instead of typing them again:
+/// the ones for new runs, then each saved run's. The same parameters are listed once.
+function argSources(except?: string): { label: string; args: string }[] {
+  const p = store.project!;
+  const all = [{ label: "New runs", args: (t.args ?? p.launchArgs).trim() }, ...(t.info?.runs ?? []).filter((r) => r.id !== except).map((r) => ({ label: r.name, args: r.launchArgs.trim() }))];
+  return all.filter((x, i) => all.findIndex((y) => y.args === x.args) === i);
+}
+
+const shorten = (s: string, n = 60) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
+/// A menu that fills in the launch parameters of another run. Null when there's nothing different to copy.
+function copyFrom(sources: { label: string; args: string }[], current: string, pick: (args: string) => void): HTMLElement | null {
+  const other = sources.filter((x) => x.args !== current.trim());
+  if (other.length === 0) return null;
+  return h(
+    "select",
+    {
+      class: "select block",
+      "aria-label": "Copy launch parameters from",
+      onchange: (e: Event) => {
+        const i = Number((e.target as HTMLSelectElement).value);
+        if (other[i]) pick(other[i].args);
+      },
+    },
+    h("option", { value: "", selected: true, disabled: true }, "Copy the settings of..."),
+    ...other.map((x, i) => h("option", { value: String(i), title: x.args }, `${x.label}: ${x.args ? shorten(x.args) : "no parameters"}`)),
+  );
+}
+
+/// Picks the launch parameters a saved run plays with, and optionally gives other runs the same.
+function launchSettings(run: TestRun) {
+  const p = store.project!;
+  const others = (t.info?.runs ?? []).filter((r) => r.id !== run.id);
+  const sources = argSources(run.id);
+  const shipping = run.buildType === "Shipping";
+  let value = run.launchArgs;
+  const also = new Set<string>();
+  modal<"save" | "play" | null>((close) => {
+    const body = h("div", { class: "col gap-s" });
+    const draw = () => {
+      const count = also.size + 1;
+      body.replaceChildren(
+        copyFrom(sources, value, (v) => {
+          value = v;
+          draw();
+        }) ?? "",
+        h("textarea", {
+          class: "mono small",
+          rows: 3,
+          "aria-label": "Launch parameters",
+          spellcheck: "false",
+          value,
+          oninput: (e: Event) => (value = (e.target as HTMLTextAreaElement).value),
+          onchange: draw,
+        }),
+        presetPicker({ value, set: (v) => (value = v), team: p.launchPresets, shipping, noMaps: true, rerender: draw }),
+        argsSummary(value, "Play starts the game", shipping) ?? "",
+        others.length > 0
+          ? h(
+              "div",
+              { class: "col gap-xs" },
+              h(
+                "div",
+                { class: "row between" },
+                h("span", { class: "section-label" }, "Also use these for"),
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    class: "link-btn small",
+                    onclick: () => {
+                      if (also.size === others.length) also.clear();
+                      else others.forEach((r) => also.add(r.id));
+                      draw();
+                    },
+                  },
+                  also.size === others.length ? "None" : "All",
+                ),
+              ),
+              h(
+                "div",
+                { class: "col", style: others.length > 5 ? "max-height: 190px; overflow-y: auto" : "" },
+                ...others.map((r) =>
+                  h(
+                    "label",
+                    { class: "option" },
+                    h("input", {
+                      type: "checkbox",
+                      checked: also.has(r.id),
+                      onchange: () => {
+                        if (!also.delete(r.id)) also.add(r.id);
+                        draw();
+                      },
+                    }),
+                    h(
+                      "span",
+                      { class: "col min0" },
+                      h("span", { class: "ellipsis" }, r.name),
+                      h("span", { class: "muted small mono ellipsis", title: r.launchArgs }, r.launchArgs ? `Now: ${shorten(r.launchArgs)}` : "Now: no parameters"),
+                    ),
+                  ),
+                ),
+              ),
+            )
+          : "",
+        h(
+          "div",
+          { class: "actions end" },
+          h("button", { class: "btn", onclick: () => close(null) }, "Cancel"),
+          h("button", { class: "btn", onclick: () => close("save") }, count > 1 ? `Save for ${plural(count, "run")}` : "Save"),
+          h("button", { class: "btn primary", onclick: () => close("play") }, icon("launch", 14, 'fill="currentColor" stroke="none"'), "Save and play"),
+        ),
+      );
+    };
+    draw();
+    return h(
+      "div",
+      { class: "card wide" },
+      h("h2", {}, "Launch settings"),
+      h("p", { class: "muted small" }, `For ${run.name}. Every Play uses these until you change them.`),
+      body,
+    );
+  }, null).then(async (choice) => {
+    if (!choice) return;
+    try {
+      await api.setTestRunsArgs([run.id, ...others.filter((r) => also.has(r.id)).map((r) => r.id)], value);
+      if (choice === "play") await api.playTestRun(run.id);
+      else toast(also.size ? `Saved for ${plural(also.size + 1, "run")}.` : "Saved.");
+    } catch (e) {
+      toast(errorText(e), "error");
+    }
+    await loadTestMap();
+  });
+}
+
 async function deleteRun(run: TestRun) {
   if (!(await confirmDialog(`Delete "${run.name}"?`, `This deletes the build from this computer and frees ${size(run.size)}.`, "Delete", true))) return;
   runAction(() => api.deleteTestRun(run.id));
@@ -175,11 +312,13 @@ function runsCard() {
             h("span", { class: "strong ellipsis" }, r.name),
             h(
               "span",
-              { class: "muted small ellipsis", title: r.launchArgs ? `Launch options: ${r.launchArgs}` : "" },
+              { class: "muted small ellipsis" },
               [r.map.split("/").pop(), r.buildType, r.bakeQuality ? `${r.bakeQuality} bake` : "no bake", r.commit && `${r.branch} ${r.commit}`, when(r.createdMs), size(r.size)].filter(Boolean).join(" · "),
             ),
+            h("span", { class: "muted small ellipsis", title: r.launchArgs }, r.launchArgs ? h("span", { class: "mono" }, r.launchArgs) : "No launch parameters"),
           ),
           h("button", { class: "btn primary small", onclick: () => runAction(() => api.playTestRun(r.id), false) }, icon("launch", 14, 'fill="currentColor" stroke="none"'), "Play"),
+          h("button", { class: "btn small", onclick: () => launchSettings(r) }, icon("settings", 14), "Launch settings"),
           h("button", { class: "btn small", onclick: () => renameRun(r) }, "Rename"),
           h("button", { class: "icon-btn", title: "Delete", "aria-label": `Delete ${r.name}`, onclick: () => deleteRun(r) }, icon("trash", 16)),
         ),
@@ -368,6 +507,10 @@ export function testMapScreen() {
               h(
                 "div",
                 { class: "col gap-s" },
+                copyFrom(argSources().slice(1), t.args ?? p.launchArgs, (v) => {
+                  t.args = v;
+                  rerender();
+                }),
                 h("textarea", {
                   class: "mono small",
                   rows: 3,

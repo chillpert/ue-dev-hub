@@ -633,6 +633,8 @@ export const api = {
   startTestMap: (options: TestMapOptions) => invoke<JobSnapshot>("start_test_map", { options }),
   playTestRun: (id: string) => invoke<void>("play_test_run", { id }),
   renameTestRun: (id: string, name: string) => invoke<void>("rename_test_run", { id, name }),
+  /** Gives these test runs the launch parameters every Play uses from then on. */
+  setTestRunsArgs: (ids: string[], args: string) => invoke<void>("set_test_runs_args", { ids, args }),
   deleteTestRun: (id: string) => invoke<void>("delete_test_run", { id }),
   deleteAllTestRuns: () => invoke<number>("delete_all_test_runs"),
 
