@@ -251,8 +251,15 @@ a:hover {
     scrollbar-width: thin;
   }
 }
-/* Report a problem: on a big enough window the form fills it, and the boxes share the height
-   instead of leaving it empty below. What's attached stays beside it. */
+/* Report a problem: not wider than reads well, with what's attached beside the form until the
+   window is too narrow for both. */
+.report-main > * {
+  width: 100%;
+  max-width: 1300px;
+  margin-inline: auto;
+}
+/* On a big enough window the form fills it, and the boxes share the height instead of leaving
+   it empty below. */
 @media (min-height: 700px) and (min-width: 1000px) {
   .report-main > .split {
     flex: 1 1 auto;

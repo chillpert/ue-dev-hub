@@ -12,6 +12,10 @@
     <style>
       html, body { height: auto; }
       body { padding: 20px; }
+      .ctl { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 18px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px; font-size: 13px; position: sticky; top: 0; background: var(--bg); z-index: 5; }
+      .ctl label { display: inline-flex; gap: 5px; align-items: center; cursor: pointer; }
+      .chg-dot { width: 7px; height: 7px; border-radius: 50%; background: #f0c674; display: inline-block; }
+      .chg-words { color: #f0c674; font-size: 11.5px; white-space: nowrap; }
       .intro { color: var(--muted); font-size: 13px; max-width: 1100px; line-height: 1.55; margin-bottom: 18px; }
       .grid { display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-start; }
       .opt { display: flex; flex-direction: column; gap: 8px; }
@@ -55,8 +59,8 @@
       .bf.home { box-shadow: inset 3px 0 0 #5b8def; background: #172238; }
       .bf.here { outline: 1px solid #3b5fa5; }
       .chip { display: inline-flex; align-items: center; gap: 5px; max-width: 200px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border-strong); font-size: 11.5px; color: var(--text-2); white-space: nowrap; overflow: hidden; }
-      .chip > span:not(.chg):not(.dot):not(.nb) { flex: 0 1 auto; min-width: 3ch; overflow: hidden; text-overflow: ellipsis; }
-      .chip > .chg, .chip > .dot, .chip > .nb { flex: none; }
+      .chip > span:not(.chg):not(.dot):not(.nb):not(.chg-dot):not(.chg-words) { flex: 0 1 auto; min-width: 3ch; overflow: hidden; text-overflow: ellipsis; }
+      .chip > .chg, .chip > .dot, .chip > .nb, .chip > .chg-dot, .chip > .chg-words { flex: none; }
       .pk.b { width: 560px; }
       .chip svg { width: 12px; height: 12px; flex: none; }
       .chip.home { border-color: #3b5fa5; color: #b8cfff; }
@@ -80,7 +84,8 @@
       .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 6px; }
       .tile { border: 1px solid var(--border-strong); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 3px; cursor: pointer; min-width: 0; }
       .tile:hover { background: var(--nav-on); }
-      .tile.home { grid-column: 1 / -1; border-color: #3b5fa5; background: #172238; }
+      .tile.home { border-color: #3b5fa5; background: #172238; }
+      .tile.wide { grid-column: 1 / -1; }
       .tile.here { outline: 2px solid #5b8def; outline-offset: -1px; }
       .tile .top { display: flex; align-items: center; gap: 6px; min-width: 0; }
       .tile .bot { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 11.5px; min-width: 0; }
@@ -93,6 +98,16 @@
       branches. In all four, ↑↓ only shows when a branch isn't level with develop, and uncommitted changes are a small amber pencil with a count instead of "3 uncommitted"
       (hover says it in words). Hover any row: it would show the same actions as today.
     </p>
+    <div class="ctl">
+      <span>Main folder:</span>
+      <label><input type="checkbox" data-m="top" checked> always on top</label>
+      <label><input type="checkbox" data-m="icon" checked> house icon</label>
+      <label><input type="checkbox" data-m="box" checked> blue box or edge</label>
+      <span style="margin-left:18px">Uncommitted changes:</span>
+      <label><input type="radio" name="chg" value="pen" checked> pencil and count</label>
+      <label><input type="radio" name="chg" value="dot"> dot only</label>
+      <label><input type="radio" name="chg" value="words"> words</label>
+    </div>
     <div class="grid" id="grid"></div>
     <script>
       const I = {
@@ -121,7 +136,18 @@
         { b: "feat/old-work-1", up: 1, down: 2, when: "2d" },
       ];
       const ab = (x) => (x.up || x.down ? `<span class="ab"><span class="up">↑${x.up}</span> <span class="down">↓${x.down}</span></span>` : "");
-      const chg = (x) => (x.chg ? `<span class="chg" title="${x.chg} uncommitted changes">${I.pen}${x.chg}</span>` : "");
+      const M = { top: true, icon: true, box: true };
+      let CHG = "pen";
+      const chg = (x) => {
+        if (!x.chg) return "";
+        const t = `${x.chg} uncommitted changes`;
+        if (CHG === "dot") return `<span class="chg-dot" title="${t}"></span>`;
+        if (CHG === "words") return `<span class="chg-words">${x.chg} uncommitted</span>`;
+        return `<span class="chg" title="${t}">${I.pen}${x.chg}</span>`;
+      };
+      const mainIcon = (x, other) => (x.main && M.icon ? I.home : other);
+      /// The folders in the order shown: the main one first only when it's pinned.
+      const ordered = () => (M.top ? folders : [folders[1], folders[2], folders[0], ...folders.slice(3)]);
       const flags = (x) =>
         [chg(x), x.editor ? `<span class="dot" title="Unreal Editor is open from it"></span>` : "", x.notCompiled ? `<span class="nb" title="Not compiled yet">${I.hammer}</span>` : ""].join("");
       const bname = (x) => x.b ?? `on ${x.commit}`;
@@ -131,50 +157,47 @@
 
       // A: today's sections, tidier, main folder pinned in a box.
       const aRow = (x) => `<div class="row ${x.here ? "here" : ""}">
-          <span class="ico ${x.main ? "main-ico" : ""}">${x.main ? I.home : x.here ? I.check : I.folder}</span>
+          <span class="ico ${x.main && M.icon ? "main-ico" : ""}">${mainIcon(x, x.here ? I.check : I.folder)}</span>
           <div class="grow"><span class="name">${bname(x)} ${tags(x)}</span><span class="sub">${x.main ? "main folder · you're here" : x.f}</span></div>
           <div class="right">${flags(x)}${ab(x)}<span>${x.when}</span></div></div>`;
       const aBranch = (x) => `<div class="row"><span class="ico">${I.branch}</span><div class="grow"><span class="name plain">${x.b} ${tags(x)}</span></div><div class="right">${ab(x)}<span>${x.when}</span></div></div>`;
-      const A =
+      const pinned = (x) => (x.main && M.box ? `<div class="pin">${aRow(x)}</div>` : aRow(x));
+      const A = () =>
         find() +
-        `<div class="pin">${aRow(folders[0])}</div>` +
-        `<div class="sec">Other folders</div>` +
-        folders.slice(1).map(aRow).join("") +
+        (M.top ? pinned(folders[0]) + `<div class="sec">Other folders</div>` + folders.slice(1).map(aRow).join("") : `<div class="sec">Folders</div>` + ordered().map(pinned).join("")) +
         `<div class="sec">Other branches</div>` +
         others.map(aBranch).join("") +
         `<div class="more">Show 24 older · Show 31 on the server</div>`;
 
       // B: one list of branches; the folder it's open in is a chip on the right.
-      const bRow = (x, isFolder) => `<div class="bf ${x.main ? "home" : ""} ${x.here ? "here" : ""}">
-          <span class="ico ${x.main ? "main-ico" : ""}">${x.main ? I.home : I.branch}</span>
+      const bRow = (x, isFolder) => `<div class="bf ${x.main && M.box ? "home" : ""} ${x.here ? "here" : ""}">
+          <span class="ico ${x.main && M.icon ? "main-ico" : ""}">${mainIcon(x, I.branch)}</span>
           <span class="name ${isFolder ? "" : "plain"}">${bname(x)} ${tags(x)}</span>
-          ${isFolder ? `<span class="chip ${x.main ? "home" : ""}" title="${x.f}">${x.main ? I.home : I.folder}<span>${x.main ? "main folder" : x.f}</span>${flags(x)}</span>` : `<span class="none">no folder</span>`}
+          ${isFolder ? `<span class="chip ${x.main && M.box ? "home" : ""}" title="${x.f}">${mainIcon(x, I.folder)}<span>${x.main ? "main folder" : x.f}</span>${flags(x)}</span>` : `<span class="none">no folder</span>`}
           <span class="right" style="justify-content:flex-end">${ab(x)}</span></div>`;
-      const B =
+      const B = () =>
         find() +
         `<div class="colhead"><span></span><span>Branch</span><span>Open in</span><span style="text-align:right">vs develop</span></div>` +
-        folders.filter((x) => x.b).map((x) => bRow(x, true)).join("") +
+        ordered().filter((x) => x.b).map((x) => bRow(x, true)).join("") +
         others.map((x) => bRow(x, false)).join("") +
         `<div class="sec">Folders on no branch</div>` +
         folders.filter((x) => !x.b).map((x) => bRow(x, true)).join("") +
         `<div class="more">Show 24 older · Show 31 on the server</div>`;
 
       // C: short list on the left, the highlighted row's details on the right.
-      const cRow = (x, sel) => `<div class="row ${sel ? "sel" : ""}"><span class="ico ${x.main ? "main-ico" : ""}">${x.main ? I.home : x.f ? I.folder : I.branch}</span><span class="name ${x.f ? "" : "plain"}" style="flex:1">${bname(x)}</span><span class="right">${chg(x)}${x.editor ? '<span class="dot"></span>' : ""}</span></div>`;
+      const cRow = (x, sel) => `<div class="row ${sel ? "sel" : ""}" style="${x.main && M.box ? "box-shadow: inset 3px 0 0 #5b8def; background: #172238" : ""}"><span class="ico ${x.main && M.icon ? "main-ico" : ""}">${mainIcon(x, x.f ? I.folder : I.branch)}</span><span class="name ${x.f ? "" : "plain"}" style="flex:1">${bname(x)}</span><span class="right">${chg(x)}${x.editor ? '<span class="dot"></span>' : ""}</span></div>`;
       const sel = folders[4];
-      const C =
+      const C = () =>
         find() +
         `<div class="two"><div class="list">` +
-        cRow(folders[0]) +
-        `<div class="sec">Folders</div>` +
-        folders.slice(1).map((x) => cRow(x, x === sel)).join("") +
+        (M.top ? cRow(folders[0]) + `<div class="sec">Folders</div>` + folders.slice(1).map((x) => cRow(x, x === sel)).join("") : `<div class="sec">Folders</div>` + ordered().map((x) => cRow(x, x === sel)).join("")) +
         `<div class="sec">Branches</div>` +
         others.map((x) => cRow(x)).join("") +
         `</div><div class="det">
           <h3>${sel.b} ${tags(sel)}</h3>
           <div class="kv">
             <span>Folder</span><span>asset-naming-validator<br><span class="sub">C:\\Users\\chillpert\\Repos\\Marmortal\\.claude\\worktrees\\asset-naming-validator</span></span>
-            <span>Uncommitted</span><span style="color:#f0c674">2 changes</span>
+            <span>Uncommitted</span><span>${chg(sel)} ${CHG === "words" ? "" : "2 changes"}</span>
             <span>vs develop</span><span>${ab(sel)} &nbsp;5 commits not on develop, 1 new on develop</span>
             <span>Compiled</span><span>Yes</span>
             <span>Unreal Editor</span><span>Not running</span>
@@ -185,21 +208,24 @@
         </div></div>`;
 
       // D: folders as tiles on top (main one full width), plain branch list under them.
-      const tile = (x) => `<div class="tile ${x.main ? "home" : ""} ${x.here ? "here" : ""}">
-          <div class="top"><span class="ico ${x.main ? "main-ico" : ""}">${x.main ? I.home : I.folder}</span><span class="name">${bname(x)}</span>${x.claude ? '<span class="tag claude">Claude</span>' : ""}</div>
+      const tile = (x) => `<div class="tile ${x.main && M.box ? "home" : ""} ${x.main && M.top ? "wide" : ""} ${x.here ? "here" : ""}">
+          <div class="top"><span class="ico ${x.main && M.icon ? "main-ico" : ""}">${mainIcon(x, I.folder)}</span><span class="name">${bname(x)}</span>${x.claude ? '<span class="tag claude">Claude</span>' : ""}</div>
           <div class="bot"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${x.main ? "main folder · you're here" : x.f}</span><span style="margin-left:auto;display:flex;gap:6px;align-items:center">${flags(x)}${ab(x)}</span></div></div>`;
-      const D =
+      const D = () =>
         find() +
-        `<div class="sec">Folders</div><div class="tiles">${folders.map(tile).join("")}</div>` +
+        `<div class="sec">Folders</div><div class="tiles">${ordered().map(tile).join("")}</div>` +
         `<div class="sec">Other branches</div>` +
         others.map(aBranch).join("") +
         `<div class="more">Show 24 older · Show 31 on the server</div>`;
 
-      document.getElementById("grid").innerHTML =
-        opt("A. Today's sections, tidier", "Closest to now. The main folder is pinned on top in a blue box with a house icon; other folders follow, then branches. Rows lose the \"N uncommitted\" text: a pencil with a count, a green dot for a running editor, a hammer for not compiled.", A) +
-        opt("B. Branch first, folder beside it", "One list of branches. If a branch is open in a folder, that folder is a chip on the right (house for the main folder, which also gets a blue edge); otherwise \"no folder\". The few folders on no branch (Claude's detached ones) get their own small section at the end.", B, "b") +
-        opt("C. Short list, details on the right", "Rows are only an icon, a name and the pencil count. The row you hover or move to with the arrow keys shows everything on the right: folder path, changes, ↑↓ in words, latest commits, and buttons. Wider, but each row is calm.", C, "wide") +
-        opt("D. Folder tiles, then branches", "Folders become tiles in two columns, the main folder a full-width blue tile at the top; the branches not open anywhere are a plain list under them. Folders stand apart from branches at a glance.", D);
+      const render = () => (document.getElementById("grid").innerHTML =
+        opt("A. Today's sections, tidier", "Closest to now. The main folder is pinned on top in a blue box with a house icon; other folders follow, then branches. Rows lose the \"N uncommitted\" text: a pencil with a count, a green dot for a running editor, a hammer for not compiled.", A()) +
+        opt("B. Branch first, folder beside it", "One list of branches. If a branch is open in a folder, that folder is a chip on the right (house for the main folder, which also gets a blue edge); otherwise \"no folder\". The few folders on no branch (Claude's detached ones) get their own small section at the end.", B(), "b") +
+        opt("C. Short list, details on the right", "Rows are only an icon, a name and the pencil count. The row you hover or move to with the arrow keys shows everything on the right: folder path, changes, ↑↓ in words, latest commits, and buttons. Wider, but each row is calm.", C(), "wide") +
+        opt("D. Folder tiles, then branches", "Folders become tiles in two columns, the main folder a full-width blue tile at the top; the branches not open anywhere are a plain list under them. Folders stand apart from branches at a glance.", D()));
+      render();
+      document.querySelectorAll("[data-m]").forEach((el) => el.addEventListener("change", () => ((M[el.dataset.m] = el.checked), render())));
+      document.querySelectorAll('input[name="chg"]').forEach((el) => el.addEventListener("change", () => ((CHG = el.value), render())));
     </script>
   </body>
 </html>
