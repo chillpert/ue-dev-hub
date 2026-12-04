@@ -1,6 +1,6 @@
 // Builds: packaged builds on this computer and the team's on Nextcloud, ready to play or download.
 import { api, type BuildSort, type BuildsInfo, type DownloadSnapshot, type RemoteBuild } from "../api";
-import { go } from "../nav";
+import { go, openSettings } from "../nav";
 import { busy, current, rerender, store } from "../store";
 import { jobView, startJob } from "../job";
 import { loadNextcloud, nextcloudConnected } from "../nextcloud";
@@ -627,7 +627,7 @@ function buildRow(x: Row, primary: boolean, canUpload: boolean) {
             class: "btn small",
             disabled: !l.exe || busy(),
             title: nextcloudConnected() ? "Upload this build to Nextcloud" : "Connect to Nextcloud in Settings first",
-            onclick: () => (nextcloudConnected() ? upload(l) : go("settings")),
+            onclick: () => (nextcloudConnected() ? upload(l) : openSettings()),
           },
           icon("upload", 14),
           "Upload",
@@ -699,7 +699,7 @@ function cloudLine() {
       { class: "inline-hint" },
       icon("cloud", 18),
       h("span", { class: "grow" }, "Connect to Nextcloud in Settings to also see the team's builds and download them."),
-      h("button", { class: "btn small", onclick: () => go("settings") }, "Open Settings"),
+      h("button", { class: "btn small", onclick: () => openSettings() }, "Open Settings"),
     );
   if (b.remoteError)
     return h(

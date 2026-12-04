@@ -1,7 +1,7 @@
 // Settings: personal choices and the project list.
 import { api, type AfterLaunch } from "../api";
 import { keepHolding, rerender, store } from "../store";
-import { errorText, h, icon, toast } from "../ui";
+import { errorText, h, icon, modal, toast } from "../ui";
 import { setAutoLaunch } from "./launch";
 import { checkForHubUpdate, installHub } from "../updater";
 import { loadNextcloud, nextcloudCard } from "../nextcloud";
@@ -167,19 +167,17 @@ async function setAfterLaunch(action: AfterLaunch) {
   rerender();
 }
 
-export async function loadSettings() {
+async function loadSettings() {
   store.projects = await api.listProjects().catch(() => store.projects);
   rerender();
   loadNextcloud(true);
   loadAddonsCard();
 }
 
-export function settingsScreen() {
+/// Every settings section, top to bottom.
+function sections(): (Node | null)[] {
   const p = store.project!;
-  return h(
-    "main",
-    { class: "main narrow" },
-    h("header", { class: "page-head" }, h("div", { class: "col gap-xs" }, h("h1", {}, "Settings"), h("p", { class: "muted" }, "Your own choices. Team settings live in the project's ue-dev-hub.toml."))),
+  return [
     h(
       "section",
       { class: "card" },
@@ -299,5 +297,56 @@ export function settingsScreen() {
           h("button", { class: "btn primary", onclick: installHub }, "Install"),
         ),
     ),
-  );
+  ];
+}
+
+// The open Settings dialog: how to draw it again after a change, and how to close it.
+let open: { redraw: () => void; close: () => void } | null = null;
+
+/// Draws the open Settings dialog again with what's in the store. Closes it when no project is open.
+export function redrawSettings() {
+  open?.redraw();
+}
+
+export function closeSettings() {
+  open?.close();
+}
+
+/// Shows Settings in a big dialog over the screen you're on, every section in one scrolling column.
+export function openSettingsDialog() {
+  if (open || !store.project) return;
+  void modal<void>((close) => {
+    const body = h("div", { class: "settings-body col", "data-keep-scroll": "settings" });
+    const done = () => {
+      open = null;
+      close();
+    };
+    const redraw = () => {
+      if (!store.project) return done();
+      try {
+        body.replaceChildren(...sections().filter((n): n is Node => n !== null));
+      } catch (e) {
+        console.error(e);
+        body.replaceChildren(h("section", { class: "card" }, h("p", { class: "pre" }, `Settings hit an error while drawing.
+
+${errorText(e)}`)));
+      }
+    };
+    open = { redraw, close: done };
+    redraw();
+    return h(
+      "div",
+      { class: "settings-dialog", "aria-labelledby": "settings-title" },
+      h(
+        "header",
+        { class: "settings-head" },
+        h("div", { class: "col gap-xs grow" }, h("h1", { id: "settings-title" }, "Settings"), h("p", { class: "muted" }, "Your own choices. Team settings live in the project's ue-dev-hub.toml.")),
+        h("button", { class: "icon-btn", title: "Close (Esc)", "aria-label": "Close Settings", onclick: done }, icon("x", 18)),
+      ),
+      body,
+    );
+  }, undefined).then(() => {
+    open = null;
+  });
+  void loadSettings();
 }

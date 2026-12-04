@@ -1,7 +1,7 @@
 // App state shared by all screens. Screens read it and call `rerender()` after changing it.
 import type { AddonInfo, AfterLaunch, Check, JobState, NextcloudStatus, Prefs, ProjectEntry, ProjectInfo } from "./api";
 
-export type BuiltinScreen = "launch" | "package" | "builds" | "test" | "report" | "tools" | "setup" | "settings";
+export type BuiltinScreen = "launch" | "package" | "builds" | "test" | "report" | "tools" | "setup";
 /// Addon pages are `addon:<addon id>:<page id>`.
 export type Screen = BuiltinScreen | `addon:${string}`;
 

@@ -4,7 +4,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import type * as Contract from "../addon-api/index";
 import { api, type AddonInfo, type Commit, type ProjectInfo, type UpdateInfo, type UpdateResult } from "./api";
 import { avatar, loadAvatars } from "./avatars";
-import { go, setHidden, sidebarEntries } from "./nav";
+import { go, openSettings, setHidden, sidebarEntries } from "./nav";
 import { busy, busyLabel, current, rerender, store, type Screen } from "./store";
 import { confirmDialog, dialogOpen, errorText, h, icon, modal, plural, registerIcon, toast } from "./ui";
 import { contextMenu, type MenuEntry } from "./menu";
@@ -454,7 +454,7 @@ function errorPage(title: string, text: string) {
     "main",
     { class: "main narrow" },
     h("header", { class: "page-head" }, h("h1", {}, title)),
-    h("section", { class: "card" }, h("p", { class: "pre" }, text), h("button", { class: "btn", onclick: () => go("settings") }, "Open Settings")),
+    h("section", { class: "card" }, h("p", { class: "pre" }, text), h("button", { class: "btn", onclick: () => openSettings() }, "Open Settings")),
   );
 }
 

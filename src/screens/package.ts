@@ -4,7 +4,7 @@ import { jobView, startJob } from "../job";
 import { busy, busyLabel, current, rerender, store } from "../store";
 import { onEditorChange } from "./launch";
 import { errorText, h, icon, isWindows, plural } from "../ui";
-import { go } from "../nav";
+import { go, openSettings } from "../nav";
 import { nextcloudConnected } from "../nextcloud";
 import { bakeMapPicker, changedMaps } from "./bake-maps";
 import { openLinkOr } from "../links";
@@ -283,7 +283,7 @@ function optionsSection() {
           { class: "col" },
           h("span", {}, "Upload to Nextcloud when it's done"),
           !nextcloudConnected()
-            ? h("a", { href: "#", class: "small", onclick: (e: Event) => (e.preventDefault(), go("settings")) }, "Connect to Nextcloud in Settings first")
+            ? h("a", { href: "#", class: "small", onclick: (e: Event) => (e.preventDefault(), openSettings()) }, "Connect to Nextcloud in Settings first")
             : h("span", { class: "muted small" }, !form.zip ? "Needs the zip" : `To ${store.nextcloud?.folder}. Continues where it stopped if the connection drops.`),
         ),
       ),
