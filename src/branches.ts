@@ -866,7 +866,11 @@ function branchMenu(e: MouseEvent, b: BranchRow) {
 function folderChip(f: PickerFolder) {
   return h(
     "span",
-    { class: `bp-fchip ${f.compiled ? "" : "nc"}`, title: f.top },
+    {
+      class: `bp-fchip ${f.compiled ? "" : "nc"}`,
+      // The chip's own tooltip hides the row's, so it repeats what the dashes and the play mark mean.
+      title: [f.top, f.editor ? "Unreal Editor is open from this folder" : "", f.compiled ? "" : "Dashed outline: this folder isn't compiled yet"].filter(Boolean).join("\n"),
+    },
     icon(f.main ? "home" : "folder", 13),
     h("span", { class: "bp-fname" }, f.main ? "main folder" : f.name),
     f.editor && h("span", { class: "bp-play" }, icon("play", 10)),
