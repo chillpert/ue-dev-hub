@@ -1,14 +1,24 @@
 // Tools: everyday helpers for the project, one click each.
-import { api, type ToolsInfo } from "../api";
+import { api, type JobSnapshot, type StoredFiles, type ToolsInfo } from "../api";
 import { jobView, startJob } from "../job";
-import { busy as anythingRunning, busyLabel, current, hasTool, rerender, store } from "../store";
+import { busy as anythingRunning, busyLabel, current, hasTool, jobRunning, rerender, store } from "../store";
 import { confirmDialog, errorBanner, errorText, h, icon, ideNames, modal, plural, showInFolderLabel, toast } from "../ui";
 import { forgetIdeChoice } from "./launch";
 import { bakeMapPicker, changedMaps, type BakeChoice } from "./bake-maps";
 
-const tl = { info: null as ToolsInfo | null, error: null as string | null };
+const tl = {
+  info: null as ToolsInfo | null,
+  error: null as string | null,
+  /** Undefined while checking; null when the project keeps no downloaded art and audio. */
+  stored: undefined as StoredFiles | null | undefined,
+  storedError: null as string | null,
+  storedLoading: false,
+  /** Why freeing up space failed the last time. */
+  freeError: null as string | null,
+};
 
 export async function loadTools() {
+  if (tl.stored === undefined && !tl.storedLoading && hasTool("free_space")) loadStored();
   const gen = store.gen;
   try {
     const info = await api.toolsInfo();
@@ -22,9 +32,86 @@ export async function loadTools() {
   rerender();
 }
 
+/// Finding the old versions can take a while, so it loads apart from the rest of the page.
+async function loadStored() {
+  const gen = store.gen;
+  tl.storedLoading = true;
+  try {
+    const stored = await api.storedFiles();
+    if (!current(gen)) return;
+    tl.stored = stored;
+    tl.storedError = null;
+  } catch (e) {
+    if (!current(gen)) return;
+    tl.storedError = errorText(e);
+  } finally {
+    if (current(gen)) tl.storedLoading = false;
+  }
+  rerender();
+}
+
 export function resetTools() {
   tl.info = null;
   tl.error = null;
+  tl.stored = undefined;
+  tl.storedError = null;
+  tl.storedLoading = false;
+  tl.freeError = null;
+}
+
+/// The row shows the job's progress and result, so it never opens the job page.
+export async function freeSpaceFinished(snap: JobSnapshot) {
+  if (snap.ok) toast(snap.message ?? "Done");
+  tl.freeError = snap.ok || snap.cancelled ? null : (snap.message ?? "It didn't work.");
+  await api.dismissJob().catch(() => {});
+  if (store.job?.snapshot.id === snap.id) store.job = null;
+  tl.stored = undefined;
+  tl.storedError = null;
+  loadStored();
+  rerender();
+}
+
+/// "11.2 GB" or "340 MB", as the backend writes sizes.
+function size(bytes: number): string {
+  if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(1)} GB`;
+  if (bytes >= 1e6) return `${Math.round(bytes / 1e6)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1e3))} KB`;
+}
+
+async function freeSpace(old: number) {
+  const label = `Free up ${size(old)}`;
+  if (!(await confirmDialog(`${label}?`, "Only old versions the server still has. Recent branches, unpushed work and stashes stay.", label))) return;
+  tl.freeError = null;
+  await startJob(() => api.startTool("freeSpace"));
+}
+
+function retryStored() {
+  tl.storedError = null;
+  tl.stored = undefined;
+  loadStored();
+  rerender();
+}
+
+function storedRow(busy: boolean) {
+  const title = "Downloaded art and audio";
+  const job = store.job?.snapshot.kind === "freeSpace" && jobRunning() ? store.job.snapshot : null;
+  if (job) {
+    const pct = job.progress?.percent;
+    const status = job.progress?.label ? `Deleting... ${job.progress.label}` : "Checking with server...";
+    const bar = h("div", { class: `progress ${pct == null ? "indeterminate" : ""}` }, h("div", { style: pct == null ? "" : `width: ${Math.min(100, pct).toFixed(1)}%` }));
+    return row("drive", title, h("div", { class: "col min0" }, h("span", { class: "muted small" }, status), bar), h("button", { class: "btn", disabled: true }, "Freeing up..."));
+  }
+  if (tl.storedError) return row("drive", title, h("span", { class: "muted small", title: tl.storedError }, "Couldn't check"), h("button", { class: "btn", onclick: retryStored }, "Try again"));
+  const s = tl.stored;
+  if (s === undefined) return row("drive", title, "Checking...", h("button", { class: "btn", disabled: true }, "Free up space"));
+  if (s === null) return null;
+  const text = `${size(s.total)} · ${s.old > 0 ? `${size(s.old)} old` : "nothing old"}`;
+  const button =
+    s.old > 0
+      ? h("button", { class: "btn", disabled: busy, onclick: run(() => freeSpace(s.old)) }, tl.freeError ? "Try again" : `Free up ${size(s.old)}`)
+      : h("button", { class: "btn", disabled: true }, "Free up space");
+  if (!tl.freeError) return row("drive", title, text, button);
+  return row("drive", title, h("div", { class: "col min0" }, h("span", { class: "muted small" }, text), h("span", { class: "error-text small", title: tl.freeError }, tl.freeError.split("\n\n")[0])), button);
 }
 
 function row(ic: string, title: string, text: Node | string, ...actions: (Node | false | null)[]) {
@@ -149,12 +236,13 @@ export function toolsScreen() {
       ),
   ].filter(Boolean);
 
-  const fix = [
+  const space = [
+    hasTool("free_space") && storedRow(busy),
     hasTool("clean") &&
       row(
         "trash",
-        "Clean build files",
-        "Deletes Binaries, Intermediate and the .sln. Compiling the next time takes a while, because everything is built from scratch.",
+        "Build files",
+        "Binaries, Intermediate, .sln",
         h(
           "button",
           {
@@ -170,6 +258,9 @@ export function toolsScreen() {
           "Clean",
         ),
       ),
+  ].filter(Boolean);
+
+  const fix = [
     hasTool("regenerate") && row("refresh", "Regenerate project files", "Use it when your IDE doesn't show new C++ files.", h("button", { class: "btn", disabled: busy, onclick: () => startJob(() => api.startTool("regenerate")) }, "Regenerate")),
     hasTool("repair_git") && row("git", "Repair Git setup", "Reinstalls hooks and LFS, fetches submodules again.", h("button", { class: "btn", disabled: busy, onclick: () => startJob(() => api.startTool("repairGit")) }, "Repair")),
   ].filter(Boolean);
@@ -188,6 +279,7 @@ export function toolsScreen() {
     tl.error && errorBanner(tl.error, loadTools),
     h("section", { class: "card", "aria-labelledby": "open" }, h("h2", { id: "open" }, "Open"), ...open),
     content.length > 0 && h("section", { class: "card", "aria-labelledby": "build" }, h("h2", { id: "build" }, "Content and builds"), ...content),
+    space.length > 0 && h("section", { class: "card", "aria-labelledby": "space" }, h("h2", { id: "space" }, "Disk space"), ...space),
     fix.length > 0 && h("section", { class: "card", "aria-labelledby": "fix" }, h("h2", { id: "fix" }, "When something is broken"), ...fix),
   );
 }

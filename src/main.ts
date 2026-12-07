@@ -19,7 +19,7 @@ import { loadReport, reportScreen, resetReport } from "./screens/report";
 import { closeSettings, openSettingsDialog, redrawSettings } from "./screens/settings";
 import { runChecks, setReloadProject, setupScreen } from "./screens/setup";
 import { loadTestMap, resetTestMap, testMapScreen } from "./screens/testmap";
-import { loadTools, resetTools, toolsScreen } from "./screens/tools";
+import { freeSpaceFinished, loadTools, resetTools, toolsScreen } from "./screens/tools";
 
 const app = document.getElementById("app")!;
 hideBrowserMenu();
@@ -332,7 +332,8 @@ listen<JobSnapshot>("job", (e) => {
       loadPackage();
       loadBuilds();
     }
-    if (store.screen === "tools") loadTools();
+    if (e.payload.kind === "freeSpace") freeSpaceFinished(e.payload);
+    else if (store.screen === "tools") loadTools();
   }
 });
 listen<DownloadSnapshot[]>("downloads", (e) => setDownloads(e.payload));

@@ -25,7 +25,7 @@ pub const READ_ONLY: &[&str] = &[
 ];
 
 /// Long enough for a slow fetch or a first sign-in, short enough that nothing hangs forever.
-const GIT_TIMEOUT_SECS: u64 = 600;
+pub(crate) const GIT_TIMEOUT_SECS: u64 = 600;
 
 pub(crate) fn git(log: &Log, project: &Project, args: &[&str]) -> Result<proc::Output, String> {
     log.info(format!("> git {}", args.join(" ")));
@@ -1456,6 +1456,14 @@ impl Vcs for Git {
                 download: ("Download Git LFS", "https://git-lfs.com"),
             },
         ]
+    }
+
+    fn stored_files(&self, p: &Project) -> Result<Option<super::StoredFiles>, String> {
+        super::git_lfs::stored_files(p)
+    }
+
+    fn delete_old_versions(&self, log: &Log, p: &Project) -> Result<super::Freed, String> {
+        super::git_lfs::delete_old_versions(log, p)
     }
 
     fn manages(&self, p: &Project) -> bool {

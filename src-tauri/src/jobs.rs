@@ -42,6 +42,7 @@ pub enum JobKind {
     Dependencies,
     Regenerate,
     RepairGit,
+    FreeSpace,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -658,6 +659,10 @@ mod tests {
         assert_eq!(
             serde_json::to_value(JobKind::RepairGit).unwrap(),
             "repairGit"
+        );
+        assert_eq!(
+            serde_json::to_value(JobKind::FreeSpace).unwrap(),
+            "freeSpace"
         );
     }
 }

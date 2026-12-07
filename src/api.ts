@@ -390,6 +390,12 @@ export interface AppChoice {
   name: string;
 }
 
+export interface StoredFiles {
+  total: number;
+  /** Old versions among them, which freeing up space would delete. */
+  old: number;
+}
+
 export interface ToolsInfo {
   terminals: AppChoice[];
   ides: AppChoice[];
@@ -667,6 +673,8 @@ export const api = {
   reportMarkdown: (input: ReportInput) => invoke<string>("report_markdown", { input }),
 
   toolsInfo: () => invoke<ToolsInfo>("tools_info"),
+  /** Downloaded art and audio files, in bytes; null when the project keeps none. Can take a while. */
+  storedFiles: () => invoke<StoredFiles | null>("stored_files"),
   ideChoices: () => invoke<{ ides: AppChoice[]; ide: string | null }>("ide_choices"),
   openTerminal: (id: string | null) => invoke<void>("open_terminal", { id }),
   openIde: (id: string | null) => invoke<void>("open_ide", { id }),

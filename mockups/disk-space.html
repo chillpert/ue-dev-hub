@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="/src/styles.css" />
+    <title>Disk space mockup</title>
+    <style>
+      html, body { height: auto; }
+      body { padding: 16px; }
+      .mock-bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 6px; }
+      .mock-note { color: var(--muted); font-size: 13px; max-width: 760px; margin-bottom: 14px; }
+      .stage { border: 1px solid var(--border); border-radius: 14px; background: var(--bg); }
+      .stage .main { min-height: 0; }
+      .row-status { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+      .row-status .progress { margin: 6px 0 2px; width: 260px; }
+      .inline-error { color: var(--danger, #f87171); }
+    </style>
+  </head>
+  <body>
+    <div class="mock-bar"><div class="segmented" id="states"></div></div>
+    <p class="mock-note" id="note"></p>
+    <div class="stage" id="stage"></div>
+    <script type="module">
+      import { h, icon, modal, toast } from "/src/ui.ts";
+
+      const STATES = {
+        checking: ["Checking", "Right after the page opens: the size comes from a dry run in the background, so the page never waits for it."],
+        ready: ["Ready", "Old versions found. The button names the space it frees. Click it for the confirm dialog."],
+        running: ["Running", "While it deletes. Other tools wait, as with any job."],
+        done: ["Done", "After it finishes: a toast with the space freed, and the row shows the new size."],
+        nothing: ["Nothing to free", "Nothing old to delete: the button is greyed out, and the row says why."],
+        offline: ["Offline", "The server couldn't confirm it has the files, so nothing was deleted."],
+      };
+      const S = { state: "ready" };
+
+      function row(ic, title, text, ...actions) {
+        return h(
+          "div",
+          { class: "tool-row" },
+          h("span", { class: "accent-icon" }, icon(ic, 20)),
+          h("div", { class: "col grow min0" }, h("span", { class: "strong" }, title), typeof text === "string" ? h("span", { class: "muted small" }, text) : text),
+          h("div", { class: "row gap-xs" }, ...actions),
+        );
+      }
+
+      async function confirm() {
+        const ok = await modal(
+          (close) =>
+            h(
+              "div",
+              { class: "card" },
+              h("h2", {}, "Free up 11.2 GB?"),
+              h(
+                "p",
+                { class: "muted pre" },
+                "Only old versions the server still has. Recent branches, unpushed work and stashes stay.",
+              ),
+              h(
+                "div",
+                { class: "actions end" },
+                h("button", { class: "btn", onclick: () => close(false) }, "Cancel"),
+                h("button", { class: "btn primary", onclick: () => close(true) }, "Free up 11.2 GB"),
+              ),
+            ),
+          false,
+        );
+        if (ok) {
+          S.state = "running";
+          render();
+          setTimeout(() => {
+            S.state = "done";
+            render();
+            toast("Freed 11.2 GB");
+          }, 2200);
+        }
+      }
+
+      function lfsRow() {
+        const title = "Downloaded art and audio";
+        switch (S.state) {
+          case "checking":
+            return row("drive", title, h("span", { class: "muted small" }, "18.4 GB · checking..."), h("button", { class: "btn", disabled: true }, "Free up space"));
+          case "ready":
+            return row("drive", title, "18.4 GB · 11.2 GB old", h("button", { class: "btn", onclick: confirm }, "Free up 11.2 GB"));
+          case "running":
+            return row(
+              "drive",
+              title,
+              h("div", { class: "row-status" }, h("span", { class: "muted small" }, "Deleting... 3,412 of 8,950"), h("div", { class: "progress" }, h("div", { style: "width: 38%" }))),
+              h("button", { class: "btn", disabled: true }, "Freeing up..."),
+            );
+          case "done":
+          case "nothing":
+            return row("drive", title, "7.2 GB · nothing old", h("button", { class: "btn", disabled: true }, "Free up space"));
+          case "offline":
+            return row(
+              "drive",
+              title,
+              h(
+                "div",
+                { class: "row-status" },
+                h("span", { class: "muted small" }, "18.4 GB · 11.2 GB old"),
+                h("span", { class: "small inline-error" }, "Server unreachable. Nothing deleted."),
+              ),
+              h("button", { class: "btn", onclick: confirm }, "Try again"),
+            );
+        }
+      }
+
+      function page() {
+        const running = S.state === "running";
+        return h(
+          "main",
+          { class: "main narrow" },
+          h("header", { class: "page-head" }, h("div", { class: "col gap-xs" }, h("h1", {}, "Tools"), h("p", { class: "muted" }, "Everyday helpers for the project, one click each."))),
+          running && h("div", { class: "banner warn", role: "status" }, icon("alert", 18), h("span", {}, h("strong", {}, "Freeing up disk space is running."), " Some tools wait until it's done.")),
+          h(
+            "section",
+            { class: "card" },
+            h("h2", {}, "Open"),
+            row("terminal", "Terminal", "Opens in the project folder.", h("button", { class: "btn" }, "Open")),
+            row("folder", "Project folder", h("span", { class: "muted small mono" }, "C:/Users/chillpert/Repos/Marmortal"), h("button", { class: "btn" }, "Show in Explorer")),
+            row("code", "Code", "Opens the project in your IDE. Rider, Visual Studio 2022 found.", h("button", { class: "btn" }, "Open")),
+          ),
+          h(
+            "section",
+            { class: "card" },
+            h("h2", {}, "Content and builds"),
+            row("sun", "Bake lighting", "Without packaging. 2 maps changed since your last bake.", h("button", { class: "btn", disabled: running }, "Choose maps")),
+          ),
+          h(
+            "section",
+            { class: "card" },
+            h("h2", {}, "Disk space"),
+            lfsRow(),
+            row("trash", "Build files", "Binaries, Intermediate, .sln", h("button", { class: "btn", disabled: running }, "Clean")),
+          ),
+          h(
+            "section",
+            { class: "card" },
+            h("h2", {}, "When something is broken"),
+            row("refresh", "Regenerate project files", "Use it when your IDE doesn't show new C++ files.", h("button", { class: "btn", disabled: running }, "Regenerate")),
+            row("git", "Repair Git setup", "Reinstalls hooks and LFS, fetches submodules again.", h("button", { class: "btn", disabled: running }, "Repair")),
+          ),
+        );
+      }
+
+      function render() {
+        document.getElementById("states").replaceChildren(
+          ...Object.entries(STATES).map(([id, [label]]) =>
+            h("button", { class: `seg ${S.state === id ? "on" : ""}`, onclick: () => { S.state = id; render(); } }, label),
+          ),
+        );
+        document.getElementById("note").textContent = STATES[S.state][1];
+        document.getElementById("stage").replaceChildren(page());
+      }
+      render();
+    </script>
+  </body>
+</html>

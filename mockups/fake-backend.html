@@ -78,7 +78,7 @@
           return {
             root: f.root, name: "Marmortal", displayName: "Marmortal", engineVersion: "5.6", branch: f.branch ?? "HEAD", baseBranch: "develop",
             folder: { mainRoot: MAIN, main: f.main, name: f.name },
-            hasConfig: true, color: "#7a5cd6", links: [], tools: [], defaultWidgets: ["incoming", "branch"], checklistUrl: null, issueUrl: null,
+            hasConfig: true, color: "#7a5cd6", links: [], tools: ["terminal", "clean", "free_space", "regenerate", "repair_git"], defaultWidgets: ["incoming", "branch"], checklistUrl: null, issueUrl: null,
             launchArgs: "", launchPresets: [], mainLevelSuffix: "_P", lightingQuality: "Production", wwiseVersion: null, soundbanks: false, zip: false,
             hasDependencies: false, uploadConfigured: false, uploadAfterPackaging: false, buildInfo: false, addonSettings: {},
           };
@@ -91,7 +91,36 @@
           testRun("20261203-171000", "Crypt_P, Shipping", "Shipping", "", 18),
           testRun("20261202-093000", "Crypt_P, Test", "Test", "-trace=default -statnamedevents", 50),
         ];
+        // Disk space: 18.4 GB of LFS files, 11.2 GB old. Add ?offline to the URL to see freeing up fail.
+        let stored = { total: 18.4e9, old: 11.2e9 };
+        let jobId = 100;
+        const freeSpace = async () => {
+          const snap = { id: ++jobId, kind: "freeSpace", title: "Freeing up disk space", subtitle: "", started: "12:00", startedMs: Date.now(), endedMs: null,
+            steps: [{ title: "Delete old versions", note: "", state: "running", startedMs: Date.now(), endedMs: null }], progress: null, finished: false, ok: false, cancelled: false, message: null, outputPath: null, logPath: null, errors: [] };
+          const send = () => emit("job", JSON.parse(JSON.stringify(snap)));
+          setTimeout(async () => {
+            send();
+            await wait(1500);
+            if (location.search.includes("offline")) {
+              Object.assign(snap, { finished: true, ok: false, endedMs: Date.now(), progress: null, message: "Couldn't check with the server, so nothing was deleted." });
+              return send();
+            }
+            for (let i = 0; i <= 20; i++) {
+              snap.progress = { percent: i * 5, label: `${Math.round(i * 447.5)} of 8950` };
+              send();
+              await wait(120);
+            }
+            stored = { total: stored.total - stored.old, old: 0 };
+            Object.assign(snap, { finished: true, ok: true, endedMs: Date.now(), progress: null, message: "Freed 11.2 GB." });
+            send();
+          }, 0);
+          return snap;
+        };
         const handlers = {
+          tools_info: () => ({ terminals: [{ id: "wt", name: "Windows Terminal" }], ides: [], terminal: null, ide: null, dependencies: [], changedMaps: 0, wwiseFound: false, wwiseUnsupported: null }),
+          stored_files: async () => { await wait(1200); return { ...stored }; },
+          start_tool: ({ tool }) => (tool === "freeSpace" ? freeSpace() : null),
+          dismiss_job: () => null,
           test_map_info: () => ({
             maps: [{ name: "Crypt_P", package: "/Game/Maps/Crypt_P" }, { name: "Garden_P", package: "/Game/Maps/Garden_P" }],
             recent: ["/Game/Maps/Crypt_P"], sourceBuild: true, engineLabel: "5.6", runs: testRuns.map((r) => ({ ...r })), lastBuildType: null,

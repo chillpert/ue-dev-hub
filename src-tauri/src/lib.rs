@@ -1564,6 +1564,17 @@ async fn tools_info(app: AppHandle) -> Result<ToolsInfo, String> {
     .await
 }
 
+/// The downloaded art and audio files and how much of them is old. Separate from `tools_info`,
+/// since finding the old ones can take a while in a big repository.
+#[tauri::command]
+async fn stored_files(app: AppHandle) -> Result<Option<vcs::StoredFiles>, String> {
+    blocking(move || {
+        let p = current_project(&app)?;
+        p.vcs().stored_files(&p)
+    })
+    .await
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct IdeChoices {
@@ -1614,7 +1625,7 @@ fn set_flow(name: Option<String>) -> Result<(), String> {
     jobs::set_flow(name)
 }
 
-/// Starts one of the simple tool jobs: regenerate, repairGit, soundbanks, dependencies.
+/// Starts one of the simple tool jobs: regenerate, repairGit, freeSpace, soundbanks, dependencies.
 #[tauri::command]
 async fn start_tool(
     app: AppHandle,
@@ -1656,6 +1667,28 @@ async fn start_tool(
                     },
                 )
             }
+            "freeSpace" => jobs::start(
+                &app,
+                jobs::JobKind::FreeSpace,
+                "Freeing up disk space".into(),
+                String::new(),
+                vec!["Delete old versions".into()],
+                move |job| {
+                    job.running(0, "");
+                    let freed = p.vcs().delete_old_versions(&job.log, &p)?;
+                    job.done(0, "");
+                    let kept = match freed.unconfirmed {
+                        0 => String::new(),
+                        1 => " 1 file the server didn't confirm stayed.".into(),
+                        n => format!(" {n} files the server didn't confirm stayed."),
+                    };
+                    Ok(if freed.bytes == 0 {
+                        format!("Nothing deleted.{kept}")
+                    } else {
+                        format!("Freed {}.{kept}", vcs::size(freed.bytes))
+                    })
+                },
+            ),
             "soundbanks" => jobs::start(
                 &app,
                 jobs::JobKind::Soundbanks,
@@ -2331,6 +2364,7 @@ pub fn run() {
             report_pick_media,
             report_markdown,
             tools_info,
+            stored_files,
             open_terminal,
             ide_choices,
             open_ide,

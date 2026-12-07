@@ -1251,6 +1251,12 @@ details textarea {
   border-top: none;
 }
 
+.tool-row .progress {
+  width: 260px;
+  max-width: 100%;
+  margin: 6px 0 2px;
+}
+
 .checks {
   list-style: none;
   margin: 0;

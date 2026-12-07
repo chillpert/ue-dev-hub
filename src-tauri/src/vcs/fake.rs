@@ -40,6 +40,14 @@ impl Vcs for Fake {
         vec![]
     }
 
+    fn stored_files(&self, _: &Project) -> Result<Option<super::StoredFiles>, String> {
+        Ok(None)
+    }
+
+    fn delete_old_versions(&self, _: &Log, _: &Project) -> Result<super::Freed, String> {
+        Err(NOT_HERE.into())
+    }
+
     fn manages(&self, _: &Project) -> bool {
         self.tracked.is_some()
     }

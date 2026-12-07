@@ -10,6 +10,7 @@
 pub mod fake;
 pub mod git;
 pub mod git_branches;
+pub mod git_lfs;
 
 use crate::config::{PushPolicy, UpdateStrategy};
 use crate::log::Log;
@@ -150,11 +151,46 @@ pub trait Vcs: Sync + std::fmt::Debug {
     fn deleted_branches(&self, p: &Project) -> Vec<DeletedBranch>;
     /// Brings a deleted branch back. Returns its name, which may differ when the old is taken.
     fn restore_branch(&self, log: &Log, p: &Project, id: &str) -> Result<String, String>;
+
+    // ---------- Disk space ----------
+
+    /// The downloaded copies of large files (art, audio) kept for the history, and how much of
+    /// that is old versions. None when this keeps no such copies.
+    fn stored_files(&self, p: &Project) -> Result<Option<StoredFiles>, String>;
+    /// Deletes old versions the server confirms it has. Keeps what any folder has checked out,
+    /// recent branches and commits, and anything not pushed.
+    fn delete_old_versions(&self, log: &Log, p: &Project) -> Result<Freed, String>;
 }
 
 /// The version control a project folder uses. Git is the only one so far.
 pub fn detect(_root: &Path) -> &'static dyn Vcs {
     &git::GIT
+}
+
+/// Downloaded copies of large files, in bytes: all of them, and the old versions among them.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct StoredFiles {
+    pub total: u64,
+    pub old: u64,
+}
+
+/// What deleting old versions freed, and how many the server couldn't confirm, which stayed.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Freed {
+    pub bytes: u64,
+    pub unconfirmed: usize,
+}
+
+/// "11.2 GB", "340 MB" or "12 KB".
+pub fn size(bytes: u64) -> String {
+    let b = bytes as f64;
+    if b >= 1e9 {
+        format!("{:.1} GB", b / 1e9)
+    } else if b >= 1e6 {
+        format!("{:.0} MB", b / 1e6)
+    } else {
+        format!("{:.0} KB", (b / 1e3).max(1.0))
+    }
 }
 
 /// A program the version control needs, for the Setup screen.

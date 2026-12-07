@@ -21,6 +21,7 @@ pub const TOOLS: &[&str] = &[
     "clean",
     "regenerate",
     "repair_git",
+    "free_space",
 ];
 
 pub const WIDGETS: &[&str] = &["incoming", "work", "ide", "shortcuts"];
@@ -1078,7 +1079,7 @@ push = "ask"
 # settings it reads.
 
 # [tools]
-# enabled = ["terminal", "ide", "bake_lighting", "soundbanks", "dependencies", "clean", "regenerate", "repair_git"]
+# enabled = ["terminal", "ide", "bake_lighting", "soundbanks", "dependencies", "clean", "regenerate", "repair_git", "free_space"]
 
 # Zips downloaded with rclone and extracted into the project.
 # [[dependencies]]
