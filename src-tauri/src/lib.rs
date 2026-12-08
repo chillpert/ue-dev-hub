@@ -14,6 +14,7 @@ mod home;
 mod jobs;
 mod lighting;
 mod log;
+mod mainwindow;
 mod maps;
 mod nextcloud;
 mod package;
@@ -631,7 +632,7 @@ fn editor_started(app: AppHandle) {
     }
     match settings::load(&app).after_launch.as_deref() {
         Some("minimize") => {
-            if let Some(w) = app.get_webview_window("main") {
+            if let Some(w) = mainwindow::get(&app) {
                 let _ = w.minimize();
             }
         }
@@ -2018,11 +2019,7 @@ fn open_from_args(app: &AppHandle, args: &[String], cwd: &Path) {
 }
 
 fn show_window(app: &AppHandle) {
-    if let Some(w) = app.get_webview_window("main") {
-        let _ = w.show();
-        let _ = w.unminimize();
-        let _ = w.set_focus();
-    }
+    mainwindow::show(app);
 }
 
 /// How long quitting waits for an addon's step before it says so and lets a second Quit stop it.
@@ -2279,6 +2276,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             deeplink::take_deep_links,
+            mainwindow::frontend_alive,
             set_hidden,
             set_sidebar_order,
             webviews::web_show,
@@ -2385,10 +2383,12 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
-        .run(|_, event| {
-            if let tauri::RunEvent::Exit = event {
-                addon_host::stop_all();
+        .run(|_, event| match event {
+            tauri::RunEvent::ExitRequested { code, api, .. } if mainwindow::keeps_running(code) => {
+                api.prevent_exit();
             }
+            tauri::RunEvent::Exit => addon_host::stop_all(),
+            _ => {}
         });
 }
 

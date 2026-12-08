@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter};
 
 pub const CANCELLED: &str = "Cancelled.";
 const MAX_LINES: usize = 3000;
@@ -533,8 +533,7 @@ pub fn dismiss() {
 }
 
 fn notify_if_hidden(app: &AppHandle, title: &str, body: &str) {
-    let visible = app
-        .get_webview_window("main")
+    let visible = crate::mainwindow::get(app)
         .map(|w| {
             w.is_visible().unwrap_or(true)
                 && w.is_focused().unwrap_or(true)
