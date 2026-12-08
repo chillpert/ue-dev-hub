@@ -627,6 +627,11 @@ fn check(log: &Log, project: &Project, fetch: bool) -> Result<UpdateInfo, String
     if branch == "HEAD" {
         return Err("You're not on a branch right now (detached HEAD), so the hub can't update. Switch to your branch first.".into());
     }
+    if read(project, &["rev-parse", "--verify", "-q", "HEAD"]).is_none() {
+        return Err(format!(
+            "'{branch}' has no commits yet, so there's nothing to update. Make the first commit, then update."
+        ));
+    }
     let default_branch = project.default_branch();
     let on_default_branch = branch == default_branch;
     let base_from_server =
@@ -1471,7 +1476,10 @@ impl Vcs for Git {
     }
 
     fn current_branch(&self, p: &Project) -> Option<String> {
-        read(p, &["rev-parse", "--abbrev-ref", "HEAD"])
+        // symbolic-ref names the branch even before its first commit, where rev-parse fails.
+        // On a detached HEAD it fails instead, and rev-parse answers "HEAD".
+        read(p, &["symbolic-ref", "--short", "-q", "HEAD"])
+            .or_else(|| read(p, &["rev-parse", "--abbrev-ref", "HEAD"]))
     }
 
     fn base_branch(&self, p: &Project) -> String {
@@ -1775,6 +1783,37 @@ mod tests {
         );
         let staged = "160000 1234abcd 0\tPlugins/My Plugin\x00100644 5678ef 0\tThird Party/Other\0";
         assert_eq!(gitlinks(staged), vec!["Plugins/My Plugin"]);
+    }
+
+    #[test]
+    fn names_the_branch_of_a_repo_with_no_commits() {
+        let root =
+            std::env::temp_dir().join(format!("ue-dev-hub-test-unborn-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        sh(&root, &["init", "-q", "-b", "develop"]);
+        write(&root, "Game.uproject", br#"{"EngineAssociation":"5.8"}"#);
+        let p = project(&root);
+        assert_eq!(p.current_branch().as_deref(), Some("develop"));
+        let err = check_updates(&Log::none(), &p).unwrap_err();
+        assert!(err.contains("no commits yet"), "{err}");
+
+        sh(&root, &["add", "-A"]);
+        sh(
+            &root,
+            &[
+                "-c",
+                "user.name=T",
+                "-c",
+                "user.email=t@example.com",
+                "commit",
+                "-qm",
+                "First",
+            ],
+        );
+        sh(&root, &["checkout", "-q", "--detach"]);
+        assert_eq!(p.current_branch().as_deref(), Some("HEAD"));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
