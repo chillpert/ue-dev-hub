@@ -23,6 +23,8 @@ export interface ProjectInfo {
   links: Link[];
   tools: string[];
   defaultWidgets: string[];
+  /** The team's sidebar order from ue-dev-hub.toml, used while `Prefs.sidebar` is null. */
+  sidebarOrder: string[] | null;
   checklistUrl: string | null;
   issueUrl: string | null;
   launchArgs: string;
@@ -78,7 +80,7 @@ export interface Prefs {
   addons: Record<string, boolean>;
   /** Sidebar entries this person hid, by screen id. */
   hidden: string[];
-  /** Sidebar order: screen ids and separators ("sep" or "sep:Heading"). Built-in order when null. */
+  /** Sidebar order: screen ids and separators ("sep" or "sep:Heading"). The team's order from ue-dev-hub.toml, else the built-in one, when null. */
   sidebar: string[] | null;
 }
 

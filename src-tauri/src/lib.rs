@@ -523,7 +523,7 @@ async fn get_prefs(app: AppHandle) -> Result<Prefs, String> {
 }
 
 /// Screen ids the sidebar may hide: built-in screens and addon pages, never Setup or Settings.
-fn hideable(id: &str) -> bool {
+pub(crate) fn hideable(id: &str) -> bool {
     let builtin = ["launch", "package", "builds", "test", "report", "tools"].contains(&id);
     let addon = id
         .strip_prefix("addon:")
@@ -556,7 +556,7 @@ async fn set_hidden(app: AppHandle, hidden: Vec<String>) -> Result<(), String> {
 }
 
 /// A sidebar separator: "sep", or "sep:" and a short heading without control characters.
-fn separator(id: &str) -> bool {
+pub(crate) fn separator(id: &str) -> bool {
     id == "sep"
         || id.strip_prefix("sep:").is_some_and(|label| {
             !label.trim().is_empty()
@@ -566,7 +566,7 @@ fn separator(id: &str) -> bool {
 }
 
 /// The sidebar's order for the current project, with separators. None goes back to the
-/// built-in order.
+/// team's order from ue-dev-hub.toml, else the built-in one.
 #[tauri::command]
 async fn set_sidebar_order(app: AppHandle, order: Option<Vec<String>>) -> Result<(), String> {
     blocking(move || {

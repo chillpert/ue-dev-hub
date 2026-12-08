@@ -69,7 +69,8 @@ pub struct Prefs {
     /// The copy of the project (a worktree) last opened, to open again from the project list.
     pub last_folder: Option<PathBuf>,
     /// The sidebar's order: screen ids and separators ("sep", or "sep:Label" for one with a
-    /// heading). Entries not in it go at the end. The built-in order when not set.
+    /// heading). Entries not in it go at the end. When not set, the team's order
+    /// from ue-dev-hub.toml, else the built-in one.
     pub sidebar: Option<Vec<String>>,
 }
 

@@ -38,6 +38,7 @@ pub struct Config {
     pub requirements: Requirements,
     pub links: Vec<Link>,
     pub home: Home,
+    pub sidebar: Sidebar,
     pub package: Package,
     pub test_map: TestMap,
     pub builds: Builds,
@@ -58,6 +59,7 @@ impl Default for Config {
             requirements: Default::default(),
             links: vec![],
             home: Default::default(),
+            sidebar: Default::default(),
             package: Default::default(),
             test_map: Default::default(),
             builds: Default::default(),
@@ -165,6 +167,14 @@ pub struct LaunchPreset {
 pub struct Home {
     /// The team's default home widgets. Each person can change theirs.
     pub widgets: Option<Vec<String>>,
+}
+
+#[derive(Deserialize, Serialize, Debug, Clone, Default)]
+#[serde(default)]
+pub struct Sidebar {
+    /// The team's default sidebar order: screen ids and separators ("sep", or "sep:Label" for
+    /// one with a heading). Each person can change theirs in Settings.
+    pub order: Option<Vec<String>>,
 }
 
 #[derive(Deserialize, Serialize, Debug, Clone)]
@@ -482,6 +492,7 @@ pub fn load_in(root: &Path, main: &Path) -> Loaded {
         requirements: s.take("requirements", d.requirements),
         links: s.take("links", d.links),
         home: s.take("home", d.home),
+        sidebar: s.take("sidebar", d.sidebar),
         package: s.take("package", d.package),
         test_map: s.take("test_map", d.test_map),
         builds: s.take("builds", d.builds),
@@ -923,6 +934,22 @@ fn validate(mut c: Config, issues: &mut Vec<Issue>, git_problem: &mut Option<Str
         });
     }
 
+    if let Some(order) = c.sidebar.order.as_mut() {
+        let mut seen = std::collections::HashSet::new();
+        order.retain(|e| {
+            if crate::separator(e) {
+                return true;
+            }
+            if !crate::hideable(e) {
+                issues.push(Issue::warn(format!(
+                    "Unknown entry '{e}' in sidebar.order is left out. Entries are screen ids like \"launch\" or \"addon:git:git\", \"sep\", or \"sep:Heading\"."
+                )));
+                return false;
+            }
+            seen.insert(e.clone())
+        });
+    }
+
     c.dependencies.retain(|d| {
         let source_ok = !d.source.is_empty() && !d.source.starts_with(['-', '/', '\\']) && !d.source.contains(':') && !d.source.contains("..");
         let ok = is_inside(&d.dest) && is_plain_name(&d.name) && is_plain_name(&d.remote_type) && source_ok;
@@ -1013,6 +1040,12 @@ visual_studio = "2022"
 [home]
 # The default home screen. Everyone can change their own.
 widgets = ["incoming", "work", "shortcuts"]
+
+# The default sidebar order. Everyone can change their own in Settings. Screen ids are launch,
+# package, builds, test, report, tools and addon pages ("addon:<addon>:<page>"); "sep" is a line
+# and "sep:Heading" a line with a heading. Pages left out go at the end.
+# [sidebar]
+# order = ["launch", "sep", "package", "builds", "test", "report", "tools"]
 
 [package]
 maps_from = "Config/DefaultGame.ini"
@@ -1160,6 +1193,24 @@ url = \"https://pm.example.com\"
         assert_eq!(r.config.links.len(), 1);
         assert!(r.issues.iter().any(|i| i.message.contains("projet")));
         assert!(r.issues.iter().any(|i| i.message.contains("Bad")));
+    }
+
+    #[test]
+    fn sidebar_order_keeps_known_entries_once() {
+        let r = load_str(
+            r#"
+            [sidebar]
+            order = ["launch", "addon:git:git", "sep", "builds", "sep:Team", "lauch", "launch", "setup", "sep"]
+            "#,
+            None,
+        );
+        assert_eq!(
+            r.config.sidebar.order.as_deref(),
+            Some(&["launch", "addon:git:git", "sep", "builds", "sep:Team", "sep"].map(String::from)[..])
+        );
+        assert!(r.issues.iter().any(|i| i.message.contains("'lauch'")));
+        assert!(r.issues.iter().any(|i| i.message.contains("'setup'")));
+        assert!(load_str("", None).config.sidebar.order.is_none());
     }
 
     #[test]

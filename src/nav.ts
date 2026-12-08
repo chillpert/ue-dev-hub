@@ -75,12 +75,12 @@ export function sidebarEntries(): SidebarEntry[] {
   return sidebarLayout().flatMap((i) => (i.kind === "screen" ? [i] : []));
 }
 
-/// The sidebar in this person's order, separators included. Pages the saved order doesn't
-/// know yet (a new addon) go at the end.
+/// The sidebar in this person's order, or the team's from ue-dev-hub.toml, separators included.
+/// Pages the order doesn't know yet (a new addon) go at the end.
 export function sidebarLayout(): SidebarItem[] {
   const hidden = new Set(store.prefs?.hidden ?? []);
   const all = new Map(screens().map((e) => [e.screen as string, e]));
-  const order = store.prefs?.sidebar ?? [...all.keys()];
+  const order = store.prefs?.sidebar ?? store.project?.sidebarOrder ?? [...all.keys()];
   const placed = new Set<string>();
   const out: SidebarItem[] = [];
   for (const token of order) {

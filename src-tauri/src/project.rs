@@ -40,6 +40,8 @@ pub struct ProjectInfo {
     pub links: Vec<config::Link>,
     pub tools: Vec<String>,
     pub default_widgets: Vec<String>,
+    /// The team's sidebar order, used while a person hasn't saved their own.
+    pub sidebar_order: Option<Vec<String>>,
     pub checklist_url: Option<String>,
     pub issue_url: Option<String>,
     pub launch_args: String,
@@ -190,6 +192,7 @@ impl Project {
                     .map(|w| w.to_string())
                     .collect()
             }),
+            sidebar_order: c.sidebar.order.clone(),
             checklist_url: c.package.checklist_url.clone(),
             issue_url: c.report.issue_url.clone(),
             launch_args: c.test_map.launch_args.clone(),

@@ -117,6 +117,11 @@ label = "Docs"
 url = "https://docs.example.com"
 icon = "docs"                      # docs, tasks, drive, lock, chat or link
 
+[sidebar]                          # the default order; each person can change theirs in Settings
+order = ["launch", "addon:git:git", "sep", "package", "builds", "sep:Team", "addon:webviews:tasks"]
+                                   # screen ids, "sep" for a line, "sep:Heading" for one with a heading;
+                                   # pages left out go at the end
+
 [package]
 lighting_quality = "Medium"
 maps = ["/Game/Maps/Menu", "/Game/Maps/Level_P"]  # default: +MapsToCook= in Config/DefaultGame.ini
