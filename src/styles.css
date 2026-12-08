@@ -1857,7 +1857,9 @@ textarea.invalid {
 
 .builds-page .list.builds .group-label {
   position: sticky;
-  top: 0;
+  /* Sticks to the very top of .main, above its 32px top padding: at 0 the rows scrolling past
+     would still show above the label. */
+  top: -32px;
   z-index: 2;
   background: var(--surface);
   font-size: 11.5px;
