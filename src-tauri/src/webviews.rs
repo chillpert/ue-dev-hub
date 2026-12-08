@@ -578,6 +578,89 @@ pub async fn web_preload(
     web_show(app, addon, key, url, allow, bounds, Some(true)).await
 }
 
+/// A picture of the page as it looks now, as JPEG. The hub shows it in the page's place while
+/// something of its own is over the page, since the page itself would draw above it. Take it
+/// while the page is on screen: a hidden page doesn't draw.
+#[tauri::command]
+pub async fn web_snapshot(
+    app: AppHandle,
+    addon: String,
+    key: String,
+) -> Result<tauri::ipc::Response, String> {
+    let w = app
+        .get_webview(&label(&addon, &key))
+        .ok_or("The page isn't open.")?;
+    let (tx, rx) = std::sync::mpsc::channel::<Result<Vec<u8>, String>>();
+    w.with_webview(move |pw| capture(pw, tx))
+        .map_err(|e| e.to_string())?;
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        rx.recv_timeout(std::time::Duration::from_secs(2))
+            .map_err(|_| "The page didn't give a picture in time.".to_string())?
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+/// Asks WebView2 for a JPEG of the page and sends it to `tx` once it's there. Runs on the
+/// window's thread, which WebView2 needs, and doesn't wait there for the picture.
+#[cfg(windows)]
+fn capture(
+    pw: tauri::webview::PlatformWebview,
+    tx: std::sync::mpsc::Sender<Result<Vec<u8>, String>>,
+) {
+    use webview2_com::CapturePreviewCompletedHandler;
+    use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_JPEG;
+    use windows::Win32::System::Com::{IStream, STREAM_SEEK_SET};
+    use windows::Win32::UI::Shell::SHCreateMemStream;
+
+    let start = || -> windows::core::Result<()> {
+        // SAFETY: WebView2 calls made on the window's thread, as with_webview runs them.
+        unsafe {
+            let view = pw.controller().CoreWebView2()?;
+            let stream: IStream =
+                SHCreateMemStream(None).ok_or_else(windows::core::Error::from_thread)?;
+            let read = stream.clone();
+            let tx2 = tx.clone();
+            let done = CapturePreviewCompletedHandler::create(Box::new(move |result| {
+                let bytes = result.and_then(|()| {
+                    read.Seek(0, STREAM_SEEK_SET, None)?;
+                    let mut all = Vec::new();
+                    let mut chunk = vec![0u8; 256 * 1024];
+                    loop {
+                        let mut n = 0u32;
+                        read.Read(chunk.as_mut_ptr().cast(), chunk.len() as u32, Some(&mut n))
+                            .ok()?;
+                        if n == 0 {
+                            break;
+                        }
+                        all.extend_from_slice(&chunk[..n as usize]);
+                    }
+                    Ok(all)
+                });
+                let _ = tx2.send(bytes.map_err(|e| e.message()));
+                Ok(())
+            }));
+            view.CapturePreview(
+                COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_JPEG,
+                &stream,
+                &done,
+            )
+        }
+    };
+    if let Err(e) = start() {
+        let _ = tx.send(Err(e.message()));
+    }
+}
+
+#[cfg(not(windows))]
+fn capture(
+    _pw: tauri::webview::PlatformWebview,
+    tx: std::sync::mpsc::Sender<Result<Vec<u8>, String>>,
+) {
+    let _ = tx.send(Err("Pictures of pages only work on Windows.".into()));
+}
+
 /// Hides pages without closing them, so they keep their place. `keep`: pages to leave alone, as
 /// `[addon, key]`.
 #[tauri::command]

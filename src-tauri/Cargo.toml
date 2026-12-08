@@ -54,6 +54,9 @@ strip = true
 
 [target."cfg(windows)".dependencies]
 winreg = "0.56.0"
+# Pictures of web pages (webviews.rs), at the versions Tauri's WebView2 uses.
+webview2-com = "0.39"
+windows = { version = "0.62", features = ["Win32_System_Com", "Win32_UI_Shell"] }
 
 # Logins are kept in the desktop's keyring (Secret Service) on Linux.
 [target.'cfg(target_os = "linux")'.dependencies]

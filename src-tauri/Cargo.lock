@@ -4992,6 +4992,8 @@ dependencies = [
  "tauri-plugin-window-state",
  "toml",
  "ue-dev-hub-addon",
+ "webview2-com",
+ "windows",
  "winreg",
 ]
 

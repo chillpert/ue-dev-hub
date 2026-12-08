@@ -113,15 +113,90 @@ function hideAll() {
   invoke("web_hide_all", { keep: [] }).catch(() => {});
 }
 
+/// Pictures of pages (object URLs), shown in a covered page's place. A hidden page doesn't draw,
+/// so they're taken while it's still on screen.
+const pictures = new Map<string, { url: string; at: number }>();
+const taking = new Map<string, Promise<void>>();
+/// When the pointer last went onto a page. A picture from before then may be out of date.
+let pointerLeft = 0;
+/// How long a picture taken while the pointer was in the hub counts as current.
+const FRESH_MS = 5000;
+
+function takePicture(addon: string, key: string): Promise<void> {
+  const k = id(addon, key);
+  let p = taking.get(k);
+  if (p) return p;
+  const at = Date.now();
+  p = invoke<ArrayBuffer>("web_snapshot", { addon, key })
+    .then((bytes) => {
+      const old = pictures.get(k);
+      if (old) URL.revokeObjectURL(old.url);
+      pictures.set(k, { url: URL.createObjectURL(new Blob([bytes], { type: "image/jpeg" })), at });
+    })
+    .catch(() => dropPicture(k))
+    .finally(() => {
+      taking.delete(k);
+      // A page waiting for its picture to hide goes now.
+      syncWeb();
+    });
+  taking.set(k, p);
+  return p;
+}
+
+function dropPicture(k: string) {
+  const old = pictures.get(k);
+  if (old) URL.revokeObjectURL(old.url);
+  pictures.delete(k);
+}
+
+function freshPicture(k: string): boolean {
+  const p = pictures.get(k);
+  return !!p && p.at > pointerLeft && Date.now() - p.at < FRESH_MS;
+}
+
+function paintPicture(slot: HTMLElement, k: string | null) {
+  const url = k ? pictures.get(k)?.url : undefined;
+  slot.classList.toggle("web-snap", !!url);
+  slot.style.backgroundImage = url ? `url("${url}")` : "";
+}
+
+/// Hides a page that's still waiting for its picture, when that takes too long.
+let coverTimer = 0;
+
+function stopCoverTimer() {
+  clearTimeout(coverTimer);
+  coverTimer = 0;
+}
+
+/// Something of the hub's is over the page: shows its picture in its place and hides the page.
+/// Without a current picture, the page stays a moment longer while one is taken.
+function cover(slot: HTMLElement, addon: string, key: string) {
+  const k = id(addon, key);
+  const onScreen = shown?.id === k && !shown.bounds.endsWith(" hidden");
+  if (onScreen && !freshPicture(k)) {
+    void takePicture(addon, key);
+    if (!coverTimer) coverTimer = window.setTimeout(() => ((coverTimer = 0), hideAll(), syncWeb()), 250);
+    return;
+  }
+  stopCoverTimer();
+  const p = pictures.get(k);
+  // A picture from before the pointer last went onto the page may show something else.
+  paintPicture(slot, (onScreen || !shown) && p && p.at > pointerLeft ? k : null);
+  hideAll();
+}
+
 function sync() {
   queued = false;
   // The last slot is the topmost: one in a dialog wins over the page under it.
   const slots = document.querySelectorAll<HTMLElement>(".web-slot");
   const slot = slots[slots.length - 1];
   document.body.classList.toggle("web-open", !!slot);
-  if (!slot || covered(slot)) return hideAll();
+  if (!slot) return hideAll();
   const addon = slot.dataset.addon!;
   const key = slot.dataset.key!;
+  if (covered(slot) && slot.dataset.hidden !== "1" && !errors.has(id(addon, key))) return cover(slot, addon, key);
+  stopCoverTimer();
+  if (covered(slot)) return hideAll();
   const url = slot.dataset.url!;
   if (errors.has(id(addon, key))) return hideAll();
   const r = slot.getBoundingClientRect();
@@ -138,6 +213,8 @@ function sync() {
     // Another page stays hidden behind this one, keeping its place.
     if (switching) await invoke("web_hide_all", { keep: [[addon, key]] });
     await invoke("web_show", { addon, key, url, allow, bounds, hidden });
+    // The page is over its picture again.
+    paintPicture(slot, null);
     // A page that just came on screen gets the keyboard. Pages without it count as unfocused
     // even after a click, and Chromium refuses security keys and passkeys to unfocused pages.
     if (!hidden && (switching || !wasShown)) await invoke("web_action", { addon, key, action: "focus", home: null });
@@ -164,6 +241,7 @@ export function closeWeb(addon: string, key?: string) {
   const hit = (k: string) => k.startsWith(`${addon}\u0000`) && (key === undefined || k === id(addon, key));
   for (const k of [...navListeners.keys()]) if (hit(k)) navListeners.delete(k);
   for (const k of [...titles.keys()]) if (hit(k)) titles.delete(k);
+  for (const k of [...pictures.keys()]) if (hit(k)) dropPicture(k);
   // Titles and taking new windows are the addon's choice for a key, kept while its page closes
   // and opens again. They end when the addon is turned off.
   if (key === undefined) for (const k of [...titleListeners.keys()]) if (hit(k)) titleListeners.delete(k);
@@ -189,6 +267,7 @@ export async function signOutWeb(): Promise<void> {
   errors.clear();
   navListeners.clear();
   titles.clear();
+  for (const k of [...pictures.keys()]) dropPicture(k);
   await invoke<number>("web_sign_out_all");
   syncWeb();
 }
@@ -204,6 +283,21 @@ export function initWeb() {
   window.addEventListener("resize", syncWeb);
   // Dialogs, menus and overlays are added to <body>.
   new MutationObserver(syncWeb).observe(document.body, { childList: true });
+  // The hub's page loses the pointer when it goes onto a web page, which draws above it. Coming
+  // back, the pointer is usually on its way to something that covers the page, so its picture is
+  // taken now and the page can hide at once.
+  let away = true;
+  document.documentElement.addEventListener("pointerleave", () => {
+    away = true;
+    pointerLeft = Date.now();
+  });
+  document.documentElement.addEventListener("pointermove", () => {
+    if (!away) return;
+    away = false;
+    if (!shown || shown.bounds.endsWith(" hidden")) return;
+    const [addon, key] = shown.id.split("\u0000");
+    void takePicture(addon, key);
+  });
   listen<{ addon: string; key: string; url: string }>("web-page", (e) => {
     for (const fn of navListeners.get(id(e.payload.addon, e.payload.key)) ?? []) {
       try {

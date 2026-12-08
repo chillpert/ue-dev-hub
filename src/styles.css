@@ -2144,6 +2144,11 @@ textarea.invalid {
   position: relative;
   background: var(--sunken);
 }
+/* A picture of the page, in its place while something of the hub's is over it. */
+.web-slot.web-snap {
+  background: var(--sunken) center / 100% 100% no-repeat;
+  filter: brightness(0.85);
+}
 
 .web-error {
   position: absolute;
