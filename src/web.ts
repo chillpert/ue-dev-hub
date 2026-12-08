@@ -43,6 +43,41 @@ export function onWebNavigate(addon: string, key: string, fn: (url: string) => v
   return () => set.delete(fn);
 }
 
+/// Takers of each page's new windows, from `hub.web.onNewWindow`. They stay until removed or the
+/// addon is turned off, since the page may close and open again.
+const newWindowTakers = new Map<string, Set<(url: string) => void>>();
+
+/// Calls `fn` with the address of each link on the page's own sites that asks for a new window,
+/// instead of opening it in place. Returns a function that stops it.
+export function onWebNewWindow(addon: string, key: string, fn: (url: string) => void): () => void {
+  const k = id(addon, key);
+  let set = newWindowTakers.get(k);
+  if (!set) newWindowTakers.set(k, (set = new Set()));
+  if (set.size === 0) void invoke("web_take_new_windows", { addon, key, take: true }).catch(() => {});
+  set.add(fn);
+  return () => {
+    if (!set.delete(fn) || set.size > 0 || newWindowTakers.get(k) !== set) return;
+    newWindowTakers.delete(k);
+    void invoke("web_take_new_windows", { addon, key, take: false }).catch(() => {});
+  };
+}
+
+/// Each page's last title, and who wants to hear when it changes. Listeners stay, like the
+/// takers of new windows, until removed or the addon is turned off.
+const titles = new Map<string, string>();
+const titleListeners = new Map<string, Set<(title: string) => void>>();
+
+/// Calls `fn` with the page's title now, if it has one, and each time it changes.
+export function onWebTitle(addon: string, key: string, fn: (title: string) => void): () => void {
+  const k = id(addon, key);
+  let set = titleListeners.get(k);
+  if (!set) titleListeners.set(k, (set = new Set()));
+  set.add(fn);
+  const now = titles.get(k);
+  if (now !== undefined) fn(now);
+  return () => set.delete(fn);
+}
+
 /// The address the page is at now, or null when it isn't open.
 export function webUrl(addon: string, key: string): Promise<string | null> {
   return invoke<string | null>("web_url", { addon, key });
@@ -126,7 +161,18 @@ export function webAction(addon: string, key: string, action: "back" | "forward"
 
 /// Closes an addon's pages (all, or one), e.g. when it's turned off or another project opens.
 export function closeWeb(addon: string, key?: string) {
-  for (const k of [...navListeners.keys()]) if (k.startsWith(`${addon}\u0000`) && (key === undefined || k === id(addon, key))) navListeners.delete(k);
+  const hit = (k: string) => k.startsWith(`${addon}\u0000`) && (key === undefined || k === id(addon, key));
+  for (const k of [...navListeners.keys()]) if (hit(k)) navListeners.delete(k);
+  for (const k of [...titles.keys()]) if (hit(k)) titles.delete(k);
+  // Titles and taking new windows are the addon's choice for a key, kept while its page closes
+  // and opens again. They end when the addon is turned off.
+  if (key === undefined) for (const k of [...titleListeners.keys()]) if (hit(k)) titleListeners.delete(k);
+  if (key === undefined)
+    for (const k of [...newWindowTakers.keys()])
+      if (hit(k)) {
+        newWindowTakers.delete(k);
+        void invoke("web_take_new_windows", { addon, key: k.slice(addon.length + 1), take: false }).catch(() => {});
+      }
   if (shown?.id.startsWith(`${addon}\u0000`) && (key === undefined || shown.id === id(addon, key))) shown = null;
   for (const k of [...errors.keys()]) if (k.startsWith(`${addon}\u0000`) && (key === undefined || k === id(addon, key))) errors.delete(k);
   return invoke<void>("web_close", { addon, key: key ?? null }).catch(() => {});
@@ -142,6 +188,7 @@ export async function signOutWeb(): Promise<void> {
   shown = null;
   errors.clear();
   navListeners.clear();
+  titles.clear();
   await invoke<number>("web_sign_out_all");
   syncWeb();
 }
@@ -161,6 +208,26 @@ export function initWeb() {
     for (const fn of navListeners.get(id(e.payload.addon, e.payload.key)) ?? []) {
       try {
         fn(e.payload.url);
+      } catch (err) {
+        console.error(err);
+      }
+    }
+  });
+  listen<{ addon: string; key: string; text: string }>("web-new-window", (e) => {
+    for (const fn of newWindowTakers.get(id(e.payload.addon, e.payload.key)) ?? []) {
+      try {
+        fn(e.payload.text);
+      } catch (err) {
+        console.error(err);
+      }
+    }
+  });
+  listen<{ addon: string; key: string; text: string }>("web-title", (e) => {
+    const k = id(e.payload.addon, e.payload.key);
+    titles.set(k, e.payload.text);
+    for (const fn of titleListeners.get(k) ?? []) {
+      try {
+        fn(e.payload.text);
       } catch (err) {
         console.error(err);
       }

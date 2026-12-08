@@ -120,7 +120,10 @@ The whole API is in [addon-api/index.d.ts](../addon-api/index.d.ts). In short:
   the hub, so the hub hides it while a dialog, menu or overlay is open, and moves toasts over
   the sidebar.
   `onNavigate(key, fn)` reports each address the page finishes loading, and `url(key)` the one
-  it's at now. A slot can also sit in a dialog, where it shows above the page under it.
+  it's at now. `onNewWindow(key, fn)` takes the links on the page's own sites that ask for a
+  new window (middle-click, Ctrl+click, `target="_blank"`), e.g. to open them in tabs of your
+  own; without it they open in place. `onTitle(key, fn)` reports the page's title.
+  A slot can also sit in a dialog, where it shows above the page under it.
 - `hub.links.register({ matches(url), open(url) })`: open some links yourself, like in one of
   your web pages. Every link the hub opens, and every `hub.app.openUrl`, goes to the first
   handler whose `matches` says yes; without one, or when `open` fails, it opens in the browser.

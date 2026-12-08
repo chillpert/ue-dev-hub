@@ -188,6 +188,21 @@ export interface Hub {
      * function that stops listening; closing the page stops it too.
      */
     onNavigate(key: string, fn: (url: string) => void): () => void;
+    /**
+     * Takes the links on the page's own sites (and `allow`) that ask for a new window, like a
+     * middle-click, Ctrl+click or `target="_blank"`: `fn` gets the address and the page stays
+     * where it is, e.g. to open it in a tab of your own (a page with another key). Without a
+     * taker they open in place. Links to other sites still open in the browser. Stays until the
+     * returned function is called or the addon is turned off, also while the page is closed.
+     * Older hubs don't have it.
+     */
+    onNewWindow?(key: string, fn: (url: string) => void): () => void;
+    /**
+     * Calls `fn` with the page's title now, when it has one, and each time it changes. Stays
+     * until the returned function is called or the addon is turned off, also while the page is
+     * closed. Older hubs don't have it.
+     */
+    onTitle?(key: string, fn: (title: string) => void): () => void;
     /** The address the page is at now, or null when it isn't open. */
     url(key: string): Promise<string | null>;
   };

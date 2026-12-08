@@ -2287,6 +2287,7 @@ pub fn run() {
             webviews::web_url,
             webviews::web_preload,
             webviews::web_sign_out_all,
+            webviews::web_take_new_windows,
             list_projects,
             get_project,
             add_project,

@@ -10,7 +10,7 @@ import { confirmDialog, dialogOpen, errorText, h, icon, modal, plural, registerI
 import { contextMenu, type MenuEntry } from "./menu";
 import { pickerServices } from "./branches";
 import { addLinkHandler, addLinkRoute, dropLinkHandlers, openLink, type LinkHandler, type LinkRoute } from "./links";
-import { closeWeb, onWebNavigate, preloadWeb, retryWeb, signOutWeb, webAction, webSlot, webUrl } from "./web";
+import { closeWeb, onWebNavigate, onWebNewWindow, onWebTitle, preloadWeb, retryWeb, signOutWeb, webAction, webSlot, webUrl } from "./web";
 
 // The hub's own types must stay usable as the ones addons were promised.
 type Assignable<T extends U, U> = T;
@@ -160,6 +160,8 @@ function hubFor(id: string): Contract.Hub {
       openInBrowser: (key: string) => webAction(id, key, "browser"),
       close: (key?: string) => closeWeb(id, key),
       onNavigate: (key: string, fn: (url: string) => void) => onWebNavigate(id, key, fn),
+      onNewWindow: (key: string, fn: (url: string) => void) => onWebNewWindow(id, key, fn),
+      onTitle: (key: string, fn: (title: string) => void) => onWebTitle(id, key, fn),
       url: (key: string) => webUrl(id, key),
     },
     app: {
@@ -434,6 +436,9 @@ function startLoad(a: AddonInfo): Promise<void> {
       }
     } catch (e) {
       failed.set(a.id, errorText(e));
+      // Its pages show why, but an addon whose pages come from the project has none yet.
+      console.error(`Addon ${a.id} couldn't be loaded`, e);
+      toast(`${a.name} couldn't be loaded: ${errorText(e)}`, "error");
       forgetLogListeners(a.id);
       if (!loaded.has(a.id)) forgetParts(a.id);
     } finally {

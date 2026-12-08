@@ -8,6 +8,7 @@
 //!
 //! Navigation stays on the page's own site and the hosts its addon allows (like the login
 //! server). Everything else, including new windows to other sites, opens in the person's browser.
+//! New windows to its own sites open in place, or go to the addon when it takes them (for tabs).
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -33,6 +34,15 @@ struct PageLoaded {
     addon: String,
     key: String,
     url: String,
+}
+
+/// A page's title changed, or a link on its own sites asked for a new window, for the addon.
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct PageText {
+    addon: String,
+    key: String,
+    text: String,
 }
 
 #[derive(Serialize, Clone)]
@@ -184,6 +194,30 @@ pub fn https_instead(home: &Url, allow: &[String], to: &Url) -> Option<Url> {
     stays_inside(home, allow, &u).then_some(u)
 }
 
+/// Pages whose addon takes their new windows, by label: those go to the addon instead of opening
+/// in place.
+static TAKES_NEW_WINDOWS: std::sync::Mutex<Option<HashSet<String>>> = std::sync::Mutex::new(None);
+
+fn takes_new_windows(label: &str) -> bool {
+    TAKES_NEW_WINDOWS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .is_some_and(|s| s.contains(label))
+}
+
+/// Whether the addon takes the page's new windows, or they open in place.
+#[tauri::command]
+pub fn web_take_new_windows(addon: String, key: String, take: bool) {
+    let mut guard = TAKES_NEW_WINDOWS.lock().unwrap_or_else(|e| e.into_inner());
+    let set = guard.get_or_insert_with(HashSet::new);
+    if take {
+        set.insert(label(&addon, &key));
+    } else {
+        set.remove(&label(&addon, &key));
+    }
+}
+
 /// Goes to `url` in the page, after the event that asked for it is handled.
 fn navigate_later(app: &AppHandle, label: &str, url: Url) {
     let app = app.clone();
@@ -332,6 +366,10 @@ pub async fn web_show(
     let win_home = home.clone();
     let win_allow = allow.clone();
     let win_label = label.clone();
+    let win_addon = addon.clone();
+    let win_key = key.clone();
+    let title_addon = addon.clone();
+    let title_key = key.clone();
     let dl_addon = addon.clone();
     let load_addon = addon.clone();
     let load_key = key.clone();
@@ -354,16 +392,42 @@ pub async fn web_show(
             false
         })
         .on_new_window(move |to, _features| {
-            // Links that open a new window: on the page's own sites they open in place, others in
-            // the browser. The hub never opens windows of its own for a page.
-            if stays_inside(&win_home, &win_allow, &to) {
-                navigate_later(&win_app, &win_label, to);
+            // Links that open a new window: on the page's own sites they go to the addon when it
+            // takes them (like for a tab) or open in place, others open in the browser. The hub
+            // never opens windows of its own for a page.
+            let inside = if stays_inside(&win_home, &win_allow, &to) {
+                Some(to)
             } else if let Some(https) = https_instead(&win_home, &win_allow, &to) {
-                navigate_later(&win_app, &win_label, https);
+                Some(https)
             } else {
                 open_outside(&win_app, &to);
+                None
+            };
+            if let Some(to) = inside {
+                if takes_new_windows(&win_label) {
+                    let _ = win_app.emit(
+                        "web-new-window",
+                        PageText {
+                            addon: win_addon.clone(),
+                            key: win_key.clone(),
+                            text: to.to_string(),
+                        },
+                    );
+                } else {
+                    navigate_later(&win_app, &win_label, to);
+                }
             }
             NewWindowResponse::Deny
+        })
+        .on_document_title_changed(move |webview, title| {
+            let _ = webview.app_handle().emit(
+                "web-title",
+                PageText {
+                    addon: title_addon.clone(),
+                    key: title_key.clone(),
+                    text: title,
+                },
+            );
         })
         .on_page_load(move |webview, payload| {
             if payload.event() == PageLoadEvent::Finished {
