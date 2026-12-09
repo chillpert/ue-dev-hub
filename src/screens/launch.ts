@@ -50,6 +50,7 @@ const launch = {
   stopping: false,
   /// The update itself is being applied, which can't be stopped halfway.
   applying: false,
+  /// Technical details stays as the person left it: nothing opens it for them.
   logOpen: false,
   steps: {} as Record<StepId, { state: StepState; note: string }>,
   progress: null as Progress | null,
@@ -927,21 +928,21 @@ export function launchScreen() {
       showLog &&
         h(
           "div",
-          { class: `log-details home-log ${launch.running || launch.logOpen ? "open" : ""}` },
+          { class: `log-details home-log ${launch.logOpen ? "open" : ""}` },
           h(
             "button",
             {
               class: "log-toggle",
-              "aria-expanded": launch.running || launch.logOpen ? "true" : "false",
+              "aria-expanded": launch.logOpen ? "true" : "false",
               onclick: () => {
-                launch.logOpen = !(launch.running || launch.logOpen);
+                launch.logOpen = !launch.logOpen;
                 rerender();
               },
             },
-            icon(launch.running || launch.logOpen ? "chevronDown" : "chevronRight", 13),
+            icon(launch.logOpen ? "chevronDown" : "chevronRight", 13),
             "Technical details",
           ),
-          (launch.running || launch.logOpen) && launchOutput.el,
+          launch.logOpen && launchOutput.el,
         ),
     ),
     launch.problem && problemCard(launch.problem),
