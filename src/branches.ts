@@ -86,7 +86,8 @@ function open(palette: boolean) {
   P.open = !palette;
   P.palette = palette;
   P.query = "";
-  P.hi = 0;
+  // Start on the folder you're in, once the rows are there.
+  P.hi = -1;
   P.showOlder = false;
   P.showDeleted = false;
   rerender();
@@ -904,7 +905,7 @@ function item(x: Item, n: number) {
   return h(
     "div",
     {
-      class: `bp-item ${f?.here ? "cur" : ""} ${n === P.hi ? "hi" : ""}`,
+      class: `bp-item ${f?.here ? "cur" : ""} ${f?.main ? "home" : ""} ${n === P.hi ? "hi" : ""}`,
       title: [...rowNotes(x), click].join("\n"),
       onclick: () => (f ? goTo(f) : switchHere(x.name)),
       oncontextmenu: (e: MouseEvent) => (f ? folderMenu(e, f) : b && branchMenu(e, b)),
@@ -1009,7 +1010,9 @@ function visible() {
 
 function list() {
   const v = visible();
-  P.hi = Math.min(P.hi, Math.max(0, rows().length - 1));
+  const all = rows();
+  if (P.hi < 0 && all.length) P.hi = Math.max(0, all.findIndex((x) => x.f?.here));
+  P.hi = Math.min(P.hi, Math.max(0, all.length - 1));
   let n = 0;
   const find = h("input", {
     class: "bp-find",

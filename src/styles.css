@@ -2862,8 +2862,13 @@ textarea.invalid {
 .bp-list.wide.palette { width: 700px; max-height: 80vh; }
 .bp-list.wide .bp-body { overflow-x: hidden; max-height: 440px; }
 .bp-item { position: relative; display: grid; grid-template-columns: 22px minmax(0, 1fr) 180px 136px; gap: 10px; align-items: center; padding: 7px 8px; border-radius: 8px; cursor: pointer; }
-.bp-item:hover, .bp-item.hi { background: var(--nav-on); }
-.bp-item.cur { background: #1a2235; }
+/* The main folder gets a blue bar; the folder you're in a blue fill; the row the keys or mouse
+   are on a gray one (bluer where it's on your folder). The keys start on your folder. */
+.bp-item { background: var(--bp-row, transparent); }
+.bp-item:hover, .bp-item.hi { --bp-row: #252c3d; }
+.bp-item.cur { --bp-row: #1c2744; }
+.bp-item.cur:hover, .bp-item.cur.hi { --bp-row: #24335c; }
+.bp-item.home::before { content: ""; position: absolute; left: 0; top: 7px; bottom: 7px; width: 3px; border-radius: 2px; background: var(--accent-line); }
 .bp-ic { position: relative; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
 .bp-ic.home { color: var(--link); }
 .bp-ic.trunk { color: var(--text); }
@@ -2881,7 +2886,7 @@ textarea.invalid {
 .bp-play { display: inline-flex; color: #52c47f; flex: none; }
 .bp-meta2 { display: flex; gap: 8px; justify-content: flex-end; align-items: center; color: var(--muted); font-size: 12px; white-space: nowrap; }
 .bp-ago { min-width: 3ch; text-align: right; }
-.bp-acts2 { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); display: none; gap: 4px; padding-left: 12px; background: var(--nav-on); }
+.bp-acts2 { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); display: none; gap: 4px; padding-left: 12px; background: var(--bp-row); }
 .bp-item:hover .bp-acts2, .bp-item.hi .bp-acts2 { display: flex; }
 .bp-grp { display: flex; align-items: center; gap: 8px; padding: 12px 8px 4px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--faint); font-weight: 600; }
 .bp-grp-line { flex: 1; height: 1px; background: var(--border-soft); }
