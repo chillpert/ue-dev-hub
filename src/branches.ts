@@ -869,8 +869,7 @@ function folderChip(f: PickerFolder) {
     "span",
     {
       class: `bp-fchip ${f.compiled ? "" : "nc"}`,
-      // The chip's own tooltip hides the row's, so it repeats what the dashes and the play mark mean.
-      title: [f.top, f.editor ? "Unreal Editor is open from this folder" : "", f.compiled ? "" : "Dashed outline: this folder isn't compiled yet"].filter(Boolean).join("\n"),
+      title: [f.main ? `The main folder: ${f.top}` : f.top, f.editor ? "Unreal Editor is open from this folder" : "", f.compiled ? "" : "Dashed outline: this folder isn't compiled yet"].filter(Boolean).join("\n"),
     },
     icon(f.main ? "home" : "folder", 13),
     h("span", { class: "bp-fname" }, f.main ? "main folder" : f.name),
@@ -878,21 +877,25 @@ function folderChip(f: PickerFolder) {
   );
 }
 
-/// What a row's marks mean, for its tooltip.
-function rowNotes(x: Item): string[] {
+/// What a row's icon means, for its tooltip.
+function iconTip(x: Item, kind: string, merged: boolean): string {
   const f = x.f;
-  const b = x.b;
-  const base = x.name === P.data?.baseBranch;
   return [
-    f?.main ? "The main folder's branch" : "",
-    base ? "The team's base branch" : "",
-    f && !f.branch ? "No branch here: a single commit is checked out (Git calls it detached)" : "",
-    b?.merged && !base ? `Everything in it is on ${P.data?.baseBranch ?? "the base branch"}: deleting it here loses nothing` : "",
-    b && !base ? (!b.local ? "Only on the server" : !b.onServer ? "Only on this computer" : "") : "",
-    f?.changed ? `${f.changed} uncommitted changes in its folder` : "",
-    f?.editor ? "Unreal Editor is open from its folder" : "",
-    f && !f.compiled ? "Its folder isn't compiled yet" : "",
-  ].filter(Boolean);
+    kind === "home"
+      ? `The main folder's branch${f?.here ? ". You're here" : ""}`
+      : kind === "trunk"
+        ? "The team's base branch"
+        : kind === "commit"
+          ? "No branch here: a single commit is checked out (Git calls it detached)"
+          : f?.here
+            ? "Open in the folder you're in"
+            : f
+              ? `Open in ${folderLabel(f)}`
+              : "",
+    merged ? `Everything in it is on ${P.data?.baseBranch ?? "the base branch"}: deleting it here loses nothing` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 function item(x: Item, n: number) {
@@ -900,34 +903,28 @@ function item(x: Item, n: number) {
   const b = x.b;
   const base = x.name === P.data?.baseBranch;
   const where = here();
-  const click = f ? (f.here ? "You're here" : `Click: go to ${folderLabel(f)}`) : `Click: switch ${where ? folderLabel(where) : "this folder"} to ${x.name}`;
   const kind = f?.main ? "home" : base ? "trunk" : f && !f.branch ? "commit" : "branch";
+  const merged = !!b?.merged && !base && !f?.main;
   return h(
     "div",
     {
       class: `bp-item ${f?.here ? "cur" : ""} ${f?.main ? "home" : ""} ${n === P.hi ? "hi" : ""}`,
-      title: [...rowNotes(x), click].join("\n"),
       onclick: () => (f ? goTo(f) : switchHere(x.name)),
       oncontextmenu: (e: MouseEvent) => (f ? folderMenu(e, f) : b && branchMenu(e, b)),
     },
-    h(
-      "span",
-      { class: `bp-ic ${kind}` },
-      icon(kind, 15),
-      b?.merged && !base && !f?.main && h("span", { class: "bp-merged" }, icon("check", 8)),
-    ),
+    h("span", { class: `bp-ic ${kind}`, title: iconTip(x, kind, merged) || null }, icon(kind, 15), merged && h("span", { class: "bp-merged" }, icon("check", 8))),
     h(
       "span",
       { class: "bp-t" },
-      h("span", { class: `ellipsis ${f ? "strong" : ""}` }, x.name),
-      f && f.changed > 0 && h("span", { class: "bp-cnt" }, String(f.changed)),
-      b && !base && !b.local && h("span", { class: "bp-loc" }, icon("cloud", 13)),
-      b && !base && b.local && !b.onServer && h("span", { class: "bp-loc" }, icon("monitor", 13)),
-      base && h("span", { class: "bp-tag base" }, "base"),
-      f?.claude && h("span", { class: "bp-tag claude" }, "Claude"),
+      h("span", { class: `ellipsis ${f ? "strong" : ""}`, title: b?.subject ? `${x.name}\nNewest commit: ${b.subject}` : x.name }, x.name),
+      f && f.changed > 0 && h("span", { class: "bp-cnt", title: `${f.changed} uncommitted ${f.changed === 1 ? "change" : "changes"} in its folder` }, String(f.changed)),
+      b && !base && !b.local && h("span", { class: "bp-loc", title: "Only on the server" }, icon("cloud", 13)),
+      b && !base && b.local && !b.onServer && h("span", { class: "bp-loc", title: "Only on this computer" }, icon("monitor", 13)),
+      base && h("span", { class: "bp-tag base", title: "The team's base branch: new branches start from it" }, "base"),
+      f?.claude && h("span", { class: "bp-tag claude", title: "A folder Claude Code made for its own work (under .claude/worktrees)" }, "Claude"),
     ),
     f ? folderChip(f) : h("span"),
-    h("span", { class: "bp-meta2" }, aheadBehind(b), b && h("span", { class: "bp-ago" }, ago(b.time))),
+    h("span", { class: "bp-meta2" }, aheadBehind(b), b && h("span", { class: "bp-ago", title: b.time ? `Newest commit: ${new Date(b.time * 1000).toLocaleString()}` : null }, ago(b.time))),
     !f &&
       h(
         "span",
@@ -936,6 +933,7 @@ function item(x: Item, n: number) {
           "button",
           {
             class: "btn small",
+            title: `Switch ${where ? folderLabel(where) : "this folder"} to ${x.name}`,
             onclick: (e: Event) => {
               e.stopPropagation();
               switchHere(x.name);
@@ -963,9 +961,14 @@ function item(x: Item, n: number) {
 function deletedItem(d: DeletedBranch) {
   return h(
     "div",
-    { class: "bp-row", title: `Deleted ${ago(d.time)}. Its last commit: ${d.commit} ${d.subject}` },
-    h("span", { class: "bp-faint" }, icon("trash", 15)),
-    h("div", { class: "col min0" }, h("span", { class: "bp-t" }, h("span", { class: "ellipsis" }, d.name)), h("span", { class: "bp-s" }, h("span", { class: "ellipsis" }, `deleted ${ago(d.time)} · ${d.subject}`))),
+    { class: "bp-row" },
+    h("span", { class: "bp-faint", title: "A deleted branch: a copy was kept, so it can come back" }, icon("trash", 15)),
+    h(
+      "div",
+      { class: "col min0" },
+      h("span", { class: "bp-t" }, h("span", { class: "ellipsis", title: d.name }, d.name)),
+      h("span", { class: "bp-s" }, h("span", { class: "ellipsis", title: `Deleted ${ago(d.time)}. Its last commit: ${d.commit} ${d.subject}` }, `deleted ${ago(d.time)} · ${d.subject}`)),
+    ),
     h(
       "div",
       { class: "bp-r" },
