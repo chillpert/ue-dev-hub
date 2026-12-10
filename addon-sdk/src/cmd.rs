@@ -63,6 +63,26 @@ impl Output {
     }
 }
 
+/// Separates an error's message from the tool output behind it. The hub shows only the
+/// message and offers the rest under "Copy details".
+pub const DETAILS: char = '\u{1f}';
+
+/// `message`, with `details` (a tool's own output) kept behind it. Nothing is added when there
+/// are no details.
+pub fn with_details(message: impl Into<String>, details: &str) -> String {
+    let message = message.into();
+    let details = details.trim();
+    if details.is_empty() { message } else { format!("{message}{DETAILS}{details}") }
+}
+
+/// `error` with `more` added to its message, in front of any details.
+pub fn add_to_message(error: &str, more: &str) -> String {
+    match error.split_once(DETAILS) {
+        Some((message, details)) => format!("{message}{more}{DETAILS}{details}"),
+        None => format!("{error}{more}"),
+    }
+}
+
 pub fn run(program: &str, args: &[&str], cwd: Option<&Path>) -> Result<Output, String> {
     let mut cmd = command(program);
     cmd.args(args).stdin(Stdio::null());

@@ -114,9 +114,10 @@ pub fn stored_files(p: &Project) -> Result<Option<StoredFiles>, String> {
         GIT_TIMEOUT_SECS,
     )?;
     if !out.ok {
-        return Err(format!(
-            "Couldn't check for old versions.\n\n{}",
-            out.message()
+        return Err(super::git::failure(
+            "Couldn't check for old versions.",
+            &["lfs", "prune", "--dry-run"],
+            &out,
         ));
     }
     let old = would_prune(&format!("{}\n{}", out.stdout, out.stderr)).min(total);

@@ -156,7 +156,7 @@
           },
           branch_picker: async ({ fetch }) => {
             await wait(fetch ? 600 : 150);
-            return { baseBranch: "develop", folders: folders.map((f) => ({ ...f, here: f.root === here })), branches: branches.map((b) => ({ gone: false, merged: b.name !== "develop" && b.ahead === 0, ...b })), newFolderParent: "C:\\Users\\chillpert\\Repos\\Marmortal-Worktrees", deleted, branchPrefixes: [{ name: "feat", about: "A new feature, or a change to one players will notice" }, { name: "fix", about: "Repairs a bug" }, { name: "chore", about: "Upkeep nobody plays: tooling, settings, clean-ups" }, { name: "wip", about: "Work in progress you may throw away" }, { name: "junk", about: null }] };
+            return { baseBranch: "develop", folders: folders.map((f) => ({ ...f, here: f.root === here })), branches: branches.map((b) => ({ gone: false, merged: b.name !== "develop" && b.ahead === 0, ...b })), engines: { "5.6": { label: "5.6", installed: true }, "5.5": { label: "5.5", installed: false } }, branchEngines: { develop: "5.6", "feat/bp-migration": "5.6", "fix/save-crash": "5.5" }, newFolderParent: "C:\\Users\\chillpert\\Repos\\Marmortal-Worktrees", deleted, branchPrefixes: [{ name: "feat", about: "A new feature, or a change to one players will notice" }, { name: "fix", about: "Repairs a bug" }, { name: "chore", about: "Upkeep nobody plays: tooling, settings, clean-ups" }, { name: "wip", about: "Work in progress you may throw away" }, { name: "junk", about: null }] };
           },
           go_to_folder: ({ root }) => { here = root; return project(); },
           switch_branch: async ({ name, stash }) => {

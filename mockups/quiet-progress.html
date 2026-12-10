@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="/src/styles.css" />
+    <title>Quiet progress and plain errors mockup</title>
+    <style>
+      html, body { height: auto; }
+      body { padding: 24px 28px 60px; max-width: 1320px; margin: 0 auto; }
+      h1.mock-title { font-size: 22px; margin: 0 0 6px; }
+      .mock-intro { color: var(--muted); font-size: 13.5px; line-height: 1.55; max-width: 860px; margin: 0 0 28px; }
+      .item { margin: 0 0 44px; }
+      .item h2 { font-size: 17px; margin: 0 0 4px; }
+      .item .where { color: var(--faint); font: 12px var(--mono); margin: 0 0 6px; }
+      .item .why { color: var(--muted); font-size: 13px; line-height: 1.5; max-width: 900px; margin: 0 0 14px; }
+      .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+      .pair.three { grid-template-columns: 1fr 1fr 1fr; }
+      .side > .label { font-size: 11.5px; letter-spacing: 0.04em; text-transform: uppercase; margin: 0 0 8px; color: var(--muted); }
+      .side.now > .label { color: #e8a25a; }
+      .side.new > .label { color: var(--ok); }
+      .frame { position: relative; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); min-height: 300px; overflow: hidden; display: flex; align-items: center; justify-content: center; padding: 22px; }
+      .frame.dim { background: repeating-linear-gradient(0deg, #12151b 0 22px, #13171e 22px 44px); }
+      .frame.dim::before { content: ""; position: absolute; inset: 0; background: rgba(8, 10, 14, 0.62); }
+      .frame > * { position: relative; }
+      .frame.top { align-items: stretch; justify-content: flex-start; flex-direction: column; gap: 12px; }
+      .frame .toast { position: static; transform: none; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5); max-width: 100%; }
+      .frame .card { margin: 0; }
+      .notes { margin: 10px 0 0; padding-left: 18px; color: var(--muted); font-size: 12.5px; line-height: 1.55; }
+      .busy-card { display: flex; flex-direction: column; align-items: center; gap: 8px; max-width: 420px; min-width: 260px; padding: 24px 28px; text-align: center; background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: 14px; box-shadow: 0 16px 48px rgba(0, 0, 0, 0.55); }
+      .busy-card .spinner.big { width: 34px; height: 34px; border-width: 3px; }
+      .busy-line { margin: 0; max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .ring { width: 38px; height: 38px; }
+      .ring circle { fill: none; stroke-width: 4; }
+      .ring .track { stroke: var(--sunken); }
+      .ring .arc { stroke: var(--accent); stroke-linecap: round; transform: rotate(-90deg); transform-origin: 50% 50%; }
+      .err-toast { display: flex; gap: 10px; align-items: flex-start; text-align: left; white-space: normal; }
+      .err-toast .dot { flex: none; width: 18px; height: 18px; border-radius: 50%; background: #5a2328; color: #ff8a8a; display: grid; place-items: center; font-weight: 700; font-size: 12px; margin-top: 1px; }
+      .err-toast .acts { display: flex; gap: 6px; margin-top: 8px; }
+      .fake-page { width: 100%; display: flex; flex-direction: column; gap: 10px; }
+      .fake-row { height: 30px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border-soft); }
+      .after { color: var(--faint); font-size: 11.5px; margin: 0 0 6px; }
+    </style>
+  </head>
+  <body>
+    <h1 class="mock-title">Quiet progress and plain errors</h1>
+    <p class="mock-intro">
+      For each place that shows raw Git or tool output: what it looks like now, and the proposal. The rule behind every
+      proposal: while something runs, show what it's doing in plain words and how far it is. Show nothing from the
+      tool itself. When something fails, say what went wrong in a sentence, with the tool's text only behind "Copy
+      details".
+    </p>
+
+    <!-- 1. Branch picker dialog -->
+    <section class="item">
+      <h2>1. Switching branches (branch picker)</h2>
+      <p class="where">ue-dev-hub/src/branches.ts · work()</p>
+      <p class="why">Under the bar it repeats Git's own progress line, and "Show details" opens every Git command and its output.</p>
+      <div class="pair">
+        <div class="side now">
+          <p class="label">Now</p>
+          <div class="frame dim">
+            <div class="card bp-work" style="width: 100%; max-width: 520px">
+              <h2>Switching to feature/save-menu</h2>
+              <div class="row gap-s"><span class="spinner"></span><span class="grow min0">Switching the files to feature/save-menu</span></div>
+              <div class="bp-progress">
+                <div class="bp-bar"><div class="bp-fill" style="width: 45%"></div></div>
+                <span class="muted small ellipsis">Updating files:  45% (1215/2700)</span>
+              </div>
+              <details class="bp-details" open>
+                <summary class="small muted">Show details</summary>
+                <pre class="bp-log">&gt; git stash push --include-untracked -m "ue-dev-hub: before switching to feature/save-menu"
+Saved working directory and index state On main: ue-dev-hub: before switching…
+&gt; git switch feature/save-menu
+Updating files:  45% (1215/2700)</pre>
+              </details>
+              <div class="actions end"><button class="btn">Cancel</button></div>
+            </div>
+          </div>
+        </div>
+        <div class="side new">
+          <p class="label">Proposed</p>
+          <div class="frame dim">
+            <div class="card bp-work" style="width: 100%; max-width: 420px">
+              <h2>Switching to feature/save-menu</h2>
+              <div class="bp-progress">
+                <div class="bp-bar"><div class="bp-fill" style="width: 45%"></div></div>
+              </div>
+              <div class="row between"><span class="muted small">Switching the files</span><span class="muted small">45%</span></div>
+              <div class="actions end"><button class="btn">Cancel</button></div>
+            </div>
+          </div>
+          <ul class="notes">
+            <li>One plain step line (it already comes from the backend's step messages) and the bar. No spinner on top of a bar.</li>
+            <li>No raw progress line and no "Show details". If the switch fails, the error says why (see 4).</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. Git page overlay -->
+    <section class="item">
+      <h2>2. Git page while a step runs (commit, stash, reorder, switch, ...)</h2>
+      <p class="where">ue-dev-hub-addons/addons/git/ui/src/git.ts · workingOverlay()</p>
+      <p class="why">Push and pull already show only a bar. Every other step still shows Git's last output line in small monospace.</p>
+      <div class="pair">
+        <div class="side now">
+          <p class="label">Now</p>
+          <div class="frame dim">
+            <div class="busy-card">
+              <span class="spinner big"></span>
+              <strong style="font-size: 15px; margin-top: 6px">Moving commits...</strong>
+              <p class="muted small" style="margin: 0">Git replays your commits in the new order.</p>
+              <p class="muted small mono busy-line">Rebasing (3/7) d41f9a2 Save menu: keep the slot list when going back</p>
+              <p class="small" style="margin: 6px 0 0; color: var(--faint)">Please wait. Don't close the hub until this is done.</p>
+            </div>
+          </div>
+        </div>
+        <div class="side new">
+          <p class="label">Proposed</p>
+          <div class="frame dim">
+            <div class="busy-card">
+              <span class="spinner big"></span>
+              <strong style="font-size: 15px; margin-top: 6px">Moving commits...</strong>
+              <p class="muted small" style="margin: 0">Git replays your commits in the new order.</p>
+              <p class="small" style="margin: 6px 0 0; color: var(--faint)">Please wait. Don't close the hub until this is done.</p>
+            </div>
+          </div>
+          <ul class="notes">
+            <li>The mono line goes. Where Git counts (a rebase's 3/7), that could become a bar instead, like push.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. Output of the last step -->
+    <section class="item">
+      <h2>3. "Output of the last step" on the Git page</h2>
+      <p class="where">ue-dev-hub-addons/addons/git/ui/src/git.ts · stepOutput()</p>
+      <p class="why">After every step, successful or not, a section with Git's full output sits at the bottom of the page.</p>
+      <div class="pair three">
+        <div class="side now">
+          <p class="label">Now</p>
+          <div class="frame top" style="min-height: 260px">
+            <div class="fake-page"><div class="fake-row"></div><div class="fake-row"></div><div class="fake-row"></div></div>
+            <details class="step-output" open>
+              <summary class="muted small">Output of the last step</summary>
+              <pre class="small mono" style="max-height: 120px; overflow: auto">&gt; git commit -F - --
+[feature/save-menu 8c21e4f] Save menu: keep the slot list
+ 3 files changed, 41 insertions(+), 12 deletions(-)
+&gt; git status --porcelain=v2 --branch</pre>
+            </details>
+          </div>
+        </div>
+        <div class="side new">
+          <p class="label">Proposed, after it worked</p>
+          <div class="frame top" style="min-height: 260px">
+            <div class="fake-page"><div class="fake-row"></div><div class="fake-row"></div><div class="fake-row"></div></div>
+            <p class="muted small" style="margin: 0">Nothing here. The toast already said "Committed."</p>
+          </div>
+        </div>
+        <div class="side new">
+          <p class="label">Proposed, after it failed</p>
+          <div class="frame top" style="min-height: 260px">
+            <div class="fake-page"><div class="fake-row"></div><div class="fake-row"></div><div class="fake-row"></div></div>
+            <div class="banner error">
+              <div class="grow"><strong>The last step didn't work.</strong> <span>Git couldn't commit because a hook rejected it.</span></div>
+              <button class="btn small">Copy details</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. Errors -->
+    <section class="item">
+      <h2>4. Errors (hub and addons)</h2>
+      <p class="where">ue-dev-hub/src-tauri/src/vcs/git.rs · git_ok() adds Git's raw output under every message</p>
+      <p class="why">Every failed Git step reaches the screen as a sentence followed by Git's own text, in toasts and banners alike.</p>
+      <div class="pair">
+        <div class="side now">
+          <p class="label">Now</p>
+          <div class="frame">
+            <div class="toast error">Couldn't switch to feature/save-menu.
+
+error: Your local changes to the following files would be overwritten by checkout:
+	Content/Maps/Main.umap
+	Config/DefaultGame.ini
+Please commit your changes or stash them before you switch branches.
+Aborting</div>
+          </div>
+        </div>
+        <div class="side new">
+          <p class="label">Proposed</p>
+          <div class="frame" style="flex-direction: column; gap: 16px">
+            <div class="toast err-toast">
+              <span class="dot">!</span>
+              <div>
+                <div><strong>Couldn't switch to feature/save-menu.</strong></div>
+                <div class="muted small" style="margin-top: 2px">2 files you changed would be lost: Main.umap and DefaultGame.ini.</div>
+                <div class="acts"><button class="btn small primary">Stash and switch</button><button class="btn small">Copy details</button></div>
+              </div>
+            </div>
+            <div class="toast err-toast">
+              <span class="dot">!</span>
+              <div>
+                <div><strong>Couldn't push.</strong></div>
+                <div class="muted small" style="margin-top: 2px">The server has commits you don't have yet. Update first, then push.</div>
+                <div class="acts"><button class="btn small">Copy details</button></div>
+              </div>
+            </div>
+          </div>
+          <ul class="notes">
+            <li>The backend keeps Git's text apart from the message, so the UI shows only the sentence. "Copy details" copies the command and its output for a bug report.</li>
+            <li>The usual failures (local changes in the way, server ahead, no network, sign-in needed, locked file) get their own sentence and, where there is one, the button that fixes it.</li>
+            <li>Errors stay up until closed instead of fading after 3.5 s.</li>
+            <li>The hub offers this as one shared error display that addons use too, with no Git words in the core.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. Update & Launch -->
+    <section class="item">
+      <h2>5. Update &amp; Launch</h2>
+      <p class="where">ue-dev-hub/src/screens/launch.ts · "Technical details"</p>
+      <p class="why">The checklist already says everything in plain words. The "Technical details" toggle still appears after every run, even one that worked.</p>
+      <div class="pair">
+        <div class="side now">
+          <p class="label">Now, after a run that worked</p>
+          <div class="frame top">
+            <section class="card launch" style="width: 100%">
+              <ol class="checks">
+                <li class="check-row"><span class="step-icon done">✓</span><span class="strong">Setup</span><span class="check-note">All 9 checks pass</span><span></span></li>
+                <li class="check-row"><span class="step-icon done">✓</span><span class="strong">Updates</span><span class="check-note">Up to date with main</span><span></span></li>
+                <li class="check-row"><span class="step-icon done">✓</span><span class="strong">Code</span><span class="check-note">Compiled today 14:02</span><span></span></li>
+                <li class="check-row"><span class="step-icon done">✓</span><span class="strong">Unreal Editor</span><span class="check-note">Running</span><span></span></li>
+              </ol>
+              <div class="log-details home-log open">
+                <button class="log-toggle" aria-expanded="true">▾ Technical details</button>
+                <div class="output-wrap"><pre class="output" style="max-height: 110px">&gt; git fetch origin --prune
+&gt; git merge --ff-only origin/main
+Already up to date.
+Running UnrealBuildTool: dotnet "..\..\Engine\Binaries\DotNET\UnrealBuildTool\UnrealBuildTool.dll" MyGameEditor Win64 Development
+Result: Succeeded</pre></div>
+              </div>
+            </section>
+          </div>
+        </div>
+        <div class="side new">
+          <p class="label">Proposed</p>
+          <div class="frame top">
+            <p class="after">After a run that worked</p>
+            <section class="card launch" style="width: 100%">
+              <ol class="checks">
+                <li class="check-row"><span class="step-icon done">✓</span><span class="strong">Setup</span><span class="check-note">All 9 checks pass</span><span></span></li>
+                <li class="check-row"><span class="step-icon done">✓</span><span class="strong">Updates</span><span class="check-note">Up to date with main</span><span></span></li>
+                <li class="check-row"><span class="step-icon done">✓</span><span class="strong">Code</span><span class="check-note">Compiled today 14:02</span><span></span></li>
+                <li class="check-row"><span class="step-icon done">✓</span><span class="strong">Unreal Editor</span><span class="check-note">Running</span><span></span></li>
+              </ol>
+            </section>
+            <p class="after" style="margin-top: 8px">After a run that failed: the problem card it shows today, plus the log behind a button</p>
+            <section class="card problem" style="width: 100%">
+              <h2>The code didn't compile</h2>
+              <p>2 errors in SaveMenu.cpp.</p>
+              <div class="errors">SaveMenu.cpp(118): error C2065: 'SlotList': undeclared identifier
+SaveMenu.cpp(131): error C2660: 'USaveGame::Load': function does not take 2 arguments</div>
+              <div class="row gap-s" style="margin-top: 10px"><button class="btn small">Show technical details</button><button class="btn small">Copy details</button></div>
+            </section>
+          </div>
+          <ul class="notes">
+            <li>Compile errors stay as they are: for a programmer they are the useful part.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. Build, cook and package -->
+    <section class="item">
+      <h2>6. Build, cook and package</h2>
+      <p class="where">ue-dev-hub/src/job.ts · jobView() and outputCard()</p>
+      <p class="why">The steps card already has a bar and a plain label. Under it, the full Unreal log streams the whole time.</p>
+      <div class="pair">
+        <div class="side now">
+          <p class="label">Now</p>
+          <div class="frame top">
+            <section class="card" style="width: 100%">
+              <ol class="job-steps">
+                <li class="job-step done"><span class="step-icon done">✓</span><div class="grow"><div class="row between gap"><span class="strong">Compile</span><span class="muted small">1:12</span></div></div></li>
+                <li class="job-step running"><span class="step-icon running"><span class="spinner"></span></span><div class="grow"><div class="row between gap"><span class="strong">Cook content</span><span class="muted small">3:40</span></div><div class="progress"><div style="width: 38%"></div></div><div class="muted small ellipsis">Cooked 1,204 of 3,170 packages</div></div></li>
+                <li class="job-step pending"><span class="step-icon pending"></span><div class="grow"><span class="strong">Package</span></div></li>
+              </ol>
+            </section>
+            <section class="card output-card" style="width: 100%">
+              <div class="row between"><h2>Output</h2><div class="row gap-s"><button class="btn small">Copy</button><button class="btn small">Open log file</button></div></div>
+              <div class="output-wrap"><pre class="output" style="max-height: 120px">LogCook: Display: Cooked packages 1204 Packages Remain 1966 Total 3170
+LogCook: Display: Cook Diagnostics: OpenFileHandles=412, VirtualMemory=18342MiB
+LogShaderCompilers: Display: Worker (8/24): shaders left to compile 2931
+LogCook: Display: Cooking /Game/Maps/Main/Main_Lighting</pre></div>
+            </section>
+          </div>
+        </div>
+        <div class="side new">
+          <p class="label">Proposed</p>
+          <div class="frame top">
+            <section class="card" style="width: 100%">
+              <ol class="job-steps">
+                <li class="job-step done"><span class="step-icon done">✓</span><div class="grow"><div class="row between gap"><span class="strong">Compile</span><span class="muted small">1:12</span></div></div></li>
+                <li class="job-step running"><span class="step-icon running"><span class="spinner"></span></span><div class="grow"><div class="row between gap"><span class="strong">Cook content</span><span class="muted small">3:40</span></div><div class="progress"><div style="width: 38%"></div></div><div class="muted small ellipsis">Cooked 1,204 of 3,170 packages</div></div></li>
+                <li class="job-step pending"><span class="step-icon pending"></span><div class="grow"><span class="strong">Package</span></div></li>
+              </ol>
+            </section>
+            <button class="log-toggle" aria-expanded="false" style="align-self: flex-start">▸ Technical details</button>
+          </div>
+          <ul class="notes">
+            <li>The Output card starts collapsed. It opens by itself only when the job fails, where the extracted errors show first, as today.</li>
+            <li>Copy and Open log file stay inside it.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <script type="module">
+      document.documentElement.dataset.mockup = "quiet-progress";
+    </script>
+  </body>
+</html>

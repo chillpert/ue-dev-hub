@@ -165,38 +165,30 @@ function refuseWhileBusy(): boolean {
 
 // ---------- Progress ----------
 
-/// The open progress dialog, which `workLog` fills with the backend's log lines.
-let live: { step: HTMLElement; bar: HTMLElement; fill: HTMLElement; barText: HTMLElement; log: HTMLElement; lines: string[]; lastProgress: string } | null = null;
+/// The open progress dialog, which `workLog` moves along with the backend's log lines.
+let live: { step: HTMLElement; bar: HTMLElement; fill: HTMLElement; pct: HTMLElement } | null = null;
 
 /// Progress the tools print, like "Updating files:  45% (1215/2700)".
 const PROGRESS = /^\s*(.*?):\s+(\d{1,3})%/;
 
-/// A log line from the backend. True when a progress dialog is open and took it.
+/// A log line from the backend. True when a progress dialog is open and took it. The dialog
+/// shows only the step in plain words and how far it is: never the tools' commands or output.
 export function workLog(level: string, text: string): boolean {
   if (!live) return false;
   const l = live;
   const p = PROGRESS.exec(text);
   if (p) {
-    l.bar.hidden = false;
-    l.fill.style.width = `${Math.min(100, Number(p[2]))}%`;
-    l.barText.textContent = text.trim();
-    // One line per kind of progress in the details, not one per percent.
-    if (l.lastProgress === p[1]) l.lines[l.lines.length - 1] = text;
-    else l.lines.push(text);
-    l.lastProgress = p[1];
-  } else {
-    l.lastProgress = "";
-    l.lines.push(text);
-    // Steps in plain words; "> git ..." lines are the commands, for the details only.
-    if (level === "info" && !text.startsWith("> ")) {
-      l.step.textContent = text;
-      l.bar.hidden = true;
-    }
+    l.bar.classList.remove("indeterminate");
+    const pct = Math.min(100, Number(p[2]));
+    l.fill.style.width = `${pct}%`;
+    l.pct.textContent = `${pct}%`;
+  } else if (level === "info" && !text.startsWith("> ")) {
+    // A new step: its own progress starts over.
+    l.step.textContent = text;
+    l.bar.classList.add("indeterminate");
+    l.fill.style.width = "";
+    l.pct.textContent = "";
   }
-  if (l.lines.length > 500) l.lines.splice(0, l.lines.length - 500);
-  const following = l.log.scrollTop + l.log.clientHeight >= l.log.scrollHeight - 12;
-  l.log.textContent = l.lines.join("\n");
-  if (following) l.log.scrollTop = l.log.scrollHeight;
   return true;
 }
 
@@ -213,18 +205,16 @@ interface Work<T> {
   note?: string;
 }
 
-/// Runs a change with a dialog that shows its steps and progress, the tools' output on request,
-/// and a Cancel button where it can be stopped. Then loads the project again.
+/// Runs a change with a dialog that shows its step and progress, and a Cancel button where it
+/// can be stopped. Then loads the project again.
 async function work<T>(w: Work<T>): Promise<T | null> {
   P.open = P.palette = false;
   rerender();
   let close: () => void = () => {};
-  const step = h("span", { class: "grow min0" }, w.first);
-  const fill = h("div", { class: "bp-fill" });
-  const barText = h("span", { class: "muted small ellipsis" });
-  const bar = h("div", { class: "bp-progress" }, h("div", { class: "bp-bar" }, fill), barText);
-  bar.hidden = true;
-  const log = h("pre", { class: "bp-log" });
+  const step = h("span", { class: "muted small grow min0 ellipsis" }, w.first);
+  const pct = h("span", { class: "muted small" });
+  const fill = h("div");
+  const bar = h("div", { class: "progress indeterminate", role: "progressbar", "aria-label": w.title }, fill);
   let cancelled = false;
   const cancel = h("button", { class: "btn" }, "Cancel") as HTMLButtonElement;
   cancel.onclick = () => {
@@ -233,18 +223,17 @@ async function work<T>(w: Work<T>): Promise<T | null> {
     cancel.textContent = "Cancelling...";
     api.cancelJob().catch((e) => toast(errorText(e), "error"));
   };
-  live = { step, bar, fill, barText, log, lines: [], lastProgress: "" };
+  live = { step, bar, fill, pct };
   const shown = modal<void>(
     (c) => {
       close = () => c();
       return h(
         "div",
-        { class: "card bp-work", style: "width: 620px" },
+        { class: "card bp-work", style: "width: 440px" },
         h("h2", {}, w.title),
-        h("div", { class: "row gap-s" }, h("span", { class: "spinner" }), step),
         bar,
+        h("div", { class: "row between gap-s" }, step, pct),
         w.note && h("p", { class: "muted small" }, w.note),
-        h("details", { class: "bp-details" }, h("summary", { class: "small muted" }, "Show details"), log),
         w.cancel && h("div", { class: "actions end" }, cancel),
       );
     },
@@ -303,7 +292,14 @@ function nameField(start: string, others: string[], onChange: () => void) {
   const full = () => (kind ? `${kind}/${words}` : words);
   const err = h("span", { class: "small error-text" });
   const preview = h("span", { class: "mono small muted" });
-  const problem = () => (words ? nameProblem(full(), others) : "");
+  /// With a type picked, typing a type too would give feat/feat/... or feat/fix/...
+  const typedKind = () => (kind ? kinds.find((k) => words.toLowerCase().startsWith(`${k.toLowerCase()}/`)) : undefined);
+  const problem = () => {
+    if (!words) return "";
+    const typed = typedKind();
+    if (typed) return `Leave out "${typed}/": the type is already picked above.`;
+    return nameProblem(full(), others);
+  };
   const refresh = () => {
     preview.textContent = kinds.length ? `Branch: ${full()}` : "";
     err.textContent = problem();

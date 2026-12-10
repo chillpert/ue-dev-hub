@@ -114,7 +114,14 @@ export interface Hub {
     icon(name: string, size?: number, extra?: string): SVGSVGElement;
     /** Adds an icon: the inside of a 24×24 stroked SVG. Built-in names can't be replaced. */
     registerIcon(name: string, svg: string): void;
-    toast(text: string, kind?: "ok" | "error"): void;
+    /**
+     * A short message at the bottom of the window. Errors stay until closed. An error's text may
+     * carry details after the character U+001F (a tool's own output, like the SDK's
+     * `cmd::with_details` makes): the hub shows only the part before and copies the rest with
+     * "Copy details". `options.details` gives them separately; `options.action` adds a button
+     * that fixes the problem. Older hubs ignore `options` and show the whole text.
+     */
+    toast(text: string, kind?: "ok" | "error", options?: { details?: string; action?: { label: string; run: () => void } }): void;
     /**
      * Shows a dialog. `build` gets a close function; the promise resolves with what it's given, or
      * `onDismiss` when Escape or a click on the dimmed background closes it. With

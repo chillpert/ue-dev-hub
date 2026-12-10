@@ -102,7 +102,7 @@ function covered(slot: HTMLElement): boolean {
       continue;
     }
     if (!above && host && host.id !== "app") continue;
-    if (el.id === "app" || el.classList.contains("toast")) continue;
+    if (el.id === "app" || el.classList.contains("toasts")) continue;
     if (el instanceof HTMLScriptElement || el instanceof HTMLStyleElement || el instanceof HTMLLinkElement) continue;
     // Kept around but hidden.
     if (el instanceof HTMLElement && (el.hidden || getComputedStyle(el).display === "none")) continue;

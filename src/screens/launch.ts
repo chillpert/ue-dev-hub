@@ -3,7 +3,7 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { api, type BuildResult, type HomeStatus, type Progress, type UpdateInfo } from "../api";
 import { blockingCount, busy as anythingRunning, busyLabel, current, jobRunning, rerender, store } from "../store";
-import { errorText, h, icon, modal, plural, toast } from "../ui";
+import { errorBody, errorText, h, icon, modal, plural, toast } from "../ui";
 import { contextMenu } from "../menu";
 import { avatar, avatarsVersion, loadAvatars } from "../avatars";
 import { runChecks } from "./setup";
@@ -469,7 +469,7 @@ function askToUpdate(info: UpdateInfo, thenLaunch: boolean): Promise<{ push: boo
       h("ul", { class: "commits" }, ...info.commits.map((c) => h("li", {}, h("span", { class: "muted" }, `${c.author}: `), c.subject))),
       info.blockedReason
         ? [
-            h("div", { class: "banner error" }, h("div", {}, h("strong", {}, "Can't update right now"), h("p", { class: "pre" }, info.blockedReason))),
+            h("div", { class: "banner error" }, h("div", {}, h("strong", {}, "Can't update right now"), errorBody(info.blockedReason))),
             h(
               "div",
               { class: "actions end" },
@@ -580,7 +580,7 @@ function problemCard(p: Problem) {
     "section",
     { class: "card problem", role: "alert" },
     h("h2", {}, p.title),
-    h("p", { class: "pre" }, p.message),
+    errorBody(p.message),
     p.errors && p.errors.length > 0 && h("div", { class: "errors" }, p.errors.join("\n")),
     h(
       "div",

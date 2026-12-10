@@ -46,8 +46,96 @@ pub(crate) fn git_ok(
     if out.ok {
         Ok(out)
     } else {
-        Err(format!("{error}\n\n{}", out.message()))
+        Err(failure(error, args, &out))
     }
+}
+
+/// A failed Git command as the person sees it: `error`, then the cause in plain words when
+/// Git's output shows one. Git's own text stays behind the details (`proc::DETAILS`).
+pub(crate) fn failure(error: &str, args: &[&str], out: &proc::Output) -> String {
+    let raw = out.message();
+    let message = match (error.is_empty(), cause(&raw)) {
+        (false, Some(c)) => format!("{error}\n\n{c}"),
+        (false, None) => error.to_string(),
+        (true, Some(c)) => c,
+        (true, None) => "Git stopped with an error.".to_string(),
+    };
+    proc::with_details(message, &format!("> git {}\n{raw}", args.join(" ")))
+}
+
+/// Why Git failed, in plain words, for the failures people run into; otherwise the last line
+/// Git marked as fatal or as an error. None when Git said neither.
+pub(crate) fn cause(raw: &str) -> Option<String> {
+    let lower = raw.to_lowercase();
+    let has = |s: &str| lower.contains(s);
+    let plain = |s: &str| Some(s.to_string());
+    if has("would be overwritten by") {
+        let names: Vec<&str> = raw
+            .lines()
+            .filter(|l| l.starts_with('\t'))
+            .map(|l| l.trim().rsplit(['/', '\\']).next().unwrap_or(""))
+            .filter(|n| !n.is_empty())
+            .collect();
+        return Some(match names.len() {
+            0 => "Files you changed would be overwritten. Commit or stash them first.".to_string(),
+            1..=3 => format!("Files you changed would be overwritten: {}. Commit or stash them first.", names.join(", ")),
+            n => format!("{n} files you changed would be overwritten, like {} and {}. Commit or stash them first.", names[0], names[1]),
+        });
+    }
+    if has("index.lock") {
+        return plain("Another Git program is busy in this project. Wait for it to finish, then try again.");
+    }
+    if has("unable to push locked files") || has("cannot update locked files") {
+        return plain("Some of these files are locked by someone else, so they can't be pushed yet.");
+    }
+    if has("[rejected]") || has("updates were rejected") || has("non-fast-forward") {
+        return plain("The server has commits you don't have yet. Update first, then try again.");
+    }
+    if has("could not resolve host")
+        || has("could not resolve proxy")
+        || has("failed to connect")
+        || has("connection timed out")
+        || has("connection refused")
+        || has("network is unreachable")
+    {
+        return plain("Can't reach the server. Check your internet connection, then try again.");
+    }
+    if has("authentication failed")
+        || has("could not read username")
+        || has("permission denied (publickey)")
+        || has("returned error: 401")
+        || has("returned error: 403")
+    {
+        return plain("The server didn't accept your sign-in. Sign in again, then try again.");
+    }
+    if has("no space left on device") {
+        return plain("The disk is full. Free some space, then try again.");
+    }
+    if has("filename too long") {
+        return plain("A file path is too long for Windows. Turn on long paths for Git (core.longpaths), then try again.");
+    }
+    if has("unable to unlink") || has("permission denied") || has("access is denied") || has("device or resource busy") {
+        return plain("A file is open in another program, so Git can't change it. Close Unreal Editor and anything else using the project, then try again.");
+    }
+    if has("pre-receive hook declined") {
+        return plain("The server's rules turned this push down.");
+    }
+    if has("conflict") && (has("could not apply") || has("merge conflict")) {
+        return plain("Your changes and the other ones change the same lines.");
+    }
+    if has("does not appear to be a git repository") || has("no such remote") {
+        return plain("This project has no server set up.");
+    }
+    raw.lines()
+        .rev()
+        .filter_map(|l| l.trim().strip_prefix("fatal: ").or_else(|| l.trim().strip_prefix("error: ")))
+        .find(|l| !l.is_empty() && !l.starts_with("failed to push some refs"))
+        .map(|l| {
+            let mut c = l.chars();
+            let first = c.next().map(|f| f.to_uppercase().collect::<String>()).unwrap_or_default();
+            let line = format!("{first}{}", c.as_str());
+            if line.ends_with(['.', '!', '?']) { line } else { format!("{line}.") }
+        })
 }
 
 /// The project's Git hooks folder (`project.git_hooks_path`) and the hooks folders Git uses now.
@@ -466,10 +554,10 @@ pub fn update_submodules(log: &Log, project: &Project) -> Vec<String> {
         args.extend(clean.iter().map(String::as_str));
         match git(log, project, &args) {
             Ok(o) if o.ok => {}
-            Ok(o) => warnings.push(format!(
-                "Couldn't update the submodules ({}): {}",
-                clean.join(", "),
-                o.message()
+            Ok(o) => warnings.push(failure(
+                &format!("Couldn't update the submodules ({}).", clean.join(", ")),
+                &args,
+                &o,
             )),
             Err(e) => warnings.push(e),
         }
@@ -654,10 +742,13 @@ fn check(log: &Log, project: &Project, fetch: bool) -> Result<UpdateInfo, String
         let refspec = format!("{default_branch}:{default_branch}");
         let out = git(log, project, &["fetch", "origin", &refspec])?;
         if !out.ok {
-            return Err(format!(
-                "Couldn't update '{default_branch}'. Either there's no internet connection, or your local '{default_branch}' has commits that aren't on the server. Check your connection and try again.\n\n{}",
-                out.message()
-            ));
+            return Err(match cause(&out.message()) {
+                Some(_) => failure(&format!("Couldn't update '{default_branch}'."), &["fetch", "origin", &refspec], &out),
+                None => proc::with_details(
+                    format!("Couldn't update '{default_branch}'. Either there's no internet connection, or your local '{default_branch}' has commits that aren't on the server. Check your connection and try again."),
+                    &out.message(),
+                ),
+            });
         }
         // Also fetch your own branch, to see whether the server has commits you don't.
         let _ = git(log, project, &["fetch", "origin", &branch]);
@@ -938,7 +1029,7 @@ pub fn status(project: &Project, fetch: bool) -> Result<RepoStatus, String> {
             .chain(["fetch", "--quiet", "origin"])
             .collect();
         match proc::run_timeout("git", &args, Some(&project.root), 180) {
-            Ok(out) if !out.ok => fetch_error = Some(out.message()),
+            Ok(out) if !out.ok => fetch_error = Some(failure("", &args, &out)),
             Ok(_) => {}
             Err(e) => fetch_error = Some(e),
         }
@@ -1689,6 +1780,22 @@ impl Vcs for Git {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failures_read_as_plain_sentences() {
+        let overwritten = "error: Your local changes to the following files would be overwritten by checkout:\n\tContent/Maps/Main.umap\n\tConfig/DefaultGame.ini\nPlease commit your changes or stash them before you switch branches.\nAborting";
+        assert_eq!(cause(overwritten).unwrap(), "Files you changed would be overwritten: Main.umap, DefaultGame.ini. Commit or stash them first.");
+        let rejected = "To github.com:a/b.git\n ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs to 'github.com:a/b.git'";
+        assert!(cause(rejected).unwrap().starts_with("The server has commits"));
+        assert_eq!(cause("fatal: not a valid object name: 'nope'").unwrap(), "Not a valid object name: 'nope'.");
+        assert_eq!(cause("error: failed to push some refs to 'x'"), None);
+        assert_eq!(cause("something odd"), None);
+        let out = proc::Output { ok: false, stdout: String::new(), stderr: "fatal: unable to access 'https://x/': Could not resolve host: x".into() };
+        let err = failure("Couldn't push.", &["push"], &out);
+        let (message, details) = err.split_once(proc::DETAILS).unwrap();
+        assert_eq!(message, "Couldn't push.\n\nCan't reach the server. Check your internet connection, then try again.");
+        assert!(details.starts_with("> git push\nfatal: unable to access"));
+    }
     use std::path::{Path, PathBuf};
 
     fn sh(dir: &Path, args: &[&str]) -> String {

@@ -209,6 +209,18 @@ pub(crate) fn child_env(env: &[(String, String)], own: &[&str]) -> Vec<(String, 
     out
 }
 
+/// Separates an error's message from the tool output behind it. The page shows only the
+/// message and offers the rest under "Copy details". Addons use the same character.
+pub const DETAILS: char = '\u{1f}';
+
+/// `message`, with `details` (a tool's own output) kept behind it. Nothing is added when there
+/// are no details.
+pub fn with_details(message: impl Into<String>, details: &str) -> String {
+    let message = message.into();
+    let details = details.trim();
+    if details.is_empty() { message } else { format!("{message}{DETAILS}{details}") }
+}
+
 #[derive(Debug)]
 pub struct Output {
     pub ok: bool,

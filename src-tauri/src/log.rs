@@ -234,7 +234,8 @@ impl Log {
 
     /// A step the user might care about.
     pub fn info(&self, text: impl Into<String>) {
-        self.emit("info", text);
+        // An error passed on as a step keeps its details on their own lines.
+        self.emit("info", text.into().replace(crate::proc::DETAILS, "\n"));
     }
 
     /// Raw tool output.

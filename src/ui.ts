@@ -27,9 +27,40 @@ export function h<K extends keyof HTMLElementTagNameMap>(
   }
   for (const child of children.flat()) {
     if (child === null || child === undefined || child === false) continue;
-    el.append(typeof child === "number" ? String(child) : child);
+    // An error's details (a tool's own output) never show as text: see `splitError`.
+    el.append(typeof child === "number" ? String(child) : typeof child === "string" ? splitError(child).message : child);
   }
   return el;
+}
+
+/// Separates an error's message from the details behind it: a tool's own output, like Git's.
+/// The backend and addons put it between them. Pages show the message, and the details only
+/// through "Copy details".
+export const DETAILS = "\u001f";
+
+export function splitError(text: string): { message: string; details: string } {
+  const at = text.indexOf(DETAILS);
+  return at < 0 ? { message: text, details: "" } : { message: text.slice(0, at), details: text.slice(at + 1) };
+}
+
+/// A "Copy details" button for an error, or null when it has none.
+export function copyDetailsButton(text: string, extraClass = ""): HTMLButtonElement | null {
+  const { message, details } = splitError(text);
+  if (!details) return null;
+  const b = h("button", { class: `btn small ${extraClass}`, title: "Copies what the tools printed, for a bug report or someone who can help" }, "Copy details") as HTMLButtonElement;
+  b.onclick = () =>
+    navigator.clipboard.writeText(`${message}\n\n${details}`).then(
+      () => (b.textContent = "Copied"),
+      () => (b.textContent = "Couldn't copy"),
+    );
+  return b;
+}
+
+/// An error in a card or banner: its message, with "Copy details" under it when it has some.
+export function errorBody(text: string, cls = "pre"): HTMLElement {
+  const copy = copyDetailsButton(text);
+  const msg = h("p", { class: cls }, splitError(text).message);
+  return copy ? h("div", { class: "col gap-s align-start" }, msg, h("div", {}, copy)) : msg;
 }
 
 // The hub says which platform it runs on; until then, the browser's guess.
@@ -155,11 +186,69 @@ export function errorBanner(text: string, retry: () => void) {
   return h("div", { class: "banner error", role: "alert" }, h("span", { class: "grow pre" }, text), h("button", { class: "btn small", onclick: retry }, "Try again"));
 }
 
-export function toast(text: string, kind: "ok" | "error" = "ok") {
-  const el = h("div", { class: `toast ${kind}`, role: "status" }, text);
-  document.body.append(el);
-  setTimeout(() => el.classList.add("hide"), 3500);
-  setTimeout(() => el.remove(), 4000);
+export type ToastOptions = {
+  /// What the tools printed, behind "Copy details". Taken from `text` when it carries them.
+  details?: string;
+  /// A button that fixes what went wrong, like "Stash and switch". The toast closes on click.
+  action?: { label: string; run: () => void };
+};
+
+/// Where toasts stack, newest at the bottom.
+function toastStack(): HTMLElement {
+  let stack = document.querySelector<HTMLElement>("body > .toasts");
+  if (!stack) {
+    stack = h("div", { class: "toasts" });
+    document.body.append(stack);
+  }
+  return stack;
+}
+
+/// A short message at the bottom of the window. Errors say what went wrong in plain words and
+/// stay until closed; their details are only copied, never shown.
+export function toast(text: string, kind: "ok" | "error" = "ok", options: ToastOptions = {}) {
+  const parts = splitError(text);
+  const details = options.details ?? parts.details;
+  const stack = toastStack();
+  let el: HTMLElement;
+  const close = () => {
+    el.classList.add("hide");
+    setTimeout(() => el.remove(), 400);
+  };
+  if (kind === "ok" && !options.action) {
+    el = h("div", { class: "toast ok", role: "status" }, parts.message);
+    setTimeout(close, 3500);
+  } else {
+    const [title, ...rest] = parts.message.split("\n\n");
+    const copy = details ? copyDetailsButton(`${parts.message}${DETAILS}${details}`) : null;
+    const act =
+      options.action &&
+      h(
+        "button",
+        {
+          class: "btn small primary",
+          onclick: () => {
+            close();
+            options.action!.run();
+          },
+        },
+        options.action.label,
+      );
+    el = h(
+      "div",
+      { class: `toast rich ${kind}`, role: kind === "error" ? "alert" : "status" },
+      kind === "error" && h("span", { class: "toast-mark", "aria-hidden": "true" }, "!"),
+      h(
+        "div",
+        { class: "grow min0" },
+        h("strong", {}, title),
+        rest.length > 0 && h("div", { class: "muted small toast-more" }, rest.join("\n\n")),
+        (act || copy) && h("div", { class: "row gap-s toast-acts" }, act, copy),
+      ),
+      h("button", { class: "icon-btn toast-close", title: "Close", "aria-label": "Close", onclick: close }, icon("x", 14)),
+    );
+    if (kind === "ok") setTimeout(close, 8000);
+  }
+  stack.append(el);
 }
 
 /// Whether a dialog is open.

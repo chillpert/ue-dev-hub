@@ -2,7 +2,7 @@
 import { api, type JobSnapshot } from "./api";
 import { store, rerender } from "./store";
 import { LiveOutput } from "./output";
-import { errorText, h, icon, toast } from "./ui";
+import { copyDetailsButton, errorText, h, icon, toast } from "./ui";
 
 const MAX_LINES = 3000;
 
@@ -170,7 +170,7 @@ export function jobView(aside: HTMLElement[] = [], onAgain?: () => void) {
     h(
       "div",
       { class: `banner ${snap.ok ? "ok" : snap.cancelled ? "" : "error"}` },
-      h("div", { class: "grow" }, h("strong", {}, snap.ok ? "Done. " : snap.cancelled ? "Cancelled. " : "It didn't work. "), h("span", { class: "pre" }, snap.message ?? "")),
+      h("div", { class: "grow" }, h("strong", {}, snap.ok ? "Done. " : snap.cancelled ? "Cancelled. " : "It didn't work. "), h("span", { class: "pre" }, snap.message ?? ""), snap.message && h("div", { style: "margin-top: 6px" }, copyDetailsButton(snap.message))),
       snap.errors.length > 0 && h("div", { class: "errors" }, snap.errors.join("\n")),
     );
   return h(
