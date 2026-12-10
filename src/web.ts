@@ -23,11 +23,15 @@ const id = (addon: string, key: string) => `${addon}\u0000${key}`;
 /// The element an addon page puts where the web page goes. It fills its parent's free space.
 export function webSlot(addon: string, key: string, url: string, allow: string[], hidden = false): HTMLElement {
   const why = errors.get(id(addon, key));
-  return h(
+  const slot = h(
     "div",
     { class: "web-slot", "data-addon": addon, "data-key": key, "data-url": url, "data-allow": JSON.stringify(allow), "data-hidden": hidden ? "1" : undefined },
     why && h("div", { class: "web-error col gap" }, h("strong", {}, "This page couldn't be opened."), h("p", { class: "muted pre" }, why)),
   );
+  // A repaint builds the slot anew. The picture showing in the old one goes straight into it, or
+  // the place would be empty for a frame until the next sync.
+  if (painted === id(addon, key)) paintPicture(slot, painted);
+  return slot;
 }
 
 /// Listeners of each page's loads, from `hub.web.onNavigate`.
@@ -128,10 +132,15 @@ function takePicture(addon: string, key: string): Promise<void> {
   if (p) return p;
   const at = Date.now();
   p = invoke<ArrayBuffer>("web_snapshot", { addon, key })
-    .then((bytes) => {
+    .then(async (bytes) => {
+      const url = URL.createObjectURL(new Blob([bytes], { type: "image/jpeg" }));
+      // Decoded now, so the first frame that shows it isn't empty.
+      const img = new Image();
+      img.src = url;
+      await img.decode().catch(() => {});
       const old = pictures.get(k);
       if (old) URL.revokeObjectURL(old.url);
-      pictures.set(k, { url: URL.createObjectURL(new Blob([bytes], { type: "image/jpeg" })), at });
+      pictures.set(k, { url, at });
     })
     .catch(() => dropPicture(k))
     .finally(() => {
@@ -154,8 +163,12 @@ function freshPicture(k: string): boolean {
   return !!p && p.at > pointerLeft && Date.now() - p.at < FRESH_MS;
 }
 
+/// The page whose picture the slot shows, so a repaint's new slot shows it too.
+let painted: string | null = null;
+
 function paintPicture(slot: HTMLElement, k: string | null) {
   const url = k ? pictures.get(k)?.url : undefined;
+  painted = url ? k : null;
   slot.classList.toggle("web-snap", !!url);
   slot.style.backgroundImage = url ? `url("${url}")` : "";
 }
@@ -181,8 +194,15 @@ function cover(slot: HTMLElement, addon: string, key: string) {
   stopCoverTimer();
   const p = pictures.get(k);
   // A picture from before the pointer last went onto the page may show something else.
-  paintPicture(slot, (onScreen || !shown) && p && p.at > pointerLeft ? k : null);
-  hideAll();
+  const pic = (onScreen || !shown) && p && p.at > pointerLeft;
+  paintPicture(slot, pic ? k : null);
+  if (!(pic && onScreen)) return hideAll();
+  // The picture is under the page now. The page goes once a frame has drawn it, so nothing
+  // empty shows in between; unless the page came back meanwhile.
+  requestAnimationFrame(() => {
+    const top = [...document.querySelectorAll<HTMLElement>(".web-slot")].pop();
+    if (shown?.id === k && top && covered(top)) hideAll();
+  });
 }
 
 function sync() {

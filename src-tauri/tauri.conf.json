@@ -22,7 +22,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self' addon: http://addon.localhost; style-src 'self' 'unsafe-inline' addon: http://addon.localhost; img-src 'self' data: addon: http://addon.localhost; font-src 'self' addon: http://addon.localhost; connect-src ipc: http://ipc.localhost addon: http://addon.localhost",
+      "csp": "default-src 'self'; script-src 'self' addon: http://addon.localhost; style-src 'self' 'unsafe-inline' addon: http://addon.localhost; img-src 'self' data: blob: addon: http://addon.localhost; font-src 'self' addon: http://addon.localhost; connect-src ipc: http://ipc.localhost addon: http://addon.localhost",
       "devCsp": null
     }
   },
