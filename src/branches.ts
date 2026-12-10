@@ -884,7 +884,7 @@ function engineLabel(version: string | null, folder: boolean) {
   if (!version || !e) return h("span");
   const name = version.startsWith("{") ? `a source build of Unreal Engine (${version})` : `Unreal Engine ${version}`;
   const tip = [`${e.installed ? "Uses" : "Needs"} ${name}${folder ? ", going by its folder's files" : ""}`, e.installed ? "" : "It isn't installed on this computer"].filter(Boolean).join("\n");
-  return h("span", { class: `bp-eng ${e.installed ? "" : "missing"}`, title: tip }, `UE ${e.label}`);
+  return h("span", { class: `bp-eng ${e.installed ? "" : "missing"}`, title: tip }, e.label);
 }
 
 /// What a row's icon means, for its tooltip.
