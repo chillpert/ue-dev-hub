@@ -532,6 +532,8 @@ export interface PickerFolder {
   changed: number;
   compiled: boolean;
   editor: boolean;
+  /** The engine version its files ask for, uncommitted changes included. Key into `Picker.engines`. */
+  engine: string | null;
 }
 
 export interface BranchRow {
@@ -563,6 +565,10 @@ export interface Picker {
   baseBranch: string;
   folders: PickerFolder[];
   branches: BranchRow[];
+  /** The engine version each branch's newest commit asks for, by branch name. */
+  branchEngines: Record<string, string>;
+  /** Every version above: what to show ("5.8"; "src" for a source build that isn't here), and whether it's on this computer. */
+  engines: Record<string, { label: string; installed: boolean }>;
   newFolderParent: string;
   deleted: DeletedBranch[];
   /** The types of branch the team picks from, like "feat", with when to use each. Empty: any name. */

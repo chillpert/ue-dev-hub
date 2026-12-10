@@ -1603,6 +1603,15 @@ impl Vcs for Git {
         super::git_branches::branches(log, p, fetch)
     }
 
+    fn read_on_branches(
+        &self,
+        p: &Project,
+        file: &Path,
+        branches: &[String],
+    ) -> Vec<Option<String>> {
+        super::git_branches::read_on_branches(p, file, branches)
+    }
+
     fn switch_branch(
         &self,
         log: &Log,

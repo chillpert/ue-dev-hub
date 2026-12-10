@@ -221,7 +221,10 @@ pub fn branches(log: &Log, p: &Project, fetch: bool) -> Result<Vec<Branch>, Stri
             continue;
         }
         let sha = all[1];
-        let f: Vec<&str> = [all[0]].into_iter().chain(all[2..].iter().copied()).collect();
+        let f: Vec<&str> = [all[0]]
+            .into_iter()
+            .chain(all[2..].iter().copied())
+            .collect();
         let (name, local) = if let Some(n) = f[0].strip_prefix("refs/heads/") {
             (n, true)
         } else if let Some(n) = f[0].strip_prefix("refs/remotes/origin/") {
@@ -266,6 +269,83 @@ pub fn branches(log: &Log, p: &Project, fetch: bool) -> Result<Vec<Branch>, Stri
     mark_merged(p, &base, &mut out, &tips);
     out.sort_by_key(|b| std::cmp::Reverse(b.time));
     Ok(out)
+}
+
+/// The text of `file` (in the project's folder) on each of `branches`: the local branch's, else
+/// the server's. One `git cat-file --batch` for all of them.
+pub fn read_on_branches(p: &Project, file: &Path, branches: &[String]) -> Vec<Option<String>> {
+    let none = || vec![None; branches.len()];
+    if branches.is_empty() {
+        return vec![];
+    }
+    let Some((_, inside)) = top_and_inside(p) else {
+        return none();
+    };
+    let path = inside.join(file).to_string_lossy().replace('\\', "/");
+    // Two asks per branch, in this order: the local copy, then the server's.
+    let input: String = branches
+        .iter()
+        .map(|b| format!("refs/heads/{b}:{path}\nrefs/remotes/origin/{b}:{path}\n"))
+        .collect();
+    let Some(out) = cat_file_batch(p, input) else {
+        return none();
+    };
+    let answers = parse_batch(&out);
+    if answers.len() != branches.len() * 2 {
+        return none();
+    }
+    answers
+        .chunks(2)
+        .map(|pair| pair[0].clone().or_else(|| pair[1].clone()))
+        .collect()
+}
+
+fn cat_file_batch(p: &Project, input: String) -> Option<Vec<u8>> {
+    use std::io::Write;
+    use std::process::Stdio;
+    let mut child = proc::command("git")
+        .args(READ_ONLY)
+        .args(["cat-file", "--batch"])
+        .current_dir(&p.root)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut stdin = child.stdin.take()?;
+    // Written from another thread, so a full output pipe can't hold up both sides.
+    let writer = std::thread::spawn(move || {
+        let _ = stdin.write_all(input.as_bytes());
+    });
+    let out = child.wait_with_output().ok()?;
+    let _ = writer.join();
+    out.status.success().then_some(out.stdout)
+}
+
+/// The answers of `git cat-file --batch`, in order: the object's text, or None for "missing" (or
+/// anything that isn't a file).
+fn parse_batch(out: &[u8]) -> Vec<Option<String>> {
+    let mut answers = vec![];
+    let mut rest = out;
+    while let Some(nl) = rest.iter().position(|&c| c == b'\n') {
+        let header = String::from_utf8_lossy(&rest[..nl]).to_string();
+        rest = &rest[nl + 1..];
+        let parts: Vec<&str> = header.split(' ').collect();
+        match parts.as_slice() {
+            [_, kind, size] if size.parse::<usize>().is_ok() => {
+                let size: usize = size.parse().unwrap_or(0);
+                if rest.len() < size {
+                    break;
+                }
+                let body = &rest[..size];
+                answers.push((*kind == "blob").then(|| String::from_utf8_lossy(body).to_string()));
+                // The content ends with a newline of its own.
+                rest = rest.get(size + 1..).unwrap_or_default();
+            }
+            _ => answers.push(None),
+        }
+    }
+    answers
 }
 
 type MergedCache = std::collections::HashMap<(String, String), bool>;
@@ -428,7 +508,10 @@ pub fn switch_branch(
     let label = stash.map(str::trim).filter(|s| !s.is_empty());
     let changes = uncommitted(p);
     if changes && label.is_none() {
-        return Err("This folder has uncommitted changes. Stash them or open the branch in a new folder.".into());
+        return Err(
+            "This folder has uncommitted changes. Stash them or open the branch in a new folder."
+                .into(),
+        );
     }
     // Before anything changes here, so cancelling it leaves the folder as it was.
     lfs_fetch(log, p, if local { name } else { &server })?;
@@ -439,7 +522,9 @@ pub fn switch_branch(
         ..log.clone()
     };
     if changes && let Some(label) = label {
-        log.info(format!("Setting your uncommitted changes aside as \"{label}\""));
+        log.info(format!(
+            "Setting your uncommitted changes aside as \"{label}\""
+        ));
         git_ok(
             log,
             p,
@@ -560,10 +645,14 @@ pub fn add_folder(
         // The checkout downloads nothing more and may write many files: no time limit.
         log.info(format!("Writing {branch}'s files into it"));
         let mut cmd = proc::command("git");
-        cmd.args(["checkout", "--progress", "--force"]).current_dir(top);
+        cmd.args(["checkout", "--progress", "--force"])
+            .current_dir(top);
         let (ok, said) = proc::stream(log, cmd, None, |_| true)?;
         if !ok {
-            return Err(git_said("Couldn't write the files into the new folder.", &said));
+            return Err(git_said(
+                "Couldn't write the files into the new folder.",
+                &said,
+            ));
         }
         let root = top.join(&inside);
         let new = Project::load(&root)?;
@@ -652,18 +741,25 @@ fn back_up(log: &Log, p: &Project, name: &str, sha: &str) -> Result<(), String> 
 /// The kept copies of deleted branches (and of removed folders' commits), newest first.
 pub fn deleted_branches(p: &Project) -> Vec<DeletedBranch> {
     // Copies the Git addon kept name the branch in its own list; their refs spell "/" as "-".
-    let addon_names: std::collections::HashMap<String, String> = read(p, &["rev-parse", "--path-format=absolute", "--git-common-dir"])
-        .map(|d| native_path(&d).join("ue-dev-hub").join("deleted-branches.json"))
-        .and_then(|f| std::fs::read_to_string(f).ok())
-        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-        .and_then(|v| {
-            v.as_object().map(|o| {
-                o.iter()
-                    .filter_map(|(id, d)| Some((id.clone(), d.get("name")?.as_str()?.to_string())))
-                    .collect()
-            })
+    let addon_names: std::collections::HashMap<String, String> = read(
+        p,
+        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    )
+    .map(|d| {
+        native_path(&d)
+            .join("ue-dev-hub")
+            .join("deleted-branches.json")
+    })
+    .and_then(|f| std::fs::read_to_string(f).ok())
+    .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+    .and_then(|v| {
+        v.as_object().map(|o| {
+            o.iter()
+                .filter_map(|(id, d)| Some((id.clone(), d.get("name")?.as_str()?.to_string())))
+                .collect()
         })
-        .unwrap_or_default();
+    })
+    .unwrap_or_default();
     let rows = lines(
         p,
         &[
@@ -689,7 +785,10 @@ pub fn deleted_branches(p: &Project) -> Vec<DeletedBranch> {
             let (name, time) = match when(first) {
                 Some(t) => (tail.to_string(), t),
                 None => (
-                    addon_names.get(&id).cloned().unwrap_or_else(|| first.to_string()),
+                    addon_names
+                        .get(&id)
+                        .cloned()
+                        .unwrap_or_else(|| first.to_string()),
                     when(tail).unwrap_or(0),
                 ),
             };
@@ -713,11 +812,18 @@ pub fn restore_branch(log: &Log, p: &Project, id: &str) -> Result<String, String
         .into_iter()
         .find(|d| d.id == id)
         .ok_or("That copy isn't kept anymore.")?;
-    let wanted = d.name.strip_prefix("detached-").map_or(d.name.as_str(), |_| "restored");
+    let wanted = d
+        .name
+        .strip_prefix("detached-")
+        .map_or(d.name.as_str(), |_| "restored");
     let mut name = wanted.to_string();
     let mut n = 1;
     while ref_exists(p, &format!("refs/heads/{name}")) || valid_name(p, &name).is_err() {
-        name = if n == 1 { format!("{wanted}-restored") } else { format!("{wanted}-restored-{n}") };
+        name = if n == 1 {
+            format!("{wanted}-restored")
+        } else {
+            format!("{wanted}-restored-{n}")
+        };
         n += 1;
         if n > 50 {
             return Err("Couldn't find a free name to bring it back under.".into());
@@ -742,10 +848,14 @@ pub fn rename_branch(log: &Log, p: &Project, old: &str, new: &str) -> Result<boo
     refuse_if_busy(p)?;
     let base = p.default_branch();
     if old == base {
-        return Err(format!("{base} is the team's base branch, so it can't be renamed."));
+        return Err(format!(
+            "{base} is the team's base branch, so it can't be renamed."
+        ));
     }
     if new == base {
-        return Err(format!("{base} is the team's base branch. Pick another name."));
+        return Err(format!(
+            "{base} is the team's base branch. Pick another name."
+        ));
     }
     if new == old {
         return Err("That's its name already.".into());
@@ -754,9 +864,12 @@ pub fn rename_branch(log: &Log, p: &Project, old: &str, new: &str) -> Result<boo
         return Err(format!("There's no branch called {old} on this computer."));
     }
     // Names differing only in case clash on Windows.
-    let taken = lines(p, &["for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads"])
-        .into_iter()
-        .any(|b| b.eq_ignore_ascii_case(new) && b != old);
+    let taken = lines(
+        p,
+        &["for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads"],
+    )
+    .into_iter()
+    .any(|b| b.eq_ignore_ascii_case(new) && b != old);
     if taken {
         return Err(format!("There's already a branch called {new}."));
     }
@@ -1032,6 +1145,48 @@ mod tests {
     }
 
     #[test]
+    fn reads_a_file_on_each_branch_without_switching() {
+        let work = repo("read-on");
+        let p = Project::load(&work).unwrap();
+        // feat/local only here, with another engine; feat/x only on the server.
+        sh(&work, &["switch", "-q", "-c", "feat/local"]);
+        std::fs::write(
+            work.join("Game.uproject"),
+            br#"{"EngineAssociation":"5.7"}"#,
+        )
+        .unwrap();
+        sh(&work, &["commit", "-qam", "Older engine"]);
+        sh(&work, &["switch", "-q", "develop"]);
+        let names: Vec<String> = ["develop", "feat/local", "feat/x", "feat/none"]
+            .map(String::from)
+            .into();
+        let got = read_on_branches(&p, Path::new("Game.uproject"), &names);
+        assert_eq!(
+            got,
+            vec![
+                Some(r#"{"EngineAssociation":"5.8"}"#.to_string()),
+                Some(r#"{"EngineAssociation":"5.7"}"#.to_string()),
+                Some(r#"{"EngineAssociation":"5.8"}"#.to_string()),
+                None,
+            ]
+        );
+        assert_eq!(
+            read_on_branches(&p, Path::new("Missing.txt"), &names),
+            vec![None; 4]
+        );
+        let _ = std::fs::remove_dir_all(work.parent().unwrap());
+    }
+
+    #[test]
+    fn reads_the_answers_of_cat_file_batch() {
+        let out = b"abc blob 5\nhello\nrefs/heads/x:My Game.uproject missing\ndef tree 3\nabc\n";
+        assert_eq!(
+            parse_batch(out),
+            vec![Some("hello".to_string()), None, None]
+        );
+    }
+
+    #[test]
     fn marks_branches_whose_changes_are_on_the_base_branch() {
         let work = repo("merged");
         let log = Log::none();
@@ -1169,7 +1324,11 @@ mod tests {
 
         // Renaming a branch, also one open in another folder; never the base branch.
         assert!(rename_branch(&log, &p, "develop", "dev").is_err());
-        assert!(rename_branch(&log, &p, "feat/y", "feat/z").unwrap_err().contains("already"));
+        assert!(
+            rename_branch(&log, &p, "feat/y", "feat/z")
+                .unwrap_err()
+                .contains("already")
+        );
         assert!(!rename_branch(&log, &p, "feat/y", "feat/why").unwrap());
         assert!(ref_exists(&p, "refs/heads/feat/why") && !ref_exists(&p, "refs/heads/feat/y"));
         let root = add_folder(&log, &p, "feat/z", &top, None).unwrap();
@@ -1182,7 +1341,11 @@ mod tests {
         assert!(!top.exists() && moved.is_dir());
         let moved_project = Project::load(&moved).unwrap();
         assert_eq!(moved_project.current_branch().as_deref(), Some("feat/zed"));
-        assert!(move_folder(&log, &p, &work, &top).unwrap_err().contains("main folder"));
+        assert!(
+            move_folder(&log, &p, &work, &top)
+                .unwrap_err()
+                .contains("main folder")
+        );
         let _ = std::fs::remove_dir_all(work.parent().unwrap());
     }
 }

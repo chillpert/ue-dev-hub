@@ -166,6 +166,19 @@ struct PickerFolder {
     compiled: bool,
     /// Unreal Editor has this copy's project open.
     editor: bool,
+    /// The engine version its files ask for, uncommitted changes included.
+    engine: Option<String>,
+}
+
+/// An engine version some branch or folder asks for.
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct PickerEngine {
+    /// What the picker shows: "5.8". A source build's version is read from the engine itself, so
+    /// one that isn't here shows as "src".
+    label: String,
+    /// Found on this computer.
+    installed: bool,
 }
 
 #[derive(Serialize)]
@@ -174,6 +187,10 @@ struct Picker {
     base_branch: String,
     folders: Vec<PickerFolder>,
     branches: Vec<vcs::Branch>,
+    /// The engine version each branch's newest commit asks for, by branch name.
+    branch_engines: std::collections::HashMap<String, String>,
+    /// Every version in `folders` and `branch_engines`, with how to show it.
+    engines: std::collections::HashMap<String, PickerEngine>,
     /// Where new folders go by default: next to the main folder, in `<name>-Worktrees`.
     new_folder_parent: PathBuf,
     /// Deleted branches that can be brought back, newest first.
@@ -210,11 +227,37 @@ async fn branch_picker(app: AppHandle, fetch: bool) -> Result<Picker, String> {
             main_top.file_name().unwrap_or_default().to_string_lossy()
         ));
         let branches = vcs.branches(&Log::new(&app), &p, fetch)?;
+        let read = |path: PathBuf| std::fs::read_to_string(path).ok();
+        let main_local = read(p.main_root.join(config::LOCAL_FILE_NAME));
+        let folder_engines: Vec<Option<String>> = folders
+            .iter()
+            .zip(&uprojects)
+            .map(|(f, uproject)| {
+                let local =
+                    read(f.root.join(config::LOCAL_FILE_NAME)).or_else(|| main_local.clone());
+                project::engine_version_in(
+                    local.as_deref(),
+                    read(f.root.join(config::FILE_NAME)).as_deref(),
+                    read(uproject.clone()).as_deref(),
+                )
+            })
+            .collect();
+        let branch_engines = branch_engines(&p, &branches, main_local.as_deref());
+        let settings = settings::load(&app);
+        let engines = folder_engines
+            .iter()
+            .flatten()
+            .chain(branch_engines.values())
+            .collect::<std::collections::HashSet<_>>()
+            .into_iter()
+            .map(|v| (v.clone(), picker_engine(v, &settings)))
+            .collect();
         let folders = folders
             .into_iter()
             .zip(editors)
             .zip(changed)
-            .map(|((folder, editor), changed)| PickerFolder {
+            .zip(folder_engines)
+            .map(|(((folder, editor), changed), engine)| PickerFolder {
                 name: folder
                     .top
                     .file_name()
@@ -231,6 +274,7 @@ async fn branch_picker(app: AppHandle, fetch: bool) -> Result<Picker, String> {
                 compiled: folder.root.join("Binaries").is_dir(),
                 changed,
                 editor,
+                engine,
                 folder,
             })
             .collect();
@@ -238,12 +282,83 @@ async fn branch_picker(app: AppHandle, fetch: bool) -> Result<Picker, String> {
             base_branch: p.default_branch(),
             folders,
             branches,
+            branch_engines,
+            engines,
             new_folder_parent,
             deleted: vcs.deleted_branches(&p),
             branch_prefixes: p.config.project.branch_prefixes.clone(),
         })
     })
     .await
+}
+
+/// The engine version each branch asks for at its newest commit, read from its files without
+/// switching to it. `local`: the person's own ue-dev-hub file, which no branch has.
+fn branch_engines(
+    p: &Project,
+    branches: &[vcs::Branch],
+    local: Option<&str>,
+) -> std::collections::HashMap<String, String> {
+    let names: Vec<String> = branches.iter().map(|b| b.name.clone()).collect();
+    let uproject = p
+        .uproject
+        .file_name()
+        .map(PathBuf::from)
+        .unwrap_or_default();
+    let vcs = p.vcs();
+    let (uprojects, teams) = std::thread::scope(|s| {
+        let teams = s.spawn(|| vcs.read_on_branches(p, Path::new(config::FILE_NAME), &names));
+        (
+            vcs.read_on_branches(p, &uproject, &names),
+            teams.join().unwrap_or_default(),
+        )
+    });
+    names
+        .into_iter()
+        .zip(uprojects)
+        .zip(teams.into_iter().chain(std::iter::repeat(None)))
+        .filter_map(|((name, uproject), team)| {
+            Some((
+                name,
+                project::engine_version_in(local, team.as_deref(), uproject.as_deref())?,
+            ))
+        })
+        .collect()
+}
+
+/// How the picker shows an engine version, and whether that engine is on this computer. Looking
+/// for an engine that isn't there checks every drive, so the answer is kept for a minute.
+fn picker_engine(version: &str, settings: &settings::Settings) -> PickerEngine {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+    static KNOWN: Mutex<Option<HashMap<String, (Instant, PickerEngine)>>> = Mutex::new(None);
+    let lock = || KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((at, e)) = lock().get_or_insert_with(HashMap::new).get(version)
+        && at.elapsed() < Duration::from_secs(60)
+    {
+        return e.clone();
+    }
+    let found = engine::locate_version(version, settings);
+    let label = if version.starts_with('{') {
+        // A source build's version is in the engine itself.
+        found
+            .as_ref()
+            .and_then(|e| std::fs::read_to_string(e.path.join("Engine/Build/Build.version")).ok())
+            .and_then(|text| engine::build_version(&text))
+            .map(|(major, minor)| format!("{major}.{minor}"))
+            .unwrap_or_else(|| "src".into())
+    } else {
+        version.to_string()
+    };
+    let e = PickerEngine {
+        label,
+        installed: found.is_some(),
+    };
+    lock()
+        .get_or_insert_with(HashMap::new)
+        .insert(version.to_string(), (Instant::now(), e.clone()));
+    e
 }
 
 /// Opens another copy of the open project (a worktree) in the hub.

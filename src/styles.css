@@ -2858,10 +2858,10 @@ textarea.invalid {
 
 /* The picker, branch first: each branch with the folder it's open in beside it. */
 /* As tall as its rows, up to about a dozen, and never past the bottom of the window. */
-.bp-list.wide { width: 660px; max-height: var(--bp-room, 80vh); }
-.bp-list.wide.palette { width: 700px; max-height: 80vh; }
+.bp-list.wide { width: 700px; max-height: var(--bp-room, 80vh); }
+.bp-list.wide.palette { width: 740px; max-height: 80vh; }
 .bp-list.wide .bp-body { overflow-x: hidden; max-height: 440px; }
-.bp-item { position: relative; display: grid; grid-template-columns: 22px minmax(0, 1fr) 180px 136px; gap: 10px; align-items: center; padding: 7px 8px; border-radius: 8px; cursor: pointer; }
+.bp-item { position: relative; display: grid; grid-template-columns: 22px minmax(0, 1fr) 46px 180px 136px; gap: 10px; align-items: center; padding: 7px 8px; border-radius: 8px; cursor: pointer; }
 /* The main folder gets a blue bar; the folder you're in a blue fill; the row the keys or mouse
    are on a gray one (bluer where it's on your folder). The keys start on your folder. */
 .bp-item { background: var(--bp-row, transparent); }
@@ -2884,6 +2884,9 @@ textarea.invalid {
 .bp-fchip.nc { border-style: dashed; color: var(--muted); }
 .bp-fname { min-width: 3ch; overflow: hidden; text-overflow: ellipsis; }
 .bp-play { display: inline-flex; color: #52c47f; flex: none; }
+/* The engine a branch asks for; gray when that engine isn't on this computer. */
+.bp-eng { justify-self: start; font-size: 12px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; font-variant-numeric: tabular-nums; }
+.bp-eng.missing { color: var(--faint); }
 .bp-meta2 { display: flex; gap: 8px; justify-content: flex-end; align-items: center; color: var(--muted); font-size: 12px; white-space: nowrap; }
 .bp-ago { min-width: 3ch; text-align: right; }
 .bp-acts2 { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); display: none; gap: 4px; padding-left: 12px; background: var(--bp-row); }

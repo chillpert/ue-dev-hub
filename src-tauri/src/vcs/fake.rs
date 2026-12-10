@@ -2,8 +2,8 @@
 //! nothing. Leak one per test (`Box::leak`) and put it in `Project::vcs`.
 
 use super::{
-    Branch, DeleteCheck, DeletedBranch, Folder, Head, Hooks, RepoStatus, Requirement, UpdateInfo, UpdateResult,
-    Vcs,
+    Branch, DeleteCheck, DeletedBranch, Folder, Head, Hooks, RepoStatus, Requirement, UpdateInfo,
+    UpdateResult, Vcs,
 };
 use crate::log::Log;
 use crate::project::Project;
@@ -159,6 +159,10 @@ impl Vcs for Fake {
 
     fn branches(&self, _: &Log, _: &Project, _: bool) -> Result<Vec<Branch>, String> {
         Ok(vec![])
+    }
+
+    fn read_on_branches(&self, _: &Project, _: &Path, branches: &[String]) -> Vec<Option<String>> {
+        vec![None; branches.len()]
     }
 
     fn switch_branch(&self, _: &Log, _: &Project, _: &str, _: Option<&str>) -> Result<(), String> {

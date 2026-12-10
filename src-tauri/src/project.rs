@@ -84,6 +84,35 @@ pub fn find_uproject(root: &Path) -> Option<PathBuf> {
         })
 }
 
+/// The engine version a copy of the project asks for, from its files' text: `engine_version` in
+/// [project] of the local ue-dev-hub file, else the team's, else the .uproject's EngineAssociation.
+/// The same order `Project::load` uses. None when none of them names a version the hub understands.
+pub fn engine_version_in(
+    local: Option<&str>,
+    team: Option<&str>,
+    uproject: Option<&str>,
+) -> Option<String> {
+    let from_config = |text: Option<&str>| {
+        let table: toml::Table = text?.parse().ok()?;
+        table
+            .get("project")?
+            .get("engine_version")?
+            .as_str()
+            .map(str::to_string)
+    };
+    let association = || {
+        serde_json::from_str::<serde_json::Value>(uproject?.trim_start_matches('\u{feff}'))
+            .ok()?
+            .get("EngineAssociation")?
+            .as_str()
+            .map(str::to_string)
+    };
+    [from_config(local), from_config(team), association()]
+        .into_iter()
+        .flatten()
+        .find(|v| config::is_engine_version(v))
+}
+
 /// The nearest folder at or above `start` with a .uproject.
 pub fn find_root(start: &Path) -> Option<PathBuf> {
     start
@@ -235,5 +264,40 @@ impl Project {
 
     pub fn builds_dir(&self) -> PathBuf {
         self.root.join(&self.config.package.output_dir)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::engine_version_in;
+
+    #[test]
+    fn engine_version_comes_from_the_local_file_then_the_team_file_then_the_uproject() {
+        let uproject = Some("\u{feff}{\"EngineAssociation\":\"5.8\"}");
+        let team = Some("[project]\nengine_version = \"5.7\"\n");
+        let local = Some("[project]\nengine_version = \"{A1B2-C3}\"\n");
+        assert_eq!(
+            engine_version_in(None, None, uproject).as_deref(),
+            Some("5.8")
+        );
+        assert_eq!(
+            engine_version_in(None, team, uproject).as_deref(),
+            Some("5.7")
+        );
+        assert_eq!(
+            engine_version_in(local, team, uproject).as_deref(),
+            Some("{A1B2-C3}")
+        );
+        // Versions the hub doesn't understand are skipped, like Project::load does.
+        assert_eq!(
+            engine_version_in(
+                Some("[project]\nengine_version = \"latest\"\n"),
+                None,
+                uproject
+            )
+            .as_deref(),
+            Some("5.8")
+        );
+        assert_eq!(engine_version_in(None, Some("not toml ["), None), None);
     }
 }

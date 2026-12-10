@@ -877,6 +877,16 @@ function folderChip(f: PickerFolder) {
   );
 }
 
+/// The engine version a row's branch asks for, gray when that engine isn't on this computer.
+/// `folder`: read from its folder's files, uncommitted changes included.
+function engineLabel(version: string | null, folder: boolean) {
+  const e = version ? P.data?.engines[version] : undefined;
+  if (!version || !e) return h("span");
+  const name = version.startsWith("{") ? `a source build of Unreal Engine (${version})` : `Unreal Engine ${version}`;
+  const tip = [`${e.installed ? "Uses" : "Needs"} ${name}${folder ? ", going by its folder's files" : ""}`, e.installed ? "" : "It isn't installed on this computer"].filter(Boolean).join("\n");
+  return h("span", { class: `bp-eng ${e.installed ? "" : "missing"}`, title: tip }, `UE ${e.label}`);
+}
+
 /// What a row's icon means, for its tooltip.
 function iconTip(x: Item, kind: string, merged: boolean): string {
   const f = x.f;
@@ -923,6 +933,7 @@ function item(x: Item, n: number) {
       base && h("span", { class: "bp-tag base", title: "The team's base branch: new branches start from it" }, "base"),
       f?.claude && h("span", { class: "bp-tag claude", title: "A folder Claude Code made for its own work (under .claude/worktrees)" }, "Claude"),
     ),
+    engineLabel(f ? f.engine : (P.data?.branchEngines[x.name] ?? null), !!f),
     f ? folderChip(f) : h("span"),
     h("span", { class: "bp-meta2" }, aheadBehind(b), b && h("span", { class: "bp-ago", title: b.time ? `Newest commit: ${new Date(b.time * 1000).toLocaleString()}` : null }, ago(b.time))),
     !f &&

@@ -99,6 +99,15 @@ pub trait Vcs: Sync + std::fmt::Debug {
     fn changed_count(&self, root: &Path) -> usize;
     /// Every branch here and on the server, newest first. `fetch`: ask the server first.
     fn branches(&self, log: &Log, p: &Project, fetch: bool) -> Result<Vec<Branch>, String>;
+    /// The text of `file` (a path in the project's folder, like "Game.uproject") at the newest
+    /// commit of each of `branches`, this computer's copy before the server's. None where a branch
+    /// doesn't have it.
+    fn read_on_branches(
+        &self,
+        p: &Project,
+        file: &Path,
+        branches: &[String],
+    ) -> Vec<Option<String>>;
     /// Switches this folder to `name`. Uncommitted changes go to a stash called `stash` first;
     /// without a name they block the switch.
     fn switch_branch(
@@ -136,8 +145,7 @@ pub trait Vcs: Sync + std::fmt::Debug {
     ) -> Result<(), String>;
     /// Renames the local branch `old` to `new`, also when another folder has it open. Returns
     /// whether the old name is still on the server.
-    fn rename_branch(&self, log: &Log, p: &Project, old: &str, new: &str)
-    -> Result<bool, String>;
+    fn rename_branch(&self, log: &Log, p: &Project, old: &str, new: &str) -> Result<bool, String>;
     /// Renames or moves the folder whose project is at `root` to `new_top`. Returns where the
     /// project is in it now.
     fn move_folder(

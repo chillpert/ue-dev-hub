@@ -165,7 +165,11 @@ fn is_source_build_id(version: &str) -> bool {
 }
 
 pub fn locate(project: &Project, settings: &Settings) -> Option<Engine> {
-    let version = project.engine_version.as_str();
+    locate_version(&project.engine_version, settings)
+}
+
+/// The engine for `version` ("5.8", or a source build's {GUID}), the way `locate` finds it.
+pub fn locate_version(version: &str, settings: &Settings) -> Option<Engine> {
     let registry = registry_path(version).filter(|p| is_engine_root(p));
     let found = |path: PathBuf, source| Some(Engine { path, source });
 
