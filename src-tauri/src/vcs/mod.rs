@@ -244,6 +244,10 @@ pub struct Branch {
     /// Everything in it is on the base branch already, also when it was squashed or rebased
     /// there: deleting it loses nothing. A commit added after it was merged makes this false.
     pub merged: bool,
+    /// It never had commits of its own: its newest commit is one the base branch was on itself
+    /// (on its main line, not brought in by a merge). Such a branch is also `merged`. A branch
+    /// fast-forwarded into the base branch looks the same; GitHub never merges that way.
+    pub empty: bool,
 }
 
 /// A deleted branch's kept copy, to bring it back.

@@ -549,6 +549,8 @@ export interface BranchRow {
   gone: boolean;
   /** Everything in it is on the base branch: deleting it loses nothing. */
   merged: boolean;
+  /** It never had commits of its own: it points at a commit the base branch was on. Also `merged`. */
+  empty: boolean;
 }
 
 /** A deleted branch's kept copy. */

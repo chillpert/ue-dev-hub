@@ -16,6 +16,7 @@ use super::{Branch, DeleteCheck, DeletedBranch, Folder};
 use crate::log::Log;
 use crate::proc;
 use crate::project::{self, Project};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 const DELETED: &str = "refs/ue-dev-hub/deleted";
@@ -263,6 +264,7 @@ pub fn branches(log: &Log, p: &Project, fetch: bool) -> Result<Vec<Branch>, Stri
             time,
             gone,
             merged: false,
+            empty: false,
             subject: f[4].to_string(),
         });
     }
@@ -375,6 +377,7 @@ fn mark_merged(
     let base_tree = base_tree.trim().to_string();
     let cache = || MERGED.lock().unwrap_or_else(|e| e.into_inner());
     let mut todo: Vec<(usize, String)> = vec![];
+    let mut main_line: Option<std::sync::Arc<HashSet<String>>> = None;
     for (i, b) in branches.iter_mut().enumerate() {
         if b.name == base_name {
             continue;
@@ -385,6 +388,8 @@ fn mark_merged(
         // Nothing that isn't on the base branch.
         if b.ahead == 0 {
             b.merged = true;
+            let line = main_line.get_or_insert_with(|| first_parent_line(p, &base_sha));
+            b.empty = line.contains(tip);
             continue;
         }
         let known = cache()
@@ -423,6 +428,31 @@ fn mark_merged(
             map.insert((tip, base_sha.clone()), merged);
         }
     }
+}
+
+/// The base branch's main line at `base_sha`, as last read: every commit it was on itself.
+static MAIN_LINE: std::sync::Mutex<Option<(String, std::sync::Arc<HashSet<String>>)>> =
+    std::sync::Mutex::new(None);
+
+/// The commits the base branch itself was on, following each merge's first parent: a merged
+/// branch's own commits aren't in it, the commits a branch was made from are.
+fn first_parent_line(p: &Project, base_sha: &str) -> std::sync::Arc<HashSet<String>> {
+    let mut last = MAIN_LINE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((sha, line)) = last.as_ref()
+        && sha == base_sha
+    {
+        return line.clone();
+    }
+    let line: std::sync::Arc<HashSet<String>> = std::sync::Arc::new(
+        read(p, &["rev-list", "--first-parent", base_sha])
+            .unwrap_or_default()
+            .lines()
+            .map(|l| l.trim().to_string())
+            .filter(|l| !l.is_empty())
+            .collect(),
+    );
+    *last = Some((base_sha.to_string(), line.clone()));
+    line
 }
 
 fn refuse_if_busy(p: &Project) -> Result<(), String> {
@@ -1191,14 +1221,15 @@ mod tests {
         let work = repo("merged");
         let log = Log::none();
         let p = Project::load(&work).unwrap();
-        let merged = |name: &str| {
+        let get = |name: &str| {
             branches(&log, &p, false)
                 .unwrap()
                 .into_iter()
                 .find(|b| b.name == name)
                 .unwrap()
-                .merged
         };
+        let merged = |name: &str| get(name).merged;
+        let empty = |name: &str| get(name).empty;
         // feat/x has a commit develop doesn't have.
         assert!(!merged("feat/x"));
         // Squashed into develop on the server, like GitHub's "Squash and merge".
@@ -1207,6 +1238,7 @@ mod tests {
         sh(&work, &["push", "-q", "origin", "develop"]);
         sh(&work, &["fetch", "-q", "origin"]);
         assert!(merged("feat/x"));
+        assert!(!empty("feat/x"));
         // A commit added after the merge: not merged anymore.
         sh(&work, &["switch", "-q", "-c", "feat/x", "origin/feat/x"]);
         std::fs::write(work.join("More.txt"), b"more\n").unwrap();
@@ -1217,6 +1249,22 @@ mod tests {
         // A new branch with nothing in it loses nothing either.
         sh(&work, &["branch", "feat/empty"]);
         assert!(merged("feat/empty"));
+        // ...and it's told apart from a merged one: it never had commits of its own.
+        assert!(empty("feat/empty"));
+        // Merged with a merge commit, like GitHub's "Create a merge commit": merged, not empty,
+        // although none of its commits is ahead of develop anymore.
+        sh(&work, &["switch", "-q", "-c", "feat/y"]);
+        std::fs::write(work.join("Y.txt"), b"y\n").unwrap();
+        sh(&work, &["add", "-A"]);
+        sh(&work, &["commit", "-qm", "Y"]);
+        sh(&work, &["switch", "-q", "develop"]);
+        sh(&work, &["merge", "-q", "--no-ff", "-m", "Merge feat/y", "feat/y"]);
+        sh(&work, &["push", "-q", "origin", "develop"]);
+        sh(&work, &["fetch", "-q", "origin"]);
+        assert!(merged("feat/y"));
+        assert!(!empty("feat/y"));
+        // The branch made from develop before that merge still has nothing of its own.
+        assert!(empty("feat/empty"));
         let _ = std::fs::remove_dir_all(work.parent().unwrap());
     }
 

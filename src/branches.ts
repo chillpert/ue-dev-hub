@@ -888,7 +888,8 @@ function engineLabel(version: string | null, folder: boolean) {
 }
 
 /// What a row's icon means, for its tooltip.
-function iconTip(x: Item, kind: string, merged: boolean): string {
+function iconTip(x: Item, kind: string, merged: boolean, empty: boolean): string {
+  const base = P.data?.baseBranch ?? "the base branch";
   const f = x.f;
   return [
     kind === "home"
@@ -902,7 +903,11 @@ function iconTip(x: Item, kind: string, merged: boolean): string {
             : f
               ? `Open in ${folderLabel(f)}`
               : "",
-    merged ? `Everything in it is on ${P.data?.baseBranch ?? "the base branch"}: deleting it here loses nothing` : "",
+    empty
+      ? `No commits of its own: it points at a commit on ${base}, so there's nothing to merge and deleting it here loses nothing`
+      : merged
+        ? `Merged: everything in it is on ${base}, so deleting it here loses nothing`
+        : "",
   ]
     .filter(Boolean)
     .join("\n");
@@ -915,6 +920,7 @@ function item(x: Item, n: number) {
   const where = here();
   const kind = f?.main ? "home" : base ? "trunk" : f && !f.branch ? "commit" : "branch";
   const merged = !!b?.merged && !base && !f?.main;
+  const empty = merged && !!b?.empty;
   return h(
     "div",
     {
@@ -922,7 +928,12 @@ function item(x: Item, n: number) {
       onclick: () => (f ? goTo(f) : switchHere(x.name)),
       oncontextmenu: (e: MouseEvent) => (f ? folderMenu(e, f) : b && branchMenu(e, b)),
     },
-    h("span", { class: `bp-ic ${kind}`, title: iconTip(x, kind, merged) || null }, icon(kind, 15), merged && h("span", { class: "bp-merged" }, icon("check", 8))),
+    h(
+      "span",
+      { class: `bp-ic ${kind}`, title: iconTip(x, kind, merged, empty) || null },
+      icon(kind, 15),
+      empty ? h("span", { class: "bp-nothing" }) : merged && h("span", { class: "bp-merged" }, icon("check", 8)),
+    ),
     h(
       "span",
       { class: "bp-t" },
