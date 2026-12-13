@@ -20,6 +20,8 @@ const P = {
   showDeleted: false,
   /// Bring the highlighted row into view after the next drawing (it moved by keyboard).
   reveal: false,
+  /// The arrow keys are choosing: the row under a resting mouse isn't highlighted until it moves.
+  keys: false,
   data: null as Picker | null,
   loading: false,
 };
@@ -88,6 +90,7 @@ function open(palette: boolean) {
   P.query = "";
   // Start on the folder you're in, once the rows are there.
   P.hi = -1;
+  P.keys = false;
   P.showOlder = false;
   P.showDeleted = false;
   rerender();
@@ -120,7 +123,7 @@ function focusFind() {
     const el = document.querySelector<HTMLInputElement>(".bp-find");
     el?.focus();
     el?.setSelectionRange(el.value.length, el.value.length);
-    if (P.reveal) document.querySelector(".bp-row.hi")?.scrollIntoView({ block: "nearest" });
+    if (P.reveal) document.querySelector(".bp-item.hi")?.scrollIntoView({ block: "nearest" });
     P.reveal = false;
   });
 }
@@ -1054,6 +1057,7 @@ function list() {
         e.preventDefault();
         P.hi = Math.max(0, Math.min(flat.length - 1, P.hi + (e.key === "ArrowDown" ? 1 : -1)));
         P.reveal = true;
+        P.keys = true;
         rerender();
         focusFind();
       } else if (e.key === "Enter" && flat[P.hi]) {
@@ -1085,7 +1089,17 @@ function list() {
   const nothing = P.query && !v.local.length && !v.server.length && !v.deleted.length;
   return h(
     "div",
-    { class: `bp-list wide ${P.palette ? "palette" : ""}`, role: "dialog", "aria-label": "Branches and folders" },
+    {
+      class: `bp-list wide ${P.palette ? "palette" : ""} ${P.keys ? "keys" : ""}`,
+      role: "dialog",
+      "aria-label": "Branches and folders",
+      // Only a real move: redrawing or scrolling under a resting mouse reports one without distance.
+      onmousemove: (e: MouseEvent) => {
+        if (!P.keys || (!e.movementX && !e.movementY)) return;
+        P.keys = false;
+        (e.currentTarget as HTMLElement).classList.remove("keys");
+      },
+    },
     // Always in view: finding and making a branch.
     h("div", { class: "bp-head" }, find, h("button", { class: "btn primary bp-new", title: "Make a branch, here or in a new folder", onclick: () => newBranchDialog() }, icon("plus", 15), "New branch")),
     h(
