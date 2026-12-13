@@ -9,8 +9,8 @@
 //! - Nothing switches or removes a folder while Unreal Editor has its project open.
 
 use super::git::{
-    READ_ONLY, checked_out_elsewhere, git, git_ok, native_path, read, repo_busy, same_dir,
-    update_submodules, worktrees,
+    READ_ONLY, checked_out_elsewhere, failure, git, git_ok, native_path, read, repo_busy,
+    same_dir, update_submodules, worktrees,
 };
 use super::{Branch, DeleteCheck, DeletedBranch, Folder};
 use crate::log::Log;
@@ -731,8 +731,25 @@ pub fn remove_folder(log: &Log, p: &Project, root: &Path, force: bool) -> Result
     refuse_if_editor_open(&folder.root, "removing it")?;
     let there = Project::load(&folder.root)?;
     refuse_if_busy(&there)?;
-    if !force && uncommitted(&there) {
-        return Err("This folder has uncommitted changes. Confirm that they may go first.".into());
+    refuse_if_nested_work_only_here(&folder.top)?;
+    // Git's own check calls every folder with nested repositories (submodules) unclean and
+    // refuses to remove it, so the hub checks here and then tells Git to skip its check.
+    if !force {
+        let status = read(
+            &there,
+            &[
+                "--no-optional-locks",
+                "status",
+                "--porcelain",
+                "--ignore-submodules=none",
+            ],
+        )
+        .ok_or("Couldn't check the folder for uncommitted changes, so nothing was removed.")?;
+        if !status.trim().is_empty() {
+            return Err(
+                "This folder has uncommitted changes. Confirm that they may go first.".into(),
+            );
+        }
     }
     if folder.branch.is_none()
         && let Some(sha) = read(&there, &["rev-parse", "HEAD"])
@@ -740,18 +757,96 @@ pub fn remove_folder(log: &Log, p: &Project, root: &Path, force: bool) -> Result
         back_up(log, p, &format!("detached-{}", folder.commit), sha.trim())?;
     }
     let path = folder.top.to_string_lossy().to_string();
-    let mut args = vec!["worktree", "remove"];
-    if force {
-        args.push("--force");
+    let args = ["worktree", "remove", "--force", &path];
+    let out = git(log, p, &args)?;
+    if out.ok {
+        return Ok(());
     }
-    args.push(&path);
-    git_ok(
-        log,
-        p,
+    // Git takes the folder out of the project even when it couldn't delete all of it, and then
+    // says it failed. What counts is what's left.
+    if !worktrees(p).iter().any(|w| same_dir(&w.path, &folder.top)) {
+        // A virus scanner or an indexer lets go of a file within moments.
+        for wait in [0, 200, 400, 800] {
+            std::thread::sleep(std::time::Duration::from_millis(wait));
+            if std::fs::remove_dir_all(&folder.top).is_ok() || !folder.top.exists() {
+                return Ok(());
+            }
+        }
+        if !has_files(&folder.top) {
+            // Windows keeps a folder while a program runs in it, like a terminal or a Claude
+            // Code session. Nothing is in it anymore.
+            log.info(format!(
+                "The empty folder {} stays until the program that runs in it is closed.",
+                folder.top.display()
+            ));
+            return Ok(());
+        }
+        return Err(proc::with_details(
+            format!(
+                "The folder is no longer part of the project, but some of its files couldn't be deleted: a program still has them open. Close it (Rider, Visual Studio, Explorer, a terminal), then delete {} yourself.",
+                folder.top.display()
+            ),
+            &format!("> git {}\n{}", args.join(" "), out.message()),
+        ));
+    }
+    // Only a file Git couldn't delete points at another program holding it.
+    let held = out.message().to_lowercase().contains("failed to delete");
+    Err(failure(
+        if held {
+            "Couldn't remove all of the folder. Close programs that have files open in it (Rider, Visual Studio, Explorer, a terminal) and try again."
+        } else {
+            "Couldn't remove the folder."
+        },
         &args,
-        "Couldn't remove the folder. Close programs that have files open in it (Rider, Visual Studio, Explorer) and try again.",
-    )?;
-    Ok(())
+        &out,
+    ))
+}
+
+/// Whether anything but empty folders is in `dir`.
+fn has_files(dir: &Path) -> bool {
+    std::fs::read_dir(dir).is_ok_and(|entries| {
+        entries.flatten().any(|e| {
+            let path = e.path();
+            !path.is_dir() || has_files(&path)
+        })
+    })
+}
+
+/// Refuses when a nested repository (submodule) in the folder at `top` has commits or stashes
+/// that are on no server. Its history is stored with the folder and is deleted with it, and no
+/// restore point is kept for it.
+fn refuse_if_nested_work_only_here(top: &Path) -> Result<(), String> {
+    if !top.join(".gitmodules").is_file() {
+        return Ok(());
+    }
+    // Prints the path of each nested repository that has such work. Git runs it in its own shell.
+    let each = r#"test -z "$(git rev-list -n 1 HEAD --branches --glob=refs/stash --not --remotes --tags 2>/dev/null)" || echo "$displaypath""#;
+    let args: Vec<&str> = READ_ONLY
+        .iter()
+        .copied()
+        .chain(["submodule", "--quiet", "foreach", "--recursive", each])
+        .collect();
+    let out = proc::run_timeout("git", &args, Some(top), 120)?;
+    if !out.ok {
+        return Err(failure(
+            "Couldn't check the nested repositories (submodules) in this folder, so nothing was removed.",
+            &args,
+            &out,
+        ));
+    }
+    let only_here: Vec<&str> = out
+        .stdout
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+    if only_here.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "{} in this folder has commits or stashes that are nowhere else, and they'd be deleted with the folder. Push them first.",
+        only_here.join(", ")
+    ))
 }
 
 /// Saves a commit under refs/ue-dev-hub/deleted/<when>/<branch>, so it can be brought back.
@@ -951,15 +1046,127 @@ pub fn move_folder(log: &Log, p: &Project, root: &Path, new_top: &Path) -> Resul
         std::fs::create_dir_all(parent)
             .map_err(|e| format!("Couldn't make {}: {e}", parent.display()))?;
     }
-    let from = folder.top.to_string_lossy().to_string();
-    let to = new_top.to_string_lossy().to_string();
-    git_ok(
-        log,
-        p,
-        &["worktree", "move", &from, &to],
-        "Couldn't rename the folder. Close programs that have files open in it (Rider, Visual Studio, Explorer, a terminal) and try again.",
-    )?;
+    // Git never moves a folder that has nested repositories (submodules) in it, so the hub
+    // moves it and reconnects it and them.
+    let nested = nested_repositories(&folder.top)?;
+    log.info(format!(
+        "Moving {} to {}",
+        folder.top.display(),
+        new_top.display()
+    ));
+    std::fs::rename(&folder.top, new_top).map_err(|e| {
+        // Windows: access denied (5) or a sharing violation (32) while a program holds a file.
+        let held = matches!(e.raw_os_error(), Some(5 | 32));
+        proc::with_details(
+            if held {
+                "Couldn't rename the folder. Close programs that have files open in it (Rider, Visual Studio, Explorer, a terminal) and try again."
+            } else {
+                "Couldn't rename the folder."
+            },
+            &e.to_string(),
+        )
+    })?;
+    if let Err(e) = connect_folder(log, p, new_top, &nested) {
+        // Back to where it was, so nothing stays half renamed.
+        if std::fs::rename(new_top, &folder.top).is_ok() {
+            let _ = connect_folder(log, p, &folder.top, &nested);
+        }
+        return Err(e);
+    }
     Ok(new_top.join(inside))
+}
+
+/// Each nested repository (submodule) that has files in the folder at `top`, also the ones
+/// inside others: its path in the folder, and where its history is stored.
+fn nested_repositories(top: &Path) -> Result<Vec<(String, PathBuf)>, String> {
+    if !top.join(".gitmodules").is_file() {
+        return Ok(vec![]);
+    }
+    // Two lines for each. Git runs it in its own shell.
+    let each = r#"echo "$displaypath"; git rev-parse --absolute-git-dir"#;
+    let args: Vec<&str> = READ_ONLY
+        .iter()
+        .copied()
+        .chain(["submodule", "--quiet", "foreach", "--recursive", each])
+        .collect();
+    let out = proc::run_timeout("git", &args, Some(top), 120)?;
+    if !out.ok {
+        return Err(failure(
+            "Couldn't read the nested repositories (submodules) in this folder, so nothing was renamed.",
+            &args,
+            &out,
+        ));
+    }
+    let lines: Vec<&str> = out.stdout.lines().filter(|l| !l.is_empty()).collect();
+    Ok(lines
+        .chunks_exact(2)
+        .map(|pair| (pair[0].to_string(), native_path(pair[1])))
+        .collect())
+}
+
+/// Tells Git that the folder is at `top` now, and reconnects each of `nested` with its history:
+/// the two name each other by path.
+fn connect_folder(
+    log: &Log,
+    p: &Project,
+    top: &Path,
+    nested: &[(String, PathBuf)],
+) -> Result<(), String> {
+    const FAILED: &str = "Couldn't reconnect the folder under its new name, so it wasn't renamed.";
+    let path = top.to_string_lossy().to_string();
+    git_ok(log, p, &["worktree", "repair", &path], FAILED)?;
+    for (sub, store) in nested {
+        let dir = top.join(sub);
+        // Git writes this link as a relative path, which is often still right.
+        let link = dir.join(".git");
+        let right = std::fs::read_to_string(&link)
+            .ok()
+            .and_then(|s| s.trim().strip_prefix("gitdir: ").map(|g| dir.join(g.trim())))
+            .is_some_and(|g| same_dir(&g, store));
+        if !right {
+            std::fs::write(&link, format!("gitdir: {}\n", relative(&dir, store)))
+                .map_err(|e| proc::with_details(FAILED, &format!("{}: {e}", link.display())))?;
+        }
+        // Straight into its settings file: opened as a repository, Git would first go to the
+        // folder's old place and fail.
+        let config = store.join("config").to_string_lossy().to_string();
+        let work_tree = relative(store, &dir);
+        let args = ["config", "--file", &config, "core.worktree", &work_tree];
+        let out = proc::run_timeout("git", &args, Some(top), 60)?;
+        if !out.ok {
+            return Err(failure(FAILED, &args, &out));
+        }
+    }
+    Ok(())
+}
+
+/// The path from the folder `from` to `to`, the way Git writes it: relative, with forward
+/// slashes. The full path when they share no start (another drive).
+fn relative(from: &Path, to: &Path) -> String {
+    // Both spelled the same way first: one may come with a short name like CHILLP~1 in it.
+    let full = |p: &Path| std::fs::canonicalize(p).ok();
+    let (from_full, to_full) = match (full(from), full(to)) {
+        (Some(a), Some(b)) => (a, b),
+        _ => (from.to_path_buf(), to.to_path_buf()),
+    };
+    let (a, b): (Vec<_>, Vec<_>) = (
+        from_full.components().collect(),
+        to_full.components().collect(),
+    );
+    let shared = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+    if shared == 0 {
+        return to.to_string_lossy().replace('\\', "/");
+    }
+    let up = std::iter::repeat_n("..".to_string(), a.len() - shared);
+    let down = b[shared..]
+        .iter()
+        .map(|c| c.as_os_str().to_string_lossy().to_string());
+    let parts: Vec<String> = up.chain(down).collect();
+    if parts.is_empty() {
+        ".".into()
+    } else {
+        parts.join("/")
+    }
 }
 
 fn count(p: &Project, args: &[&str]) -> usize {
@@ -979,12 +1186,26 @@ pub fn delete_check(p: &Project, name: &str) -> Result<DeleteCheck, String> {
     let local = ref_exists(p, &here);
     let server_sha =
         read(p, &["rev-parse", "--verify", "--quiet", &there]).map(|s| s.trim().to_string());
+    // Commits whose changes are all on the base branch lose nothing, also when they're there
+    // under other commits: GitHub's "Squash and merge" and "Rebase and merge" copy them.
+    let base_tree =
+        read(p, &["rev-parse", &format!("{base}^{{tree}}")]).map(|t| t.trim().to_string());
+    let on_base = |tip: &str| {
+        base_tree
+            .as_deref()
+            .is_some_and(|tree| adds_nothing(p, &base, tree, tip))
+    };
     let unpushed = if !local {
         0
     } else if server_sha.is_some() {
         count(p, &[&here, &format!("^{there}"), &format!("^{base}")])
     } else {
         count(p, &[&here, &format!("^{base}")])
+    };
+    let unpushed = if unpushed > 0 && on_base(&here) {
+        0
+    } else {
+        unpushed
     };
     let (server_only, others) = match &server_sha {
         Some(_) => {
@@ -1189,15 +1410,6 @@ mod tests {
             work.join("Game.uproject"),
             br#"{"EngineAssociation":"5.7"}"#,
         )
-    // Commits whose changes are all on the base branch lose nothing, also when they're there
-    // under other commits: GitHub's "Squash and merge" and "Rebase and merge" copy them.
-    let base_tree =
-        read(p, &["rev-parse", &format!("{base}^{{tree}}")]).map(|t| t.trim().to_string());
-    let on_base = |tip: &str| {
-        base_tree
-            .as_deref()
-            .is_some_and(|tree| adds_nothing(p, &base, tree, tip))
-    };
         .unwrap();
         sh(&work, &["commit", "-qam", "Older engine"]);
         sh(&work, &["switch", "-q", "develop"]);
@@ -1205,11 +1417,6 @@ mod tests {
             .map(String::from)
             .into();
         let got = read_on_branches(&p, Path::new("Game.uproject"), &names);
-    let unpushed = if unpushed > 0 && on_base(&here) {
-        0
-    } else {
-        unpushed
-    };
         assert_eq!(
             got,
             vec![
@@ -1284,7 +1491,149 @@ mod tests {
         assert!(!empty("feat/y"));
         // The branch made from develop before that merge still has nothing of its own.
         assert!(empty("feat/empty"));
+        // Deleting asks about commits only when their changes aren't on develop. GitHub's
+        // "Rebase and merge" puts them there as copies: nothing to confirm then.
+        sh(&work, &["switch", "-q", "-c", "feat/r"]);
+        std::fs::write(work.join("R.txt"), b"r\n").unwrap();
+        sh(&work, &["add", "-A"]);
+        sh(&work, &["commit", "-qm", "R"]);
+        sh(&work, &["push", "-q", "-u", "origin", "feat/r"]);
+        std::fs::write(work.join("R2.txt"), b"r2\n").unwrap();
+        sh(&work, &["add", "-A"]);
+        sh(&work, &["commit", "-qm", "R2"]);
+        sh(&work, &["switch", "-q", "develop"]);
+        let asks = || {
+            let c = delete_check(&p, "feat/r").unwrap();
+            (c.unpushed, c.server_only)
+        };
+        // R2 is only here; R is also on the server's feat/r.
+        assert_eq!(asks(), (1, 0));
+        sh(&work, &["branch", "-q", "-D", "feat/r"]);
+        sh(&work, &["fetch", "-q", "origin"]);
+        assert_eq!(asks(), (0, 1));
+        sh(&work, &["switch", "-q", "-c", "feat/r", "origin/feat/r"]);
+        std::fs::write(work.join("R2.txt"), b"r2\n").unwrap();
+        sh(&work, &["add", "-A"]);
+        sh(&work, &["commit", "-qm", "R2"]);
+        sh(&work, &["switch", "-q", "develop"]);
+        sh(&work, &["cherry-pick", "feat/r~1", "feat/r"]);
+        sh(&work, &["push", "-q", "origin", "develop"]);
+        sh(&work, &["fetch", "-q", "origin"]);
+        assert_eq!(asks(), (0, 0));
+        sh(&work, &["branch", "-q", "-D", "feat/r"]);
+        assert_eq!(asks(), (0, 0));
         let _ = std::fs::remove_dir_all(work.parent().unwrap());
+    }
+
+    /// Windows doesn't delete a folder a program runs in. Its files go, and that counts.
+    #[cfg(windows)]
+    #[test]
+    fn removes_a_folder_a_program_still_runs_in() {
+        let work = repo("held");
+        let log = Log::none();
+        let p = Project::load(&work).unwrap();
+        let top = work.parent().unwrap().join("work-Worktrees/h");
+        let root = add_folder(&log, &p, "feat/h", &top, Some("develop")).unwrap();
+        let mut runs_there = std::process::Command::new("ping")
+            .args(["-n", "60", "127.0.0.1"])
+            .current_dir(&top)
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let removed = remove_folder(&log, &p, &root, false);
+        let left = (top.exists(), has_files(&top), folders(&p).len());
+        runs_there.kill().unwrap();
+        runs_there.wait().unwrap();
+        removed.unwrap();
+        assert_eq!(left, (true, false, 1));
+        let _ = std::fs::remove_dir_all(work.parent().unwrap());
+    }
+
+    #[test]
+    fn removes_a_folder_with_a_nested_repository() {
+        let work = repo("nested");
+        let log = Log::none();
+        let p = Project::load(&work).unwrap();
+        let base = work.parent().unwrap();
+        // Git only clones from a local path when told it may.
+        let file = ["-c", "protocol.file.allow=always"];
+        let me = ["-c", "user.name=Me", "-c", "user.email=me@example.com"];
+        fn with<'a>(pre: &[&'a str], rest: &[&'a str]) -> Vec<&'a str> {
+            [pre, rest].concat()
+        }
+
+        // The project gets a nested repository Sub, with its own server.
+        let sub_origin = base.join("sub.git");
+        let sub_url = sub_origin.to_str().unwrap();
+        sh(base, &["init", "-q", "--bare", "-b", "main", sub_url]);
+        sh(base, &["clone", "-q", sub_url, "sub-work"]);
+        let sub_work = base.join("sub-work");
+        std::fs::write(sub_work.join("S.txt"), b"s\n").unwrap();
+        sh(&sub_work, &["add", "-A"]);
+        sh(&sub_work, &with(&me, &["commit", "-qm", "S"]));
+        sh(&sub_work, &["push", "-q", "origin", "HEAD:main"]);
+        let mut add = with(&file, &["submodule", "add", "-q"]);
+        add.extend([sub_url, "Sub"]);
+        sh(&work, &add);
+        sh(&work, &["commit", "-qm", "Add Sub"]);
+        sh(&work, &["push", "-q", "origin", "develop"]);
+
+        let top = base.join("work-Worktrees/n");
+        let init = with(&file, &["submodule", "update", "-q", "--init"]);
+        let root = add_folder(&log, &p, "feat/n", &top, Some("develop")).unwrap();
+        sh(&top, &init);
+        assert!(top.join("Sub/S.txt").is_file());
+
+        // Clean: it goes without being forced, which Git alone refuses.
+        remove_folder(&log, &p, &root, false).unwrap();
+        assert!(!top.exists());
+        assert!(ref_exists(&p, "refs/heads/feat/n"), "the branch stays");
+        assert_eq!(folders(&p).len(), 1);
+
+        // A commit in the nested repository that's on no server: never, not even forced.
+        let root = add_folder(&log, &p, "feat/n", &top, None).unwrap();
+        sh(&top, &init);
+        let sub = top.join("Sub");
+        std::fs::write(sub.join("New.txt"), b"new\n").unwrap();
+        sh(&sub, &["add", "-A"]);
+        sh(&sub, &with(&me, &["commit", "-qm", "New"]));
+        for force in [false, true] {
+            let err = remove_folder(&log, &p, &root, force).unwrap_err();
+            assert!(err.contains("Sub") && err.contains("nowhere else"), "{err}");
+        }
+        assert!(top.exists());
+
+        // Renaming keeps the nested repository working, also with its unpushed commit, and
+        // also when the folder goes somewhere deeper.
+        let mut root = root;
+        let mut top = top;
+        for to in [top.with_file_name("m"), base.join("deeper/down/m")] {
+            root = move_folder(&log, &p, &root, &to).unwrap();
+            assert!(!top.exists() && to.join("Sub/New.txt").is_file());
+            top = to;
+            let sub = top.join("Sub");
+            assert_eq!(sh(&sub, &["log", "-1", "--format=%s"]).trim(), "New");
+            assert_eq!(sh(&sub, &["status", "--porcelain"]).trim(), "");
+            let sub_top = native_path(&sh(&sub, &["rev-parse", "--show-toplevel"]));
+            assert!(same_dir(&sub_top, &sub), "{sub_top:?}");
+            // Only Sub's new commit shows in the folder.
+            assert_eq!(sh(&top, &["status", "--porcelain"]).trim(), "M Sub");
+            let moved = Project::load(&root).unwrap();
+            assert_eq!(moved.current_branch().as_deref(), Some("feat/n"));
+        }
+        assert_eq!(folders(&p).len(), 2);
+        let sub = top.join("Sub");
+
+        // Pushed: the folder now differs from its commit, so it needs the confirmation.
+        sh(&sub, &["push", "-q", "origin", "HEAD:main"]);
+        assert!(
+            remove_folder(&log, &p, &root, false)
+                .unwrap_err()
+                .contains("uncommitted")
+        );
+        remove_folder(&log, &p, &root, true).unwrap();
+        assert!(!top.exists());
+        let _ = std::fs::remove_dir_all(base);
     }
 
     #[test]
@@ -1416,58 +1765,3 @@ mod tests {
         let _ = std::fs::remove_dir_all(work.parent().unwrap());
     }
 }
-        // Deleting asks about commits only when their changes aren't on develop. GitHub's
-        // "Rebase and merge" puts them there as copies: nothing to confirm then.
-        sh(&work, &["switch", "-q", "-c", "feat/r"]);
-        std::fs::write(work.join("R.txt"), b"r\n").unwrap();
-        sh(&work, &["add", "-A"]);
-        sh(&work, &["commit", "-qm", "R"]);
-        sh(&work, &["push", "-q", "-u", "origin", "feat/r"]);
-        std::fs::write(work.join("R2.txt"), b"r2\n").unwrap();
-        sh(&work, &["add", "-A"]);
-        sh(&work, &["commit", "-qm", "R2"]);
-        sh(&work, &["switch", "-q", "develop"]);
-        let asks = || {
-            let c = delete_check(&p, "feat/r").unwrap();
-            (c.unpushed, c.server_only)
-        };
-        // R2 is only here; R is also on the server's feat/r.
-        assert_eq!(asks(), (1, 0));
-        sh(&work, &["branch", "-q", "-D", "feat/r"]);
-        sh(&work, &["fetch", "-q", "origin"]);
-        assert_eq!(asks(), (0, 1));
-        sh(&work, &["switch", "-q", "-c", "feat/r", "origin/feat/r"]);
-        std::fs::write(work.join("R2.txt"), b"r2\n").unwrap();
-        sh(&work, &["add", "-A"]);
-        sh(&work, &["commit", "-qm", "R2"]);
-        sh(&work, &["switch", "-q", "develop"]);
-        sh(&work, &["cherry-pick", "feat/r~1", "feat/r"]);
-        sh(&work, &["push", "-q", "origin", "develop"]);
-        sh(&work, &["fetch", "-q", "origin"]);
-        assert_eq!(asks(), (0, 0));
-        sh(&work, &["branch", "-q", "-D", "feat/r"]);
-        assert_eq!(asks(), (0, 0));
-        let _ = std::fs::remove_dir_all(work.parent().unwrap());
-    }
-
-    /// Windows doesn't delete a folder a program runs in. Its files go, and that counts.
-    #[cfg(windows)]
-    #[test]
-    fn removes_a_folder_a_program_still_runs_in() {
-        let work = repo("held");
-        let log = Log::none();
-        let p = Project::load(&work).unwrap();
-        let top = work.parent().unwrap().join("work-Worktrees/h");
-        let root = add_folder(&log, &p, "feat/h", &top, Some("develop")).unwrap();
-        let mut runs_there = std::process::Command::new("ping")
-            .args(["-n", "60", "127.0.0.1"])
-            .current_dir(&top)
-            .stdout(std::process::Stdio::null())
-            .spawn()
-            .unwrap();
-        let removed = remove_folder(&log, &p, &root, false);
-        let left = (top.exists(), has_files(&top), folders(&p).len());
-        runs_there.kill().unwrap();
-        runs_there.wait().unwrap();
-        removed.unwrap();
-        assert_eq!(left, (true, false, 1));
