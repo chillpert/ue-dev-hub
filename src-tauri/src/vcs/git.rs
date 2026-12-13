@@ -391,8 +391,9 @@ fn lfs_hooks(log: &Log, project: &Project) -> Result<(), String> {
 }
 
 /// Sets up the repository before launching: the team's Git hooks, Git LFS, and submodules.
-/// `use_hooks` is the person's answer about the project's hooks folder, `hub_set` the
-/// core.hooksPath the hub set before. Returns the value it set, if it set one.
+/// The project's hooks folder is used unless the person turned it off (`use_project_hooks` is
+/// `Some(false)`). `hub_set` is the core.hooksPath the hub set before. Returns the value it set,
+/// if it set one.
 pub fn prepare(
     log: &Log,
     project: &Project,
@@ -401,7 +402,7 @@ pub fn prepare(
 ) -> Result<Option<String>, String> {
     let mut set = None;
     match hooks(project) {
-        Some(h) if use_project_hooks == Some(true) => {
+        Some(h) if use_project_hooks != Some(false) => {
             if h.outdated() {
                 // An older hub's full path: the relative one works in every worktree.
                 use_hooks(log, project, &h)?;
@@ -416,13 +417,7 @@ pub fn prepare(
                 log.info(format!("This copy already uses Git hooks from {}, so the project's hooks folder isn't used.", h.local));
             }
         }
-        Some(h) => {
-            if use_project_hooks.is_none() && !h.in_use() {
-                log.info(format!("This project wants to use its Git hooks from the {} folder. Choose whether to use them on the Setup screen.", h.folder));
-            }
-            lfs_hooks(log, project)?;
-        }
-        None => lfs_hooks(log, project)?,
+        _ => lfs_hooks(log, project)?,
     }
 
     for warning in update_submodules(log, project) {
@@ -1957,7 +1952,7 @@ mod tests {
     }
 
     #[test]
-    fn uses_the_projects_hooks_only_when_asked_and_never_overwrites_others() {
+    fn uses_the_projects_hooks_unless_turned_off_and_never_overwrites_others() {
         let root =
             std::env::temp_dir().join(format!("ue-dev-hub-test-hooks-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -1986,14 +1981,21 @@ mod tests {
         assert_eq!(h.wanted, "Hooks");
         assert!(!h.in_use() && h.hub_may_change(None));
 
-        // Not asked yet, or declined: the repository's folder isn't set.
+        // Turned off: the repository's folder isn't set.
         if proc::run("git", &["lfs", "version"], None).is_ok_and(|o| o.ok) {
-            assert_eq!(prepare(&log, &p, None, None).unwrap(), None);
             assert_eq!(prepare(&log, &p, Some(false), None).unwrap(), None);
             assert_eq!(local(), "");
         }
 
-        // Said yes: set, and reported so the hub remembers it set the value.
+        // Never turned off: set without asking, and reported so the hub remembers it set the value.
+        assert_eq!(
+            prepare(&log, &p, None, None).unwrap(),
+            Some(h.wanted.clone())
+        );
+        assert_eq!(local(), h.wanted);
+        sh(&root, &["config", "--local", "--unset", "core.hooksPath"]);
+
+        // Said yes: the same.
         assert_eq!(
             prepare(&log, &p, Some(true), None).unwrap(),
             Some(h.wanted.clone())

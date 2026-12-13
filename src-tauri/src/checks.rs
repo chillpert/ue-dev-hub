@@ -234,8 +234,8 @@ fn requirement(r: crate::vcs::Requirement) -> Check {
     }
 }
 
-/// The project's Git hooks folder: used only after the person says yes, since hooks are programs
-/// from the repository that Git runs on commit and push.
+/// The project's Git hooks folder: used unless the person turns it off. A project is trusted to
+/// run its own code, hooks included.
 fn git_hooks(project: &Project, settings: &Settings) -> Option<Check> {
     let h = project.vcs().hooks(project)?;
     let prefs = settings.prefs(&project.main_root);
@@ -287,10 +287,11 @@ fn git_hooks(project: &Project, settings: &Settings) -> Option<Check> {
             vec![yes],
         )
     } else {
+        // Not set up yet: the next Update & Launch does it.
         mk(
-            Status::Warning,
+            Status::Optional,
             format!(
-                "This project wants to use its Git hooks from the {} folder. Hooks are programs from the repository that Git runs when you commit or push, for example to check your changes. Only use them if you trust this project.{global}",
+                "The project's Git hooks from the {} folder are turned on the next time you update and launch. Hooks are programs from the repository that Git runs when you commit or push, for example to check your changes.{global}",
                 h.folder
             ),
             vec![yes, no],

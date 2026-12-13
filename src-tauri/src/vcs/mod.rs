@@ -74,8 +74,9 @@ pub trait Vcs: Sync + std::fmt::Debug {
 
     // ---------- Setup ----------
 
-    /// Gets the repository ready before launching. `use_hooks` is the person's answer about the
-    /// project's hooks, `hub_set` the hooks setting the hub made before. Returns the one it made.
+    /// Gets the repository ready before launching. The project's hooks are used unless the person
+    /// turned them off (`use_hooks` is `Some(false)`). `hub_set` is the hooks setting the hub made
+    /// before. Returns the one it made.
     fn prepare(
         &self,
         log: &Log,

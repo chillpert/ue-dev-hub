@@ -59,7 +59,7 @@ pub struct Prefs {
     /// Addons turned on (true) or off (false) by hand for this project, by id. Others follow
     /// the project's `[addons] default`.
     pub addons: HashMap<String, bool>,
-    /// Whether to use the project's Git hooks folder: yes, no, or not asked yet.
+    /// Whether to use the project's Git hooks folder. Unset counts as yes: only a no turns it off.
     pub git_hooks: Option<bool>,
     /// The core.hooksPath the hub set itself. It never changes a value it didn't set.
     pub git_hooks_set: Option<String>,

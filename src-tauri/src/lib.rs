@@ -847,7 +847,7 @@ async fn prepare_repo(app: AppHandle) -> Result<(), String> {
     .await
 }
 
-/// `Vcs::prepare` with the person's answer about the project's Git hooks.
+/// `Vcs::prepare` with the person's choice about the project's Git hooks, if they made one.
 fn prepare(app: &AppHandle, log: &Log, p: &Project) -> Result<(), String> {
     let prefs = settings::load(app).prefs(&p.main_root);
     if let Some(set) = p

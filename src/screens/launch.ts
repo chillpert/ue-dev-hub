@@ -172,12 +172,6 @@ export async function setAutoLaunch(enabled: boolean) {
   rerender();
 }
 
-/// The project names a Git hooks folder and the person hasn't said whether to use it. Setup's
-/// check is a warning only then; once answered (or set up elsewhere) it isn't.
-function hooksUnanswered() {
-  return store.checks.some((c) => c.id === "gitHooks" && c.status === "warning");
-}
-
 function cancelCompile() {
   launch.cancelling = true;
   rerender();
@@ -915,13 +909,6 @@ export function launchScreen() {
             ideButton(busy),
           ),
       !launch.running && anythingRunning() && h("p", { class: "muted small" }, `${busyLabel()} is running. Launch is available when it's done.`),
-      hooksUnanswered() &&
-        h(
-          "div",
-          { class: "banner warn small" },
-          h("span", { class: "grow" }, "This project wants to use its Git hooks. Update & Launch leaves them off until you choose on Setup."),
-          h("button", { class: "btn small", onclick: () => go("setup") }, "Open Setup"),
-        ),
       checklist(),
       // A plain toggle rather than <details>: the open log fills the card's free height and
       // scrolls inside it, which a <details> element's content can't be laid out to do.
