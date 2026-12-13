@@ -109,6 +109,13 @@ pub trait Vcs: Sync + std::fmt::Debug {
         file: &Path,
         branches: &[String],
     ) -> Vec<Option<String>>;
+    /// The text of `file` (a path in the project's folder) as the base branch has it on the
+    /// server, for a folder that hasn't changed the file itself: the team's version of today, where
+    /// the folder still has the one it was made with. None when the folder changed the file, and
+    /// when the base branch doesn't have it.
+    fn team_version(&self, _p: &Project, _file: &Path) -> Option<String> {
+        None
+    }
     /// Switches this folder to `name`. Uncommitted changes go to a stash called `stash` first;
     /// without a name they block the switch.
     fn switch_branch(

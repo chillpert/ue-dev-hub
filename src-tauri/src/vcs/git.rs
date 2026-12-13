@@ -749,6 +749,8 @@ fn check(log: &Log, project: &Project, fetch: bool) -> Result<UpdateInfo, String
         let _ = git(log, project, &["fetch", "origin", &branch]);
     }
 
+    // Read after the fetch, so a setting the team changed today counts from this update on.
+    let git_settings = project.git_settings();
     let mut info = UpdateInfo {
         branch: branch.clone(),
         default_branch: default_branch.clone(),
@@ -762,8 +764,8 @@ fn check(log: &Log, project: &Project, fetch: bool) -> Result<UpdateInfo, String
         editor_running: proc::editor_running_for(&project.uproject),
         server_has_more: 0,
         repo_busy: repo_busy(project),
-        strategy: project.config.git.update,
-        push_policy: project.config.git.push,
+        strategy: git_settings.update,
+        push_policy: git_settings.push,
         blocked_reason: None,
         server_sha: None,
         config_problem: project.config_git_problem.clone(),
@@ -875,6 +877,21 @@ pub(crate) fn read(project: &Project, args: &[&str]) -> Option<String> {
         .ok()
         .filter(|o| o.ok)
         .map(|o| o.stdout)
+}
+
+/// `file` as the server's base branch has it, unless this folder changed the file: in a commit
+/// of its branch or without one. Then the folder's own version counts.
+fn team_version(project: &Project, file: &Path) -> Option<String> {
+    let base = format!("refs/remotes/origin/{}", base_branch(project));
+    let file = file.to_str()?.replace('\\', "/");
+    let text = read(project, &["show", &format!("{base}:./{file}")])?;
+    // Compared with where the branch left the base branch, so what the base branch changed since
+    // doesn't count as a change here.
+    read(
+        project,
+        &["diff", "--quiet", "--merge-base", &base, "--", &file],
+    )?;
+    Some(text)
 }
 
 pub fn base_branch(project: &Project) -> String {
@@ -1689,6 +1706,10 @@ impl Vcs for Git {
         super::git_branches::branches(log, p, fetch)
     }
 
+    fn team_version(&self, p: &Project, file: &Path) -> Option<String> {
+        team_version(p, file)
+    }
+
     fn read_on_branches(
         &self,
         p: &Project,
@@ -2395,6 +2416,50 @@ mod tests {
             "ue-dev-hub.local.toml",
             b"[git]\nupdate = \"merge\"\n",
         );
+    }
+
+    #[test]
+    fn updates_the_way_the_base_branch_says_now() {
+        let work = scenario("teamrule");
+        let seed = work.parent().unwrap().join("seed");
+        let log = Log::none();
+        // The team switches to merging after feat/x was made.
+        write(
+            &seed,
+            "ue-dev-hub.toml",
+            b"[project]\nbase_branch = \"develop\"\n\n[git]\nupdate = \"merge\"\n",
+        );
+        sh(&seed, &["commit", "-qam", "Update by merging"]);
+        sh(&seed, &["push", "-q", "origin", "develop"]);
+        let p = project(&work);
+        assert_eq!(p.config.git.update, UpdateStrategy::Rebase);
+        // Not downloaded yet: the folder's own file is all there is.
+        assert_eq!(p.git_settings().update, UpdateStrategy::Rebase);
+        assert_eq!(check_updates(&log, &p).unwrap().strategy, UpdateStrategy::Merge);
+        assert_eq!(p.git_settings().update, UpdateStrategy::Merge);
+
+        // A folder that changed the file follows its own, committed or not.
+        write(
+            &work,
+            "ue-dev-hub.toml",
+            b"[project]\nbase_branch = \"develop\"\n\n[git]\nupdate = \"rebase\"\npush = \"never\"\n",
+        );
+        let p = project(&work);
+        assert_eq!(p.git_settings().update, UpdateStrategy::Rebase);
+        assert_eq!(p.git_settings().push, PushPolicy::Never);
+        sh(&work, &["checkout", "-q", "--", "ue-dev-hub.toml"]);
+
+        // The personal file still goes on top.
+        write(&work, "ue-dev-hub.local.toml", b"[git]\nupdate = \"rebase\"\n");
+        assert_eq!(project(&work).git_settings().update, UpdateStrategy::Rebase);
+        std::fs::remove_file(work.join("ue-dev-hub.local.toml")).unwrap();
+
+        // Without the file on the base branch, the folder's own counts.
+        sh(&seed, &["rm", "-q", "ue-dev-hub.toml"]);
+        sh(&seed, &["commit", "-qm", "No settings"]);
+        sh(&seed, &["push", "-q", "origin", "develop"]);
+        sh(&work, &["fetch", "-q", "origin"]);
+        assert_eq!(project(&work).git_settings().update, UpdateStrategy::Rebase);
     }
 
     #[test]

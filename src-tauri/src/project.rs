@@ -191,6 +191,16 @@ impl Project {
     }
 
     /// The team's main branch, like "develop".
+    /// How this folder updates and pushes. A folder follows what the base branch says now, not
+    /// what it said when the folder's branch was made: a branch older than the team's file would
+    /// otherwise merge in a project that rebases. A folder that changed the file follows its own.
+    pub fn git_settings(&self) -> config::GitSettings {
+        self.vcs
+            .team_version(self, Path::new(config::FILE_NAME))
+            .and_then(|team| config::git_settings_in(&team, &self.root, &self.main_root))
+            .unwrap_or_else(|| self.config.git.clone())
+    }
+
     pub fn default_branch(&self) -> String {
         self.vcs.base_branch(self)
     }

@@ -252,13 +252,14 @@ pub fn cancel_steps() {
 }
 
 pub fn context(p: &Project) -> ProjectContext {
+    let git = p.git_settings();
     ProjectContext {
         root: p.root.clone(),
         uproject: p.uproject.clone(),
         name: p.display_name(),
         base_branch: p.default_branch(),
-        git_update: p.config.git.update.as_str().into(),
-        git_push: p.config.git.push.as_str().into(),
+        git_update: git.update.as_str().into(),
+        git_push: git.push.as_str().into(),
     }
 }
 

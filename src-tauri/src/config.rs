@@ -528,6 +528,24 @@ pub fn load_in(root: &Path, main: &Path) -> Loaded {
     }
 }
 
+/// `[git]` as `team` has it (the text of another version of the team's file), with the personal
+/// file of the folder at `root` on top, like `load_in` does. None when either can't be read.
+pub fn git_settings_in(team: &str, root: &Path, main: &Path) -> Option<GitSettings> {
+    let mut merged = team.parse::<toml::Table>().ok()?;
+    let local_dir = if root.join(LOCAL_FILE_NAME).exists() {
+        root
+    } else {
+        main
+    };
+    if let Some(local) = read_table(&local_dir.join(LOCAL_FILE_NAME), LOCAL_FILE_NAME).ok()? {
+        merge(&mut merged, local);
+    }
+    match merged.remove("git") {
+        Some(git) => git.try_into().ok(),
+        None => Some(GitSettings::default()),
+    }
+}
+
 /// Why Update is refused while the Git settings may be wrong.
 fn paused_message(file: &str) -> String {
     format!(
