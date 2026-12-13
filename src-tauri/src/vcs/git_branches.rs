@@ -1099,8 +1099,10 @@ fn nested_repositories(top: &Path) -> Result<Vec<(String, PathBuf)>, String> {
     }
     let lines: Vec<&str> = out.stdout.lines().filter(|l| !l.is_empty()).collect();
     Ok(lines
-        .chunks_exact(2)
-        .map(|pair| (pair[0].to_string(), native_path(pair[1])))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|[key, path]| (key.to_string(), native_path(path)))
         .collect())
 }
 
