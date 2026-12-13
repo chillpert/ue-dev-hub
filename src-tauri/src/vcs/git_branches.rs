@@ -408,15 +408,7 @@ fn mark_merged(
                 .iter()
                 .map(|(i, tip)| {
                     let (base_sha, base_tree) = (&base_sha, &base_tree);
-                    s.spawn(move || {
-                        // Only writes the merged tree to Git's object store; no branch or file
-                        // changes. A conflict fails it, which means not merged.
-                        let tree = read(p, &["merge-tree", "--write-tree", base_sha, tip]);
-                        let merged = tree
-                            .and_then(|t| t.lines().next().map(|l| l.trim() == base_tree))
-                            .unwrap_or(false);
-                        (*i, tip.clone(), merged)
-                    })
+                    s.spawn(move || (*i, tip.clone(), adds_nothing(p, base_sha, base_tree, tip)))
                 })
                 .collect();
             jobs.into_iter().filter_map(|j| j.join().ok()).collect()
@@ -428,6 +420,16 @@ fn mark_merged(
             map.insert((tip, base_sha.clone()), merged);
         }
     }
+}
+
+/// Whether merging `tip` into `base` would change nothing: all of its changes are there, under
+/// its own commits or under others. `base_tree` is the tree of `base`.
+fn adds_nothing(p: &Project, base: &str, base_tree: &str, tip: &str) -> bool {
+    // Only writes the merged tree to Git's object store; no branch or file changes. A conflict
+    // fails it, which means not merged.
+    read(p, &["merge-tree", "--write-tree", base, tip])
+        .and_then(|t| t.lines().next().map(|l| l.trim() == base_tree))
+        .unwrap_or(false)
 }
 
 /// The base branch's main line at `base_sha`, as last read: every commit it was on itself.
@@ -996,7 +998,10 @@ pub fn delete_check(p: &Project, name: &str) -> Result<DeleteCheck, String> {
             let mut log_args = vec!["log", "--format=%ae"];
             log_args.extend(args.iter().copied());
             log_args.push("--");
-            let emails = lines(p, &log_args);
+            let mut emails = lines(p, &log_args);
+            if !emails.is_empty() && on_base(&there) {
+                emails.clear();
+            }
             let me = read(p, &["config", "user.email"])
                 .unwrap_or_default()
                 .trim()
@@ -1184,6 +1189,15 @@ mod tests {
             work.join("Game.uproject"),
             br#"{"EngineAssociation":"5.7"}"#,
         )
+    // Commits whose changes are all on the base branch lose nothing, also when they're there
+    // under other commits: GitHub's "Squash and merge" and "Rebase and merge" copy them.
+    let base_tree =
+        read(p, &["rev-parse", &format!("{base}^{{tree}}")]).map(|t| t.trim().to_string());
+    let on_base = |tip: &str| {
+        base_tree
+            .as_deref()
+            .is_some_and(|tree| adds_nothing(p, &base, tree, tip))
+    };
         .unwrap();
         sh(&work, &["commit", "-qam", "Older engine"]);
         sh(&work, &["switch", "-q", "develop"]);
@@ -1191,6 +1205,11 @@ mod tests {
             .map(String::from)
             .into();
         let got = read_on_branches(&p, Path::new("Game.uproject"), &names);
+    let unpushed = if unpushed > 0 && on_base(&here) {
+        0
+    } else {
+        unpushed
+    };
         assert_eq!(
             got,
             vec![
@@ -1397,3 +1416,58 @@ mod tests {
         let _ = std::fs::remove_dir_all(work.parent().unwrap());
     }
 }
+        // Deleting asks about commits only when their changes aren't on develop. GitHub's
+        // "Rebase and merge" puts them there as copies: nothing to confirm then.
+        sh(&work, &["switch", "-q", "-c", "feat/r"]);
+        std::fs::write(work.join("R.txt"), b"r\n").unwrap();
+        sh(&work, &["add", "-A"]);
+        sh(&work, &["commit", "-qm", "R"]);
+        sh(&work, &["push", "-q", "-u", "origin", "feat/r"]);
+        std::fs::write(work.join("R2.txt"), b"r2\n").unwrap();
+        sh(&work, &["add", "-A"]);
+        sh(&work, &["commit", "-qm", "R2"]);
+        sh(&work, &["switch", "-q", "develop"]);
+        let asks = || {
+            let c = delete_check(&p, "feat/r").unwrap();
+            (c.unpushed, c.server_only)
+        };
+        // R2 is only here; R is also on the server's feat/r.
+        assert_eq!(asks(), (1, 0));
+        sh(&work, &["branch", "-q", "-D", "feat/r"]);
+        sh(&work, &["fetch", "-q", "origin"]);
+        assert_eq!(asks(), (0, 1));
+        sh(&work, &["switch", "-q", "-c", "feat/r", "origin/feat/r"]);
+        std::fs::write(work.join("R2.txt"), b"r2\n").unwrap();
+        sh(&work, &["add", "-A"]);
+        sh(&work, &["commit", "-qm", "R2"]);
+        sh(&work, &["switch", "-q", "develop"]);
+        sh(&work, &["cherry-pick", "feat/r~1", "feat/r"]);
+        sh(&work, &["push", "-q", "origin", "develop"]);
+        sh(&work, &["fetch", "-q", "origin"]);
+        assert_eq!(asks(), (0, 0));
+        sh(&work, &["branch", "-q", "-D", "feat/r"]);
+        assert_eq!(asks(), (0, 0));
+        let _ = std::fs::remove_dir_all(work.parent().unwrap());
+    }
+
+    /// Windows doesn't delete a folder a program runs in. Its files go, and that counts.
+    #[cfg(windows)]
+    #[test]
+    fn removes_a_folder_a_program_still_runs_in() {
+        let work = repo("held");
+        let log = Log::none();
+        let p = Project::load(&work).unwrap();
+        let top = work.parent().unwrap().join("work-Worktrees/h");
+        let root = add_folder(&log, &p, "feat/h", &top, Some("develop")).unwrap();
+        let mut runs_there = std::process::Command::new("ping")
+            .args(["-n", "60", "127.0.0.1"])
+            .current_dir(&top)
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let removed = remove_folder(&log, &p, &root, false);
+        let left = (top.exists(), has_files(&top), folders(&p).len());
+        runs_there.kill().unwrap();
+        runs_there.wait().unwrap();
+        removed.unwrap();
+        assert_eq!(left, (true, false, 1));
