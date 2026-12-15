@@ -2417,28 +2417,52 @@ textarea.invalid {
   text-decoration: underline;
 }
 
-/* The four ways to start: Update & Launch and Launch without updating on top, Update & compile
-   and the IDE below, all large. Without an IDE, Update & compile takes the whole row. */
-.home-actions {
-  display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+/* One run button, named for what the switches below pick, with the IDE next to it. Without an
+   IDE the run button takes the whole row. */
+.run-row {
+  display: flex;
   gap: 12px;
 }
-.home-actions > .btn {
-  width: 100%;
+.run-row > .btn.hero {
+  flex: 1 1 auto;
   min-width: 0;
-  gap: 10px;
-  justify-content: center;
 }
-.home-actions > .btn.hero-2 {
-  flex: none;
+.run-row > .ide-split {
+  flex: 0 1 240px;
 }
-.home-actions .btn.action-low {
-  height: 50px;
-  font-size: 14px;
+.run-row > .btn.hero-2 {
+  flex: 0 0 auto;
+  min-width: 120px;
 }
-.home-actions > .btn.action-low:last-child {
-  grid-column: 1 / -1;
+/* In the run button's place while it runs: the same size, but quiet. */
+.btn.hero.run-stop {
+  background: var(--surface-3);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+  font-size: 16px;
+}
+.btn.hero.run-stop:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+/* The step list on the home screen: every note keeps to one line, so a changed note (a switch
+   turned off, a step running) never moves anything. The full text is in the tooltip. */
+.checks.one-line .check-row {
+  min-height: 44px;
+}
+.checks.one-line .check-note {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.check-note.warn {
+  color: var(--warn-pill-text);
+}
+.check-row input.switch {
+  justify-self: end;
+}
+.check-row input.switch:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 .ide-split {
   display: flex;

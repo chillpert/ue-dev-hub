@@ -13,9 +13,10 @@ import { prefillReport } from "./report";
 
 type StepId = "setup" | "update" | "build" | "launch";
 type StepState = "idle" | "running" | "done" | "failed" | "skipped";
-/// Update & Launch, Launch without updating, or Update & compile (no editor).
-type Mode = "updateLaunch" | "launch" | "update";
-const MODE_NAMES: Record<Mode, string> = { updateLaunch: "Update & Launch", launch: "Launch", update: "Update & compile" };
+/// What a run does: the Updates and Unreal Editor switches pick one. Compiling always happens
+/// (only when needed), since develop always compiles.
+type Mode = "updateLaunch" | "launch" | "update" | "compile";
+const MODE_NAMES: Record<Mode, string> = { updateLaunch: "Update & Launch", launch: "Launch", update: "Update & compile", compile: "Compile" };
 
 interface Problem {
   title: string;
@@ -60,7 +61,27 @@ const launch = {
   status: null as HomeStatus | null,
   statusError: null as string | null,
   fetching: false,
+  /// The two switches on the step list. Both start on whenever the hub opens a project, so a
+  /// switch turned off once is never left off by accident.
+  doUpdate: true,
+  doLaunch: true,
 };
+
+/// What the run button does now, from the switches.
+function chosenMode(): Mode {
+  if (launch.doUpdate) return launch.doLaunch ? "updateLaunch" : "update";
+  return launch.doLaunch ? "launch" : "compile";
+}
+
+/// The run button's name: what the switches pick, said for what is actually there to get. With
+/// nothing new on the server it's just Launch (or Compile); the update still checks first.
+function runLabel() {
+  const s = launch.status;
+  const behind = !s || s.fetchError != null || s.incoming.length > 0;
+  const update = launch.doUpdate && behind;
+  if (launch.doLaunch) return update ? "Update & Launch" : "Launch";
+  return update ? "Update & compile" : "Compile";
+}
 
 function resetSteps() {
   for (const id of ["setup", "update", "build", "launch"] as StepId[]) launch.steps[id] = { state: "idle", note: "" };
@@ -154,7 +175,7 @@ export function startCountdown() {
     if (countdown.left <= 0) {
       stopCountdown();
       // Re-check: a task may have started, a dialog opened, or the person moved on.
-      if (store.screen === "launch" && !anythingRunning() && blockingCount() === 0 && !document.querySelector(".backdrop")) run("updateLaunch");
+      if (store.screen === "launch" && !anythingRunning() && blockingCount() === 0 && !document.querySelector(".backdrop")) run(chosenMode());
     }
     rerender();
   }, 1000);
@@ -267,6 +288,8 @@ export function resetLaunch() {
   editorWatch.last = null;
   launchOutput.clear();
   resetSteps();
+  launch.doUpdate = true;
+  launch.doLaunch = true;
 }
 
 function setStep(id: StepId, state: StepState, note = "") {
@@ -288,8 +311,8 @@ async function run(mode: Mode) {
     toast(`Wait for ${busyLabel()} to finish first.`, "error");
     return;
   }
-  const update = mode !== "launch";
-  const openEditor = mode !== "update";
+  const update = mode === "updateLaunch" || mode === "update";
+  const openEditor = mode === "updateLaunch" || mode === "launch";
   try {
     // Nothing else may start between the steps below, like packaging on a half-updated tree.
     await api.setFlow(MODE_NAMES[mode]);
@@ -510,8 +533,13 @@ function askToUpdate(info: UpdateInfo, thenLaunch: boolean): Promise<{ push: boo
 
 // ---------- Tiles ----------
 
-function checkRow(title: string, state: StepState, note: string, opts: { badge?: string; tone?: "ok" | "warn" | "error"; action?: [string, () => void] } = {}) {
-  const { badge, tone, action } = opts;
+function checkRow(
+  title: string,
+  state: StepState,
+  note: string,
+  opts: { badge?: string; tone?: "ok" | "warn" | "error"; action?: [string, () => void]; toggle?: HTMLElement; noteTone?: "warn" } = {},
+) {
+  const { badge, tone, action, toggle, noteTone } = opts;
   const iconEl =
     state === "running"
       ? h("span", { class: "step-icon running" }, h("span", { class: "spinner" }))
@@ -529,8 +557,9 @@ function checkRow(title: string, state: StepState, note: string, opts: { badge?:
     { class: "check-row" },
     iconEl,
     h("span", { class: "strong" }, title),
-    h("span", { class: "check-note" }, note),
-    action ? h("button", { class: "link-btn small", onclick: action[1] }, action[0]) : h("span", {}),
+    // One line only: a longer note is cut, so a changed note never moves the rows below.
+    h("span", { class: `check-note ${noteTone ?? ""}`, title: note }, note),
+    toggle ?? (action ? h("button", { class: "link-btn small", onclick: action[1] }, action[0]) : h("span", {})),
   );
 }
 
@@ -547,15 +576,47 @@ function checklist() {
   const updNote = launch.fetching ? "Checking..." : !s ? "" : s.fetchError ? `Couldn't check: ${s.fetchError}` : incoming > 0 ? `${plural(total, "new commit")} on ${s.baseBranch}` : `Up to date with ${s.baseBranch}`;
   const codeNote = !s ? "" : s.lastCompileFailed ? "Last compile failed" : s.lastCompile ? `Compiled ${s.lastCompile.replace(/^Today, /, "today ")}` : "Not compiled by the hub yet";
   const editorNote = s?.editorRunning ? "Running" : "Not running";
+  const base = s?.baseBranch ?? store.project?.baseBranch ?? "";
+  // A switched-off row says so in its own line, in place of its usual note.
+  const updOff = !launch.doUpdate && !active;
+  const edOff = !launch.doLaunch && !active;
 
   const pick = (id: StepId, idleNote: string) => (active && st[id].state !== "idle" ? st[id].note : idleNote);
+  const toggle = (title: string, on: boolean, set: (v: boolean) => void) =>
+    h("input", {
+      type: "checkbox",
+      class: "switch",
+      checked: on,
+      disabled: launch.running,
+      title: on ? `${title}: runs` : `${title}: skipped`,
+      "aria-label": `Run ${title}`,
+      onchange: (e: Event) => {
+        set((e.target as HTMLInputElement).checked);
+        // The last run's results describe what it did; the rows go back to what the next run will do.
+        if (!launch.running) for (const id of ["setup", "update", "build", "launch"] as StepId[]) launch.steps[id] = { state: "idle", note: "" };
+        rerender();
+      },
+    });
   return h(
     "ol",
-    { class: "checks" },
+    { class: "checks one-line" },
     checkRow("Setup", active ? st.setup.state : "idle", pick("setup", setupNote), { tone: !active ? (problems > 0 ? "error" : store.checks.length ? "ok" : undefined) : undefined, action: !active && problems > 0 ? ["Open Setup", () => go("setup")] : undefined }),
-    checkRow("Updates", active ? st.update.state : "idle", pick("update", updNote), { badge: !active && incoming > 0 ? String(Math.min(total, 99)) : undefined, tone: !active && s && incoming === 0 && !s.fetchError ? "ok" : undefined }),
+    checkRow(
+      "Updates",
+      updOff ? "skipped" : active ? st.update.state : "idle",
+      updOff ? (incoming > 0 ? `Skipped · you stay ${plural(total, "commit")} behind ${base}` : "Skipped") : pick("update", updNote),
+      {
+        badge: !active && !updOff && incoming > 0 ? String(Math.min(total, 99)) : undefined,
+        tone: !active && !updOff && s && incoming === 0 && !s.fetchError ? "ok" : undefined,
+        noteTone: updOff && incoming > 0 ? "warn" : undefined,
+        toggle: toggle("Updates", launch.doUpdate, (v) => (launch.doUpdate = v)),
+      },
+    ),
     checkRow("Code", active ? st.build.state : "idle", pick("build", codeNote), { tone: !active && s ? (s.lastCompileFailed ? "error" : s.lastCompile ? "ok" : undefined) : undefined }),
-    checkRow("Unreal Editor", active ? st.launch.state : "idle", pick("launch", editorNote), { tone: !active && s?.editorRunning ? "ok" : undefined }),
+    checkRow("Unreal Editor", edOff ? "skipped" : active ? st.launch.state : "idle", edOff ? (s?.editorRunning ? "Skipped · stays open as it is" : "Skipped · stays closed") : pick("launch", editorNote), {
+      tone: !active && !edOff && s?.editorRunning ? "ok" : undefined,
+      toggle: toggle("Unreal Editor", launch.doLaunch, (v) => (launch.doLaunch = v)),
+    }),
   );
 }
 
@@ -628,7 +689,7 @@ function ideButton(busy: boolean) {
     { class: "ide-split" },
     h(
       "button",
-      { class: "btn hero-2 action-low ide-open", title: `Open the project in ${current.name}`, disabled: busy && false, onclick: () => api.openIde(current.id).catch((e) => toast(errorText(e), "error")) },
+      { class: "btn hero-2 ide-open", title: `Open the project in ${current.name}`, disabled: busy && false, onclick: () => api.openIde(current.id).catch((e) => toast(errorText(e), "error")) },
       icon("code", 18),
       `Open in ${current.name}`,
     ),
@@ -636,7 +697,7 @@ function ideButton(busy: boolean) {
       h(
         "button",
         {
-          class: "btn hero-2 action-low ide-pick",
+          class: "btn hero-2 ide-pick",
           title: "Pick another IDE",
           "aria-label": "Pick another IDE",
           onclick: (e: MouseEvent) => {
@@ -835,7 +896,7 @@ export function launchScreen() {
       ? `${s.branch}`
       : `${s.branch} · ${s.ahead === 0 ? `even with ${s.baseBranch}` : `${plural(s.ahead, "commit")} ahead of ${s.baseBranch}`}`
     : p.branch ?? "";
-  const title = launch.running ? (launch.lastMode === "update" ? "Updating..." : "Getting ready...") : blockingCount() > 0 ? "Setup needs attention" : "Ready to launch";
+  const title = launch.running ? (launch.lastMode === "update" ? "Updating..." : launch.lastMode === "compile" ? "Compiling..." : "Getting ready...") : blockingCount() > 0 ? "Setup needs attention" : "Ready to launch";
   const busy = launch.running || anythingRunning();
 
   const showLog = launch.running || !launchOutput.empty;
@@ -865,7 +926,7 @@ export function launchScreen() {
         ? [
             h(
               "div",
-              { class: "launch-buttons" },
+              { class: "run-row" },
               h(
                 "button",
                 {
@@ -873,10 +934,10 @@ export function launchScreen() {
                   // The fill animates over the whole countdown; re-renders pick up where it is.
                   style: `--total: ${AUTO_SECONDS}s; --elapsed: -${((performance.now() - countdown.started) / 1000).toFixed(2)}s`,
                   title: "Start now",
-                  onclick: () => run("updateLaunch"),
+                  onclick: () => run(chosenMode()),
                 },
                 icon("launch", 20, 'fill="currentColor" stroke="none"'),
-                `Update & Launch in ${countdown.left}...`,
+                `${runLabel()} in ${countdown.left}...`,
               ),
               h("button", { class: "btn hero-2", onclick: cancelCountdown }, "Cancel"),
             ),
@@ -889,23 +950,16 @@ export function launchScreen() {
           ]
         : h(
             "div",
-            { class: "home-actions" },
-            h(
-              "button",
-              { class: "btn hero", onclick: () => run("updateLaunch"), disabled: busy },
-              icon("launch", 20, 'fill="currentColor" stroke="none"'),
-              launch.running ? "Working..." : "Update & Launch",
-            ),
-            // While it runs, the way to stop it takes this place.
+            { class: "run-row" },
+            // While it runs, the way to stop it takes the run button's place.
             launch.running
               ? stopButton()
               : h(
                   "button",
-                  { class: "btn hero-2", onclick: () => run("launch"), disabled: busy, title: "Compiles if needed and opens Unreal Editor, without getting the team's changes" },
-                  icon("launch", 17, 'fill="currentColor" stroke="none"'),
-                  "Launch without updating",
+                  { class: "btn hero", onclick: () => run(chosenMode()), disabled: busy },
+                  icon("launch", 20, 'fill="currentColor" stroke="none"'),
+                  runLabel(),
                 ),
-            h("button", { class: "btn hero-2 action-low", onclick: () => run("update"), disabled: busy, title: "Gets the team's changes and compiles, without opening Unreal Editor" }, icon("download", 17), "Update & compile"),
             ideButton(busy),
           ),
       !launch.running && anythingRunning() && h("p", { class: "muted small" }, `${busyLabel()} is running. Launch is available when it's done.`),
@@ -940,13 +994,13 @@ export function launchScreen() {
   );
 }
 
-/// Next to Update & Launch while it runs: the way to stop it, or why it can't be stopped now.
+/// In the run button's place while it runs: the way to stop it, or why it can't be stopped now.
 function stopButton() {
-  if (launch.steps.build.state === "running")
-    return h("button", { class: "btn hero-2", onclick: cancelCompile, disabled: launch.cancelling }, launch.cancelling ? "Cancelling..." : "Cancel compile");
-  if (launch.applying) return h("button", { class: "btn hero-2", disabled: true, title: "Updating can't be stopped halfway. It's quick." }, "Updating...");
-  if (launch.steps.launch.state === "running") return h("button", { class: "btn hero-2", disabled: true }, "Starting...");
-  return h("button", { class: "btn hero-2", onclick: stopFlow, disabled: launch.stopping }, launch.stopping ? "Cancelling..." : "Cancel");
+  const btn = (text: string, props: Record<string, unknown>) => h("button", { class: "btn hero run-stop", ...props }, h("span", { class: "spinner" }), text);
+  if (launch.steps.build.state === "running") return btn(launch.cancelling ? "Cancelling..." : "Cancel compile", { onclick: cancelCompile, disabled: launch.cancelling });
+  if (launch.applying) return btn("Updating...", { disabled: true, title: "Updating can't be stopped halfway. It's quick." });
+  if (launch.steps.launch.state === "running") return btn("Starting...", { disabled: true });
+  return btn(launch.stopping ? "Cancelling..." : "Cancel", { onclick: stopFlow, disabled: launch.stopping });
 }
 
 export async function chooseProjectFolder() {
