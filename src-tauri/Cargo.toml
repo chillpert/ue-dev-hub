@@ -1,6 +1,6 @@
 [package]
 name = "ue-dev-hub"
-version = "0.2.0"
+version = "0.2.1"
 description = "Desktop hub for Unreal Engine projects that use Git"
 authors = ["chillpert"]
 license = "MIT"
