@@ -392,7 +392,7 @@ pub fn install_into(
             .extension()
             .is_some_and(|e| e.eq_ignore_ascii_case("zip"))
         {
-            crate::proc::unzip(from, &staging)?;
+            crate::archive::unzip_quiet(from, &staging)?;
         } else {
             return Err("Choose an addon's .zip file or its folder.".into());
         }

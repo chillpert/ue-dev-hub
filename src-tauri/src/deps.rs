@@ -162,7 +162,7 @@ fn find_file(dir: &Path, name: &str) -> Option<PathBuf> {
 }
 
 fn extract(zip: &Path, dest: &Path) -> Result<(), String> {
-    proc::unzip(zip, dest)
+    crate::archive::unzip_quiet(zip, dest)
 }
 
 /// Downloads the dependencies that are missing or outdated. `force` downloads all of them again.

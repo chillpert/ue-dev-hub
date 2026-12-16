@@ -2,7 +2,6 @@
 //! channel through a webhook, or gives it as Markdown to paste into a task tracker.
 
 use crate::build;
-use crate::proc;
 use crate::project::Project;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -290,17 +289,9 @@ fn zip(dir: &Path, files: &[String], zip_name: &str) -> Result<PathBuf, String> 
     let out = dir.join(zip_name);
     let _ = std::fs::remove_file(&out);
     let items: Vec<&str> = files.iter().map(String::as_str).collect();
-    let r = proc::zip_command(dir, &out, &items)
-        .output()
+    crate::archive::zip_quiet(dir, &items, &out)
         .map_err(|e| format!("Couldn't zip the logs: {e}"))?;
-    if r.status.success() && out.is_file() {
-        Ok(out)
-    } else {
-        Err(format!(
-            "Couldn't zip the logs: {}",
-            String::from_utf8_lossy(&r.stderr)
-        ))
-    }
+    Ok(out)
 }
 
 fn size(p: &Path) -> u64 {

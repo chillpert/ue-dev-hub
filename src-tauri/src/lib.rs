@@ -2,6 +2,7 @@ mod addon_host;
 mod addon_index;
 mod addon_protocol;
 mod addons;
+mod archive;
 mod avatar;
 mod build;
 mod checks;
@@ -1146,7 +1147,6 @@ struct PackageInfo {
     wwise_found: bool,
     /// Why soundbanks can't be generated here at all (Linux).
     wwise_unsupported: Option<&'static str>,
-    seven_zip: bool,
     editor_running: bool,
     builds_dir: PathBuf,
     /// What build folder names end in, like "Win64".
@@ -1220,7 +1220,6 @@ async fn package_info(app: AppHandle) -> Result<PackageInfo, String> {
                 .collect(),
             wwise_found: wwise::console(&p).is_some(),
             wwise_unsupported: wwise::UNSUPPORTED,
-            seven_zip: proc::seven_zip().is_some(),
             editor_running: proc::editor_running_for(&p.uproject),
             builds_dir: p.builds_dir(),
             build_platform: engine::platform(),

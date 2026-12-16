@@ -43,6 +43,7 @@ sha2 = "0.11.1"
 ue-dev-hub-addon = { path = "../addon-sdk" }
 tauri-plugin-deep-link = "2"
 tauri-plugin-window-state = "2"
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

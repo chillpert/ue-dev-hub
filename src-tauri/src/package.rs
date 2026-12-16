@@ -600,14 +600,7 @@ pub fn start(
 
             let mut zipped = None;
             if let Some(i) = i_zip {
-                let tool = if proc::seven_zip().is_some() {
-                    "7-Zip"
-                } else if cfg!(windows) {
-                    "Windows tar"
-                } else {
-                    "zip"
-                };
-                job.running(i, tool);
+                job.running(i, "");
                 match zip(log, &out_dir, &inner, &folder_name) {
                     Ok(z) => {
                         job.done(
@@ -934,35 +927,35 @@ fn cook_and_package(
     Ok((out_dir, folder_name, inner))
 }
 
-/// Zips `<out_dir>/<folder>` to `<out_dir>/<folder>.zip`. Compress-Archive fails on files over
-/// 2 GB, so this uses 7-Zip if installed and otherwise the bsdtar that ships with Windows 10+.
+/// Zips `<out_dir>/<folder>` to `<out_dir>/<name>.zip`, with the hub's own zipper (archive.rs).
 fn zip(log: &Log, out_dir: &Path, folder: &str, name: &str) -> Result<PathBuf, String> {
     // Written under a temporary name, so a cancelled or failed zip never looks finished.
     let archive = out_dir.join(format!("{name}.zip"));
     let partial = out_dir.join(format!("{name}.zip.partial"));
     let _ = std::fs::remove_file(&archive);
     let _ = std::fs::remove_file(&partial);
-    let cmd = proc::zip_command(out_dir, &partial, &[folder]);
     log.info("Creating the zip ...");
-    let ok = proc::stream(log, cmd, None, |line| {
-        // 7-Zip prints "  42% 13 + file"; show it as progress instead of flooding the log.
-        if let Some(p) = line
-            .trim()
-            .split('%')
-            .next()
-            .and_then(|p| p.trim().parse::<f32>().ok())
-        {
+    let result = crate::archive::zip(
+        out_dir,
+        &[folder],
+        &partial,
+        &|p| {
             log.progress(crate::log::Progress {
                 percent: Some(p),
                 label: "Zipping".into(),
-            });
-            return false;
-        }
-        true
+            })
+        },
+        &|| log.cancelled(),
+    );
+    let result = result.and_then(|()| {
+        std::fs::rename(&partial, &archive).map_err(|e| format!("Couldn't name the zip: {e}"))
     });
-    let ok = matches!(ok, Ok((true, _))) && partial.is_file();
-    if !ok || std::fs::rename(&partial, &archive).is_err() {
+    if let Err(e) = result {
         let _ = std::fs::remove_file(&partial);
+        if e == crate::jobs::CANCELLED {
+            return Err(e);
+        }
+        log.info(e);
         return Err("Zipping failed.".into());
     }
     Ok(archive)

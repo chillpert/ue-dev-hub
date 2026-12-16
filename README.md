@@ -63,7 +63,7 @@ Both platforms get the same screens, with these differences:
 - On Linux, the engine is a source build or Epic's Linux zip. The hub finds engines registered in
   `~/.config/Epic/UnrealEngine/Install.ini` (a source build registers itself when you first run it), or
   you pick the folder by hand.
-- Linux needs `git`, `git-lfs`, `unzip` and `zip`, WebKitGTK 4.1 (`libwebkit2gtk-4.1-0`),
+- Linux needs `git`, `git-lfs`, WebKitGTK 4.1 (`libwebkit2gtk-4.1-0`),
   `libayatana-appindicator3-1` for the tray icon, and a Secret Service keyring (GNOME Keyring, KWallet)
   to remember Nextcloud logins. Releases are built on Ubuntu 22.04, so they need glibc 2.35 or newer.
 

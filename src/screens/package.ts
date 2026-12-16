@@ -3,7 +3,7 @@ import { api, type PackageInfo } from "../api";
 import { jobView, startJob } from "../job";
 import { busy, busyLabel, current, rerender, store } from "../store";
 import { onEditorChange } from "./launch";
-import { errorText, h, icon, isWindows, plural } from "../ui";
+import { errorText, h, icon, plural } from "../ui";
 import { go, openSettings } from "../nav";
 import { nextcloudConnected } from "../nextcloud";
 import { bakeMapPicker, changedMaps } from "./bake-maps";
@@ -76,14 +76,9 @@ function plan() {
     if (form.commandlets.has(c.run)) steps.push({ title: c.label, note: `-run=${c.run}${c.maps ? ", on the maps in the build" : ""}` });
   }
   steps.push({ title: "Cook and package", note: form.forPlayers ? "Shipping, ready to share" : `${form.buildType}, with debug info` });
-  if (form.zip) steps.push({ title: "Zip it", note: zipTool() });
+  if (form.zip) steps.push({ title: "Zip it", note: "" });
   if (uploading()) steps.push({ title: "Upload to Nextcloud", note: store.nextcloud?.folder ?? "" });
   return steps;
-}
-
-/// What zips the build, like the backend picks it.
-function zipTool(): string {
-  return form.info?.sevenZip ? "7-Zip" : isWindows() ? "Windows tar" : "zip";
 }
 
 function uploading(): boolean {
@@ -262,7 +257,7 @@ function optionsSection() {
           rerender();
         },
       }),
-      h("span", { class: "col" }, h("span", {}, "Zip the build when it's done"), h("span", { class: "muted small" }, info.sevenZip ? "Uses 7-Zip" : `Uses ${zipTool()} (install 7-Zip for faster zips)`)),
+      h("span", { class: "col" }, h("span", {}, "Zip the build when it's done"), h("span", { class: "muted small" }, "Files Unreal compressed already are stored as they are, so this is quick")),
     ),
     p.uploadConfigured &&
       h(

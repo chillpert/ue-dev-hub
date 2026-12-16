@@ -67,19 +67,7 @@ pub fn run_all(project: &Project, settings: &Settings) -> Vec<Check> {
         if project.config.requirements.wwise.is_some() {
             checks.push(wwise(project));
         }
-    } else {
-        checks.push(linux_tool(
-            "unzip",
-            "unzip",
-            "Needed to download dependencies.",
-        ));
-        checks.push(linux_tool(
-            "zip",
-            "zip",
-            "Needed to zip builds, unless 7-Zip is installed.",
-        ));
     }
-    checks.push(seven_zip());
     checks
 }
 
@@ -169,44 +157,6 @@ fn wwise(project: &Project) -> Check {
                 "Get the Audiokinetic Hub",
                 "https://www.audiokinetic.com/en/download/",
             )]
-        },
-    }
-}
-
-fn linux_tool(id: &'static str, name: &str, why: &str) -> Check {
-    let found = proc::which(name).is_some();
-    Check {
-        id,
-        title: name.into(),
-        status: if found { Status::Ok } else { Status::Warning },
-        detail: if found {
-            "Installed".into()
-        } else {
-            format!("{why} Install it with your package manager.")
-        },
-        fixes: vec![],
-    }
-}
-
-fn seven_zip() -> Check {
-    let found = crate::proc::seven_zip().is_some();
-    Check {
-        id: "sevenZip",
-        title: "7-Zip (optional)".into(),
-        status: if found { Status::Ok } else { Status::Optional },
-        detail: if found {
-            "Used to zip builds".into()
-        } else {
-            if cfg!(windows) {
-                "Not installed. Builds are zipped with Windows tar instead.".into()
-            } else {
-                "Not installed. Builds are zipped with zip instead.".into()
-            }
-        },
-        fixes: if found {
-            vec![]
-        } else {
-            vec![url_fix("Download 7-Zip", "https://www.7-zip.org/")]
         },
     }
 }

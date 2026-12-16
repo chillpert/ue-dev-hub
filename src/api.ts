@@ -308,7 +308,6 @@ export interface PackageInfo {
   wwiseFound: boolean;
   /** Why soundbanks can't be generated on this platform at all (Linux). */
   wwiseUnsupported: string | null;
-  sevenZip: boolean;
   editorRunning: boolean;
   buildsDir: string;
   /** What build folder names end in, like "Win64". */

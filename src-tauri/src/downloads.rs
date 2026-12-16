@@ -6,7 +6,7 @@ use crate::nextcloud;
 use crate::project::Project;
 use serde::Serialize;
 use std::collections::VecDeque;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -266,8 +266,7 @@ fn run(
     Ok(())
 }
 
-/// Unpacks with 7-Zip when it's installed, showing its progress; otherwise with the system's tar
-/// or unzip.
+/// Unpacks with the hub's own unzipper (archive.rs), showing its progress.
 fn unpack(
     app: &AppHandle,
     name: &str,
@@ -275,63 +274,12 @@ fn unpack(
     dest: &Path,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<(), String> {
-    let Some(seven) = crate::proc::seven_zip() else {
-        return crate::proc::unzip(zip, dest);
-    };
-    use std::io::Read;
-    let mut out = PathBuf::from("-o");
-    out.as_mut_os_string().push(dest.as_os_str());
-    let mut child = crate::proc::command(seven)
-        .args(["x", "-y", "-bso0", "-bse1", "-bsp1"])
-        .arg(out)
-        .arg(zip)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .map_err(|e| format!("Couldn't start 7-Zip: {e}"))?;
-    let mut stdout = child.stdout.take().ok_or("7-Zip has no output")?;
-    let mut buf = [0u8; 4096];
-    let mut line = String::new();
-    let mut errors = String::new();
-    loop {
-        if cancelled() {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(crate::jobs::CANCELLED.into());
-        }
-        let n = stdout.read(&mut buf).unwrap_or(0);
-        if n == 0 {
-            break;
-        }
-        for c in String::from_utf8_lossy(&buf[..n]).chars() {
-            // 7-Zip redraws "  42% 13 - file" with backspaces and carriage returns.
-            if c == '\r' || c == '\n' || c == '\u{8}' {
-                if let Some(p) = line
-                    .trim()
-                    .split('%')
-                    .next()
-                    .and_then(|p| p.trim().parse::<f32>().ok())
-                {
-                    update(app, name, true, |s| s.unpacked = Some(p));
-                } else if !line.trim().is_empty() && errors.len() < 500 {
-                    errors.push_str(line.trim());
-                    errors.push('\n');
-                }
-                line.clear();
-            } else {
-                line.push(c);
-            }
-        }
-    }
-    let ok = child.wait().map(|s| s.success()).unwrap_or(false);
-    if !ok {
-        return Err(format!(
-            "Unpacking the build failed. The zip may be damaged; get it again.\n\n{}",
-            errors.trim()
-        ));
-    }
-    Ok(())
+    crate::archive::unzip(
+        zip,
+        dest,
+        &|p| update(app, name, true, |s| s.unpacked = Some(p)),
+        cancelled,
+    )
 }
 
 #[cfg(test)]

@@ -569,64 +569,6 @@ pub fn which(name: &str) -> Option<std::path::PathBuf> {
         .find(|p| p.is_file())
 }
 
-/// 7-Zip if installed: much faster than the alternatives for big builds.
-pub fn seven_zip() -> Option<std::path::PathBuf> {
-    if cfg!(windows) {
-        ["ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"]
-            .iter()
-            .filter_map(std::env::var_os)
-            .map(|p| std::path::PathBuf::from(p).join(r"7-Zip\7z.exe"))
-            .find(|p| p.is_file())
-    } else {
-        which("7zz").or_else(|| which("7z"))
-    }
-}
-
-/// A command that zips `items` (paths relative to `dir`) into `archive`: 7-Zip if installed,
-/// otherwise the tar that ships with Windows 10+, or `zip` on Linux.
-pub fn zip_command(dir: &Path, archive: &Path, items: &[&str]) -> Command {
-    let mut c = match seven_zip() {
-        Some(seven) => {
-            let mut c = command(seven);
-            c.args(["a", "-tzip", "-bso0", "-bsp1"]).arg(archive);
-            c
-        }
-        None if cfg!(windows) => {
-            let mut c = command("tar");
-            c.args(["--format", "zip", "-c", "-f"]).arg(archive);
-            c
-        }
-        None => {
-            let mut c = command("zip");
-            c.args(["-q", "-r"]).arg(archive);
-            c
-        }
-    };
-    c.args(items).current_dir(dir);
-    c
-}
-
-/// Extracts a zip: the tar that ships with Windows 10+, or `unzip` on Linux.
-pub fn unzip(zip: &Path, dest: &Path) -> Result<(), String> {
-    let (zip_s, dest_s) = (zip.to_string_lossy(), dest.to_string_lossy());
-    let out = if cfg!(windows) {
-        run("tar", &["-xf", &zip_s, "-C", &dest_s], None)?
-    } else {
-        run("unzip", &["-q", "-o", &zip_s, "-d", &dest_s], None).map_err(|_| {
-            "Extracting zips needs unzip. Install it with your package manager.".to_string()
-        })?
-    };
-    if out.ok {
-        Ok(())
-    } else {
-        Err(format!(
-            "Couldn't extract {}: {}",
-            zip.display(),
-            out.message()
-        ))
-    }
-}
-
 /// Whether a process with this executable name runs, like "UnrealEditor.exe".
 pub fn is_running(image: &str) -> bool {
     if cfg!(windows) {
