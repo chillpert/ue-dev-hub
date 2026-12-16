@@ -185,6 +185,89 @@ fn locked_by_others(log: &Log, project: &Project) -> BTreeSet<String> {
     })
 }
 
+/// Makes the level files of some maps writable for a commandlet that saves them, and puts things
+/// back afterwards with [`WritableLevels::close`].
+///
+/// Lockable files are read-only until locked, and commandlets skip or refuse read-only maps. The
+/// files are made writable without taking locks: what the commandlet saves is only for this build.
+pub(crate) struct WritableLevels {
+    files: Vec<(String, Option<String>)>,
+    made_writable: Vec<String>,
+    others_locked: BTreeSet<String>,
+}
+
+impl WritableLevels {
+    /// `level_files` are relative to the project root, as [`level_files`] gives them.
+    pub(crate) fn open(log: &Log, project: &Project, level_files: &[String]) -> Self {
+        let others_locked = locked_by_others(log, project);
+        let mut made_writable = Vec::new();
+        for f in level_files {
+            let path = project.root.join(f);
+            if std::fs::metadata(&path)
+                .map(|m| m.permissions().readonly())
+                .unwrap_or(false)
+            {
+                set_writable(&path, true);
+                made_writable.push(f.clone());
+            }
+        }
+        let files = level_files
+            .iter()
+            .map(|f| (f.clone(), sha1_file(&project.root.join(f))))
+            .collect();
+        Self {
+            files,
+            made_writable,
+            others_locked,
+        }
+    }
+
+    /// Like [`WritableLevels::open`], for the persistent levels of `packages` and every level they
+    /// reference. Maps that can't be found are left out: the commandlet reports those itself.
+    pub(crate) fn open_maps(log: &Log, project: &Project, packages: &[String]) -> Self {
+        let mut files = Vec::new();
+        for p in packages {
+            if let Some(file) =
+                maps::map_file(project, p).filter(|f| project.root.join(f).is_file())
+            {
+                let more = level_files_dedup(project, &file, &files);
+                files.extend(more);
+            }
+        }
+        Self::open(log, project, &files)
+    }
+
+    /// Puts the read-only flag back on files that weren't changed, and warns about changed files
+    /// that someone else has locked.
+    pub(crate) fn close(self, log: &Log, project: &Project, what: &str) {
+        for f in &self.made_writable {
+            let unchanged = self
+                .files
+                .iter()
+                .any(|(bf, h)| bf == f && *h == sha1_file(&project.root.join(f)));
+            if unchanged {
+                set_writable(&project.root.join(f), false);
+            }
+        }
+        let others_changed: Vec<&String> = self
+            .files
+            .iter()
+            .filter(|(f, h)| {
+                self.others_locked.contains(f) && *h != sha1_file(&project.root.join(f))
+            })
+            .map(|(f, _)| f)
+            .collect();
+        if !others_changed.is_empty() {
+            log.info(format!(
+                "{what} saved these maps although someone else has them locked. Don't commit them:"
+            ));
+            for f in &others_changed {
+                log.info(format!("  {f}"));
+            }
+        }
+    }
+}
+
 /// Bakes `packages` in one commandlet run and records their fingerprints. The caller compiles
 /// the editor first, since the commandlet loads and saves maps with the editor binaries.
 pub fn bake(
@@ -216,20 +299,7 @@ pub fn bake(
         map_names.push(maps::short_name(p));
     }
 
-    // Lockable files are read-only until locked, and the commandlet skips read-only maps. Make the
-    // level files writable without taking locks: the baked maps are only for this build.
-    let others_locked = locked_by_others(log, project);
-    let mut made_writable = Vec::new();
-    for f in &level_files {
-        let path = project.root.join(f);
-        if std::fs::metadata(&path)
-            .map(|m| m.permissions().readonly())
-            .unwrap_or(false)
-        {
-            set_writable(&path, true);
-            made_writable.push(f.clone());
-        }
-    }
+    let writable = WritableLevels::open(log, project, &level_files);
 
     // The commandlet can't overwrite existing built data, so move it aside and let the bake
     // create it from scratch.
@@ -239,6 +309,7 @@ pub fn bake(
     if backup.exists() {
         log.info("Restoring lighting data that an interrupted bake left behind ...");
         if !restore_backup(&project.root, &backup, true) {
+            writable.close(log, project, "The bake");
             return Err(format!(
                 "Lighting data from an interrupted bake couldn't be put back. It's safe in {}. Close Unreal Editor and anything else that may hold those files, then bake again: the hub puts it back first.",
                 backup.display()
@@ -258,10 +329,6 @@ pub fn bake(
         }
     }
 
-    let before: Vec<(String, Option<String>)> = level_files
-        .iter()
-        .map(|f| (f.clone(), sha1_file(&project.root.join(f))))
-        .collect();
     let log_name = format!(
         "BuildLighting_{}.log",
         chrono::Local::now().format("%Y%m%d_%H%M%S")
@@ -301,15 +368,7 @@ pub fn bake(
         true
     });
 
-    // Put the read-only flag back on files the bake didn't change.
-    for f in &made_writable {
-        let unchanged = before
-            .iter()
-            .any(|(bf, h)| bf == f && *h == sha1_file(&project.root.join(f)));
-        if unchanged {
-            set_writable(&project.root.join(f), false);
-        }
-    }
+    writable.close(log, project, "The bake");
     let ok = matches!(run, Ok((true, _)));
     let log_text = std::fs::read_to_string(&log_file).unwrap_or_default();
     let failures: Vec<&str> = log_text
@@ -326,20 +385,6 @@ pub fn bake(
             .any(|n| l.contains(n))
         })
         .collect();
-
-    let others_changed: Vec<&String> = before
-        .iter()
-        .filter(|(f, h)| others_locked.contains(f) && *h != sha1_file(&project.root.join(f)))
-        .map(|(f, _)| f)
-        .collect();
-    if !others_changed.is_empty() {
-        log.info(
-            "The bake saved these maps although someone else has them locked. Don't commit them:",
-        );
-        for f in &others_changed {
-            log.info(format!("  {f}"));
-        }
-    }
 
     if !ok || !failures.is_empty() {
         // The bake may have left partial built data: put every original back over it.

@@ -769,18 +769,67 @@ pub fn run_commandlet(
     } else {
         job.log.info(format!("Running {} ...", c.label()));
     }
+    // Commandlets that save maps skip or refuse read-only ones, and lockable files stay
+    // read-only until locked.
+    let writable = (c.maps && !maps.is_empty())
+        .then(|| crate::lighting::WritableLevels::open_maps(&job.log, project, maps));
     let mut cmd = proc::command(&editor);
     cmd.current_dir(&project.root)
         .args(commandlet_args(project, c, maps, &log_name));
-    let (ok, _) = proc::stream(&job.log, cmd, None, |_| true)?;
+    let run = proc::stream(&job.log, cmd, None, |_| true);
+    if let Some(w) = writable {
+        w.close(&job.log, project, c.label());
+    }
+    let (ok, _) = run?;
     if !ok {
-        return Err(format!(
-            "{} failed, so the build was stopped. The output above and {} say why.",
-            c.label(),
-            log_file.display()
-        ));
+        let text = std::fs::read(&log_file)
+            .map(|b| String::from_utf8_lossy(&b).into_owned())
+            .unwrap_or_default();
+        let errors = commandlet_errors(&text);
+        return Err(match errors.as_slice() {
+            [] => format!(
+                "{} failed, so the build was stopped. The output above and {} say why.",
+                c.label(),
+                log_file.display()
+            ),
+            _ => {
+                let more = match errors.len() {
+                    0..=3 => String::new(),
+                    n => format!(" ({} more errors)", n - 3),
+                };
+                format!(
+                    "{} failed, so the build was stopped: {}{more}. The whole log is in {}.",
+                    c.label(),
+                    errors[..errors.len().min(3)].join(" / "),
+                    log_file.display()
+                )
+            }
+        });
     }
     Ok(())
+}
+
+/// The errors a commandlet's log lists, without the log category. Read from the editor's
+/// "Warning/Error Summary" when there is one, since errors printed during shutdown after it don't
+/// make the commandlet fail; otherwise every error line.
+fn commandlet_errors(log: &str) -> Vec<String> {
+    fn message(line: &str) -> Option<String> {
+        let (_, msg) = line.split_once(": Error: ")?;
+        let msg = msg.trim().trim_end_matches('.');
+        (!msg.is_empty()).then(|| msg.to_string())
+    }
+    let summary = log
+        .lines()
+        .skip_while(|l| !l.contains("Warning/Error Summary"))
+        .skip(1)
+        .take_while(|l| !l.contains("Commandlet->Main return"));
+    let mut errors: Vec<String> = summary.filter_map(message).collect();
+    if errors.is_empty() {
+        errors = log.lines().filter_map(message).collect();
+    }
+    let mut seen = std::collections::HashSet::new();
+    errors.retain(|e| seen.insert(e.clone()));
+    errors
 }
 
 /// The folder UAT stages a build of this platform into.
@@ -963,6 +1012,33 @@ fn zip(log: &Log, out_dir: &Path, folder: &str, name: &str) -> Result<PathBuf, S
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn commandlet_errors_come_from_the_summary() {
+        let log = "\
+[2026.12.15-22.05.25:594][  0]LogMarFlightNav: Error: Can't save /Game/A: the file is read-only. Lock it in Git LFS first.
+[2026.12.15-22.05.25:694][  0]LogInit: Display: Warning/Error Summary (Unique only)
+[2026.12.15-22.05.25:694][  0]LogInit: Display: -----------------------------------
+[2026.12.15-22.05.25:694][  0]LogInit: Display: LogMarFlightNav: Error: Can't save /Game/A: the file is read-only. Lock it in Git LFS first.
+[2026.12.15-22.05.25:694][  0]LogInit: Display: LogConfig: Warning: Found a deprecated ini
+[2026.12.15-22.05.25:694][  0]LogInit: Display: Commandlet->Main return this error code: 1
+[2026.12.15-22.05.25:694][  0]LogAudiokineticTools: Error: LoadAllTextures: ProjectDatabase not loaded
+";
+        assert_eq!(
+            commandlet_errors(log),
+            vec!["Can't save /Game/A: the file is read-only. Lock it in Git LFS first".to_string()]
+        );
+    }
+
+    #[test]
+    fn commandlet_errors_without_a_summary() {
+        let log =
+            "LogFoo: Error: One.\nLogFoo: Display: fine\nLogBar: Error: Two\nLogFoo: Error: One.\n";
+        assert_eq!(
+            commandlet_errors(log),
+            vec!["One".to_string(), "Two".to_string()]
+        );
+    }
+
     use super::*;
 
     #[test]
