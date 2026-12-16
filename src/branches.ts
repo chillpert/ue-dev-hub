@@ -8,6 +8,7 @@ import { go } from "./nav";
 import { launchNow } from "./screens/launch";
 import { busy, busyLabel, rerender, store } from "./store";
 import { errorText, h, icon, modal, toast } from "./ui";
+import { open as pickFolder } from "@tauri-apps/plugin-dialog";
 
 const P = {
   open: false,
@@ -24,6 +25,9 @@ const P = {
   keys: false,
   data: null as Picker | null,
   loading: false,
+  /// The row under the mouse. Every redraw makes the rows anew, and the browser only sees that a
+  /// new row is under a resting mouse a moment later, so `:hover` alone blinks off and on.
+  mouse: null as string | null,
 };
 
 /// What changed: the hub went to another folder, or this folder's branches changed.
@@ -91,6 +95,7 @@ function open(palette: boolean) {
   // Start on the folder you're in, once the rows are there.
   P.hi = -1;
   P.keys = false;
+  P.mouse = null;
   P.showOlder = false;
   P.showDeleted = false;
   rerender();
@@ -482,6 +487,25 @@ function suggestFolder(name: string): string {
   return `${parent.replace(/[\\/]+$/, "")}${parent.includes("\\") ? "\\" : "/"}${slug}`;
 }
 
+/// The folder box with a Browse button. Browse picks where the new folder goes; the folder's own
+/// name (the last part of the box) stays, so picking D:\Work gives D:\Work\my-branch.
+function folderInput(value: string, onPick?: () => void) {
+  const input = h("input", { class: "bp-input grow", type: "text", value, "aria-label": "Folder" }) as HTMLInputElement;
+  const browse = async () => {
+    const now = input.value.trim();
+    const parts = now.split(/[\\/]+/).filter(Boolean);
+    const leaf = parts.pop() ?? "new-folder";
+    const picked = await pickFolder({ directory: true, title: "Pick where the new folder goes", defaultPath: parts.length ? now.replace(/[\\/]+$/, "").replace(/[\\/][^\\/]*$/, "") : undefined });
+    if (typeof picked !== "string") return;
+    const sep = picked.includes("\\") ? "\\" : "/";
+    input.value = `${picked.replace(/[\\/]+$/, "")}${sep}${leaf}`;
+    onPick?.();
+    input.focus();
+  };
+  const row = h("div", { class: "row gap-s" }, input, h("button", { class: "btn", type: "button", title: "Pick where the new folder goes", onclick: browse }, icon("folder", 16), "Browse..."));
+  return { input, row };
+}
+
 /// A "?" that explains on hover or focus, instead of text in the dialog.
 function helpTip(text: string) {
   return withTip(h("span", { class: "bp-help", tabindex: "0", role: "button", "aria-label": text }, icon("help", 15)), text);
@@ -514,12 +538,12 @@ function newFolderDialog(name: string) {
   P.open = P.palette = false;
   rerender();
   modal<void>((close) => {
-    const path = h("input", { class: "bp-input", type: "text", value: suggestFolder(name) });
+    const { input: path, row } = folderInput(suggestFolder(name));
     return h(
       "div",
       { class: "card", style: "width: 600px" },
       h("h2", { class: "row gap-xs" }, `Open ${name} in a new folder`, helpTip(FOLDER_HELP)),
-      h("div", { class: "bp-form" }, h("span", {}, "Folder"), path),
+      h("div", { class: "bp-form" }, h("span", {}, "Folder"), row),
       h(
         "div",
         { class: "actions end" },
@@ -551,8 +575,8 @@ function newBranchDialog(from?: string) {
   modal<void>((close) => {
     let where: "here" | "new" = "here";
     const make = h("button", { class: "btn primary" }, "Make branch") as HTMLButtonElement;
-    const path = h("input", { class: "bp-input", type: "text", "aria-label": "Folder" }) as HTMLInputElement;
     let pathTouched = false;
+    const { input: path, row: pathBox } = folderInput("", () => (pathTouched = true));
     path.addEventListener("input", () => (pathTouched = true));
     const field = nameField("", branchNames(), () => {
       if (!pathTouched) path.value = suggestFolder(field?.full() ?? "");
@@ -560,7 +584,7 @@ function newBranchDialog(from?: string) {
     });
     const starts = [...new Set([from, base, f?.branch].filter((b): b is string => !!b))];
     const fromSel = h("select", { class: "bp-input", "aria-label": "Branches off" }, ...starts.map((b) => h("option", { value: b }, b))) as HTMLSelectElement;
-    const pathRow = h("div", { class: "bp-form" }, h("span", {}, "Folder"), path);
+    const pathRow = h("div", { class: "bp-form" }, h("span", {}, "Folder"), pathBox);
     const cards = h("div", { class: "bp-cards" });
     const draw = () => {
       const card = (id: typeof where, ic: string, title: string) =>
@@ -912,6 +936,24 @@ function iconTip(x: Item, kind: string, merged: boolean, empty: boolean): string
     .join("\n");
 }
 
+/// Marks the row under the mouse with `.mouse`, so it stays highlighted through redraws (see
+/// `P.mouse`).
+function mouseOn(key: string) {
+  return {
+    onmouseenter: (e: MouseEvent) => {
+      P.mouse = key;
+      for (const el of document.querySelectorAll(".bp-list .mouse")) el.classList.remove("mouse");
+      (e.currentTarget as HTMLElement).classList.add("mouse");
+    },
+    onmouseleave: (e: MouseEvent) => {
+      if (P.mouse === key) P.mouse = null;
+      (e.currentTarget as HTMLElement).classList.remove("mouse");
+    },
+  };
+}
+
+const mouseClass = (key: string) => (P.mouse === key ? "mouse" : "");
+
 function item(x: Item, n: number) {
   const f = x.f;
   const b = x.b;
@@ -920,10 +962,12 @@ function item(x: Item, n: number) {
   const kind = f?.main ? "home" : base ? "trunk" : f && !f.branch ? "commit" : "branch";
   const merged = !!b?.merged && !base && !f?.main;
   const empty = merged && !!b?.empty;
+  const key = f ? `folder:${f.root}` : `branch:${x.name}`;
   return h(
     "div",
     {
-      class: `bp-item ${f?.here ? "cur" : ""} ${f?.main ? "home" : ""} ${n === P.hi ? "hi" : ""}`,
+      class: `bp-item ${f?.here ? "cur" : ""} ${f?.main ? "home" : ""} ${n === P.hi ? "hi" : ""} ${mouseClass(key)}`,
+      ...mouseOn(key),
       onclick: () => (f ? goTo(f) : switchHere(x.name)),
       oncontextmenu: (e: MouseEvent) => (f ? folderMenu(e, f) : b && branchMenu(e, b)),
     },
@@ -982,7 +1026,7 @@ function item(x: Item, n: number) {
 function deletedItem(d: DeletedBranch) {
   return h(
     "div",
-    { class: "bp-row" },
+    { class: `bp-row ${mouseClass(`deleted:${d.name}`)}`, ...mouseOn(`deleted:${d.name}`) },
     h("span", { class: "bp-faint", title: "A deleted branch: a copy was kept, so it can come back" }, icon("trash", 15)),
     h(
       "div",

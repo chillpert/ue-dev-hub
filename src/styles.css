@@ -2935,15 +2935,15 @@ textarea.invalid {
 .bp-sec { position: sticky; top: 0; z-index: 1; background: #151922; display: flex; align-items: baseline; gap: 8px; padding: 10px 8px 4px; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--faint); font-weight: 600; }
 .bp-why { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--muted); }
 .bp-row { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 7px 8px; border-radius: 8px; cursor: pointer; }
-.bp-row:hover, .bp-row.hi { background: var(--nav-on); }
+.bp-row:hover, .bp-row.mouse, .bp-row.hi { background: var(--nav-on); }
 .bp-row.cur { background: #1a2235; }
 .bp-t { display: flex; gap: 6px; align-items: center; min-width: 0; }
 .bp-s { color: var(--muted); font-size: 12px; display: flex; gap: 8px; align-items: center; min-width: 0; }
 .bp-r { display: flex; gap: 6px; align-items: center; color: var(--muted); font-size: 12px; white-space: nowrap; }
 .bp-meta { align-items: flex-end; }
 .bp-acts { display: none; gap: 4px; }
-.bp-row:hover .bp-acts, .bp-row.hi .bp-acts { display: flex; }
-.bp-row:hover .bp-meta, .bp-row.hi .bp-meta { display: none; }
+.bp-row:hover .bp-acts, .bp-row.mouse .bp-acts, .bp-row.hi .bp-acts { display: flex; }
+.bp-row:hover .bp-meta, .bp-row.mouse .bp-meta, .bp-row.hi .bp-meta { display: none; }
 .bp-folder-ico { color: var(--link); display: inline-flex; }
 .bp-faint { color: var(--faint); display: inline-flex; }
 .bp-tag { font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--neutral-pill); color: var(--text-2); white-space: nowrap; }
@@ -2969,6 +2969,7 @@ textarea.invalid {
 .bp-help { position: relative; display: inline-flex; color: var(--muted); cursor: help; border-radius: 50%; }
 .bp-help:hover, .bp-help:focus-visible { color: var(--text); outline: none; }
 .bp-form[hidden] { display: none; }
+.bp-form .row > .bp-input { min-width: 0; }
 
 /* A commit the server doesn't have yet, on the Launch screen's Your commits. */
 .branch-unpushed { font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--warn-pill); color: var(--warn-pill-text); white-space: nowrap; }
@@ -2983,10 +2984,11 @@ textarea.invalid {
 /* The main folder gets a blue bar; the folder you're in a blue fill; the row the keys or mouse
    are on a gray one (bluer where it's on your folder). The keys start on your folder. */
 .bp-item { background: var(--bp-row, transparent); }
-/* While the arrow keys choose (.keys), the row under a resting mouse stays plain. */
-.bp-list:not(.keys) .bp-item:hover, .bp-item.hi { --bp-row: #252c3d; }
+/* While the arrow keys choose (.keys), the row under a resting mouse stays plain. .mouse is the
+   row under the mouse kept through redraws, which make the rows anew (see P.mouse). */
+.bp-list:not(.keys) .bp-item:hover, .bp-list:not(.keys) .bp-item.mouse, .bp-item.hi { --bp-row: #252c3d; }
 .bp-item.cur { --bp-row: #1c2744; }
-.bp-list:not(.keys) .bp-item.cur:hover, .bp-item.cur.hi { --bp-row: #24335c; }
+.bp-list:not(.keys) .bp-item.cur:hover, .bp-list:not(.keys) .bp-item.cur.mouse, .bp-item.cur.hi { --bp-row: #24335c; }
 .bp-item.home::before { content: ""; position: absolute; left: 0; top: 7px; bottom: 7px; width: 3px; border-radius: 2px; background: var(--accent-line); }
 .bp-ic { position: relative; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
 .bp-ic.home { color: var(--link); }
@@ -3011,7 +3013,7 @@ textarea.invalid {
 .bp-meta2 { display: flex; gap: 8px; justify-content: flex-end; align-items: center; color: var(--muted); font-size: 12px; white-space: nowrap; }
 .bp-ago { min-width: 3ch; text-align: right; }
 .bp-acts2 { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); display: none; gap: 4px; padding-left: 12px; background: var(--bp-row); }
-.bp-list:not(.keys) .bp-item:hover .bp-acts2, .bp-item.hi .bp-acts2 { display: flex; }
+.bp-list:not(.keys) .bp-item:hover .bp-acts2, .bp-list:not(.keys) .bp-item.mouse .bp-acts2, .bp-item.hi .bp-acts2 { display: flex; }
 .bp-grp { display: flex; align-items: center; gap: 8px; padding: 12px 8px 4px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--faint); font-weight: 600; }
 .bp-grp-line { flex: 1; height: 1px; background: var(--border-soft); }
 
