@@ -1,9 +1,10 @@
 // Package the game: a form with a live plan, then the running view.
+import { open } from "@tauri-apps/plugin-dialog";
 import { api, type PackageInfo } from "../api";
 import { jobView, startJob } from "../job";
 import { busy, busyLabel, current, rerender, store } from "../store";
 import { onEditorChange } from "./launch";
-import { errorText, h, icon, plural } from "../ui";
+import { errorText, h, icon, plural, toast } from "../ui";
 import { go, openSettings } from "../nav";
 import { nextcloudConnected } from "../nextcloud";
 import { bakeMapPicker, changedMaps } from "./bake-maps";
@@ -284,6 +285,26 @@ function optionsSection() {
   );
 }
 
+/// Asks for this person's own builds folder, like a network share, and keeps it for the project.
+async function pickBuildsDir() {
+  const dir = await open({ directory: true, title: "Pick the folder for this project's builds (another drive or a network share works too)", defaultPath: form.info?.buildsDir });
+  if (typeof dir === "string") await setBuildsDir(dir);
+}
+
+async function setBuildsDir(dir: string | null) {
+  try {
+    const now = await api.setBuildsDir(dir);
+    if (form.info) {
+      form.info.buildsDir = now;
+      form.info.buildsDirCustom = dir !== null;
+    }
+    toast(dir ? `Builds now go to ${now}` : "Builds go to the project's folder again");
+  } catch (e) {
+    toast(errorText(e), "error");
+  }
+  rerender();
+}
+
 function planAside() {
   const info = form.info!;
   return h(
@@ -295,7 +316,18 @@ function planAside() {
       { class: "plan" },
       ...plan().map((s, i) => h("li", {}, h("span", { class: "step-icon pending" }, String(i + 1)), h("span", { class: "col" }, h("span", { class: "strong" }, s.title), h("span", { class: "muted small" }, s.note)))),
     ),
-    h("div", { class: "col gap-xs" }, h("span", { class: "muted small" }, "Saved to"), h("span", { class: "mono small break" }, `${info.buildsDir.split(/[\\/]/).pop()}/${folderName()}`)),
+    h(
+      "div",
+      { class: "col gap-xs" },
+      h(
+        "div",
+        { class: "row gap-s" },
+        h("span", { class: "muted small grow" }, info.buildsDirCustom ? "Saved to your own folder" : "Saved to"),
+        h("button", { class: "link-btn small", title: "Pick another folder for this project's builds, like another drive or a network share", disabled: busy(), onclick: pickBuildsDir }, "Change..."),
+        info.buildsDirCustom && h("button", { class: "link-btn small", title: "Save builds in the project's folder again", disabled: busy(), onclick: () => setBuildsDir(null) }, "Reset"),
+      ),
+      h("span", { class: "mono small break", title: info.buildsDir }, info.buildsDirCustom ? `${info.buildsDir.replace(/[\\/]+$/, "")}${info.buildsDir.includes("\\") ? "\\" : "/"}${folderName()}` : `${info.buildsDir.split(/[\\/]/).pop()}/${folderName()}`),
+    ),
     !form.forPlayers && h("p", { class: "banner warn small" }, "Internal build: don't publish it anywhere."),
     h(
       "button",

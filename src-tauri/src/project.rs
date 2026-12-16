@@ -24,6 +24,8 @@ pub struct Project {
     pub config_git_problem: Option<String>,
     /// How the project is versioned. Tests may swap in a fake.
     pub(crate) vcs: &'static dyn Vcs,
+    /// This person's own builds folder (`Prefs::builds_dir`), used instead of the team's.
+    pub builds_override: Option<PathBuf>,
 }
 
 #[derive(Serialize, Clone)]
@@ -37,6 +39,8 @@ pub struct ProjectInfo {
     pub base_branch: String,
     pub has_config: bool,
     pub color: Option<String>,
+    /// `project.image` as a data: URL, shown instead of the letter tile.
+    pub image: Option<String>,
     pub links: Vec<config::Link>,
     pub tools: Vec<String>,
     pub default_widgets: Vec<String>,
@@ -156,7 +160,7 @@ impl Project {
             ));
         }
 
-        Ok(Project {
+        let mut p = Project {
             root: root.to_path_buf(),
             name,
             uproject,
@@ -168,7 +172,57 @@ impl Project {
             config_git_problem: loaded.git_problem,
             vcs,
             main_root,
-        })
+            builds_override: None,
+        };
+        if let Err(e) = p.image() {
+            p.config_issues.push(config::Issue::warn(e));
+        }
+        Ok(p)
+    }
+
+    /// `project.image` as a data: URL the page can show, None when there's none, or why it
+    /// can't be shown.
+    pub fn image(&self) -> Result<Option<String>, String> {
+        let Some(rel) = self.config.project.image.as_deref() else {
+            return Ok(None);
+        };
+        let path = self.root.join(rel);
+        let ext = path
+            .extension()
+            .map(|e| e.to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_default();
+        let mime = match ext.as_str() {
+            "png" => "image/png",
+            "jpg" | "jpeg" => "image/jpeg",
+            "webp" => "image/webp",
+            "gif" => "image/gif",
+            "svg" => "image/svg+xml",
+            "ico" => "image/x-icon",
+            _ => {
+                return Err(format!(
+                    "project.image = '{rel}' isn't a PNG, JPG, WebP, GIF, SVG or ICO file. The letter tile shows instead."
+                ));
+            }
+        };
+        let size = std::fs::metadata(&path)
+            .map_err(|_| {
+                format!(
+                    "project.image = '{rel}' isn't in the project. The letter tile shows instead."
+                )
+            })?
+            .len();
+        if size > 1 << 20 {
+            return Err(format!(
+                "project.image = '{rel}' is bigger than 1 MB. Use a smaller picture; the letter tile shows instead."
+            ));
+        }
+        let bytes = std::fs::read(&path)
+            .map_err(|e| format!("Couldn't read project.image = '{rel}': {e}"))?;
+        use base64::Engine;
+        Ok(Some(format!(
+            "data:{mime};base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(bytes)
+        )))
     }
 
     pub fn display_name(&self) -> String {
@@ -223,6 +277,7 @@ impl Project {
             base_branch: self.default_branch(),
             has_config: self.has_config,
             color: c.project.color.clone(),
+            image: self.image().ok().flatten(),
             links: c.links.clone(),
             tools: self.tools(),
             default_widgets: c.home.widgets.clone().unwrap_or_else(|| {
@@ -272,8 +327,12 @@ impl Project {
         self.root.join("Saved").join("Logs")
     }
 
+    /// Where builds go: this person's own folder if they picked one, else the team's
+    /// `package.output_dir` inside the project.
     pub fn builds_dir(&self) -> PathBuf {
-        self.root.join(&self.config.package.output_dir)
+        self.builds_override
+            .clone()
+            .unwrap_or_else(|| self.root.join(&self.config.package.output_dir))
     }
 }
 

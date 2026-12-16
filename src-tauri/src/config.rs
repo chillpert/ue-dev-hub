@@ -86,6 +86,9 @@ pub struct ProjectSection {
     pub git_hooks_path: Option<String>,
     /// The letter tile's color in the project swapper, like "#3a68e8".
     pub color: Option<String>,
+    /// A picture shown instead of the letter tile, like a logo with a transparent background.
+    /// A path inside the project to a PNG, JPG, WebP, GIF, SVG or ICO file of up to 1 MB.
+    pub image: Option<String>,
     /// The types of branch offered when making one, like "feat" for feat/my-work, each a word
     /// or `{ name, about }` with a line on when to use it. Empty: any name, no types shown.
     pub branch_prefixes: Vec<BranchType>,
@@ -409,7 +412,7 @@ pub struct Issue {
 }
 
 impl Issue {
-    fn warn(message: impl Into<String>) -> Self {
+    pub fn warn(message: impl Into<String>) -> Self {
         Self {
             level: Level::Warning,
             message: message.into(),
@@ -751,6 +754,7 @@ fn validate(mut c: Config, issues: &mut Vec<Issue>, git_problem: &mut Option<Str
     };
     paths("project.git_hooks_path", &mut c.project.git_hooks_path);
     paths("package.wwise_project", &mut c.package.wwise_project);
+    paths("project.image", &mut c.project.image);
 
     c.package.maps.retain(|m| {
         let ok = crate::maps::is_map_name(m);
@@ -1041,6 +1045,8 @@ base_branch = "{base_branch}"
 # engine_version = "5.8"
 # git_hooks_path = "Hooks"
 # color = "#3a68e8"
+# A picture shown instead of the letter tile, like a logo with a transparent background.
+# image = "Branding/Logo.png"
 # The types of branch offered when making one, like feat/my-work, each a word or a name with a
 # line on when to use it (shown on hover). Leave out for any name.
 # branch_prefixes = [{{ name = "feat", about = "A new feature or a change to one" }}, {{ name = "fix", about = "Repairs a bug" }}, "wip"]

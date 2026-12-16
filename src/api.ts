@@ -20,6 +20,8 @@ export interface ProjectInfo {
   baseBranch: string;
   hasConfig: boolean;
   color: string | null;
+  /** `project.image` as a data: URL, shown instead of the letter tile. */
+  image: string | null;
   links: Link[];
   tools: string[];
   defaultWidgets: string[];
@@ -58,6 +60,8 @@ export interface ProjectEntry {
   root: string;
   displayName: string;
   color: string | null;
+  /** `project.image` as a data: URL. */
+  image: string | null;
   branch: string | null;
   engineVersion: string | null;
   missing: boolean;
@@ -310,6 +314,8 @@ export interface PackageInfo {
   wwiseUnsupported: string | null;
   editorRunning: boolean;
   buildsDir: string;
+  /** The builds folder is one this person picked, not the project's. */
+  buildsDirCustom: boolean;
   /** What build folder names end in, like "Win64". */
   buildPlatform: string;
   /** "Development", "Test" and "Shipping". */
@@ -608,6 +614,8 @@ export const api = {
   restoreBranch: (id: string) => invoke<string>("restore_branch", { id }),
   getPrefs: () => invoke<Prefs>("get_prefs"),
   setBuildSort: (sort: BuildSort) => invoke<void>("set_build_sort", { sort }),
+  /** This person's own builds folder for the project; null goes back to the project's. */
+  setBuildsDir: (path: string | null) => invoke<string>("set_builds_dir", { path }),
   setWidgets: (widgets: string[] | null) => invoke<void>("set_widgets", { widgets }),
   setHidden: (hidden: string[]) => invoke<void>("set_hidden", { hidden }),
   setSidebarOrder: (order: string[] | null) => invoke<void>("set_sidebar_order", { order }),

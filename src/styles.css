@@ -358,6 +358,15 @@ a:hover {
   font-size: 13px;
 }
 
+.project-tile.has-image {
+  overflow: hidden;
+}
+.project-tile.has-image img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
 .swapper-menu {
   position: absolute;
   z-index: 20;

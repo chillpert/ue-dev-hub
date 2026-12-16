@@ -41,10 +41,11 @@ use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_opener::OpenerExt;
 
 fn current_project(app: &AppHandle) -> Result<Project, String> {
-    let root = settings::load(app)
-        .selected
-        .ok_or("No project selected yet.")?;
-    Project::load(&root)
+    let s = settings::load(app);
+    let root = s.selected.as_ref().ok_or("No project selected yet.")?;
+    let mut p = Project::load(root)?;
+    p.builds_override = s.prefs(&p.main_root).builds_dir;
+    Ok(p)
 }
 
 fn current_engine(app: &AppHandle, project: &Project) -> Result<engine::Engine, String> {
@@ -73,6 +74,8 @@ struct ProjectEntry {
     root: PathBuf,
     display_name: String,
     color: Option<String>,
+    /// `project.image` as a data: URL.
+    image: Option<String>,
     branch: Option<String>,
     engine_version: Option<String>,
     /// The folder or its .uproject is gone.
@@ -123,6 +126,7 @@ async fn list_projects(app: AppHandle) -> Result<Vec<ProjectEntry>, String> {
                         root: root.clone(),
                         display_name: p.display_name(),
                         color: p.config.project.color.clone(),
+                        image: p.image().ok().flatten(),
                         // The branch of the copy that's open, for the open project.
                         branch: open.unwrap_or(&p).current_branch(),
                         engine_version: Some(p.engine_version.clone()),
@@ -136,6 +140,7 @@ async fn list_projects(app: AppHandle) -> Result<Vec<ProjectEntry>, String> {
                             .map(|n| n.to_string_lossy().to_string())
                             .unwrap_or_default(),
                         color: None,
+                        image: None,
                         branch: None,
                         engine_version: None,
                         missing: true,
@@ -1149,6 +1154,8 @@ struct PackageInfo {
     wwise_unsupported: Option<&'static str>,
     editor_running: bool,
     builds_dir: PathBuf,
+    /// The builds folder is one this person picked, not the project's.
+    builds_dir_custom: bool,
     /// What build folder names end in, like "Win64".
     build_platform: &'static str,
     /// "Development", "Test" and "Shipping".
@@ -1222,6 +1229,7 @@ async fn package_info(app: AppHandle) -> Result<PackageInfo, String> {
             wwise_unsupported: wwise::UNSUPPORTED,
             editor_running: proc::editor_running_for(&p.uproject),
             builds_dir: p.builds_dir(),
+            builds_dir_custom: p.builds_override.is_some(),
             build_platform: engine::platform(),
             build_types: testmap::BUILD_TYPES.iter().map(|t| t.to_string()).collect(),
             source_build: current_engine(&app, &p).is_ok_and(|e| e.is_source_build()),
@@ -1551,6 +1559,33 @@ async fn set_build_sort(app: AppHandle, sort: String) -> Result<(), String> {
             .contains(&sort.as_str())
             .then_some(sort);
         settings::update(&app, |s| s.prefs_mut(&p.main_root).build_sort = sort)
+    })
+    .await
+}
+
+/// Picks this person's own builds folder for the project, or goes back to the project's with
+/// None. The folder may be anywhere, also on another computer; it's made if it's missing.
+#[tauri::command]
+async fn set_builds_dir(app: AppHandle, path: Option<PathBuf>) -> Result<PathBuf, String> {
+    blocking(move || {
+        let p = current_project(&app)?;
+        let path = path.filter(|d| !d.as_os_str().is_empty());
+        if let Some(dir) = &path {
+            if !dir.is_absolute() {
+                return Err("Pick a whole path, like D:\\Builds or \\\\nas\\builds.".into());
+            }
+            std::fs::create_dir_all(dir)
+                .map_err(|e| format!("Couldn't use {}: {e}", dir.display()))?;
+            // Packaging writes there, so check that this person may, before the hour-long build.
+            let probe = dir.join(format!(".ue-dev-hub-{}", std::process::id()));
+            std::fs::write(&probe, b"")
+                .map_err(|e| format!("Can't write to {}: {e}", dir.display()))?;
+            let _ = std::fs::remove_file(&probe);
+        }
+        settings::update(&app, |s| {
+            s.prefs_mut(&p.main_root).builds_dir = path.clone()
+        })?;
+        Ok(current_project(&app)?.builds_dir())
     })
     .await
 }
@@ -2421,6 +2456,7 @@ pub fn run() {
             restore_branch,
             get_prefs,
             set_build_sort,
+            set_builds_dir,
             set_widgets,
             set_app_choice,
             get_auto_launch,

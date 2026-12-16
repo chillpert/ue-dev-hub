@@ -72,6 +72,9 @@ pub struct Prefs {
     /// heading). Entries not in it go at the end. When not set, the team's order
     /// from ue-dev-hub.toml, else the built-in one.
     pub sidebar: Option<Vec<String>>,
+    /// Where builds are packaged and downloaded to, instead of the project's `package.output_dir`.
+    /// Any folder: another drive, a mapped network drive, or a share like \\nas\builds.
+    pub builds_dir: Option<PathBuf>,
 }
 
 pub fn key(root: &Path) -> String {

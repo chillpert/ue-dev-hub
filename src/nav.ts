@@ -157,6 +157,15 @@ function tileColor(color: string | null, name: string) {
   return color ?? `hsl(${hue(name)} 62% 50%)`;
 }
 
+/// The project's picture from `project.image`, or its first letter on its color. A picture sits
+/// on the project's color only when the team set one, so a logo with a transparent background
+/// shows as it is.
+function projectTile(e: { image: string | null; color: string | null; displayName: string }, small: boolean, missing = false) {
+  const cls = `project-tile${small ? " small" : ""}`;
+  if (e.image && !missing) return h("span", { class: `${cls} has-image`, style: e.color ? `background: ${e.color}` : "" }, h("img", { src: e.image, alt: "" }));
+  return h("span", { class: cls, style: `background: ${missing ? "#3a4252" : tileColor(e.color, e.displayName)}` }, e.displayName[0]?.toUpperCase() ?? "?");
+}
+
 function swapper() {
   const p = store.project!;
   const collapsed = store.sidebarCollapsed;
@@ -176,7 +185,7 @@ function swapper() {
         }
       },
     },
-    h("span", { class: "project-tile", style: `background: ${tileColor(p.color, p.displayName)}` }, p.displayName[0]?.toUpperCase() ?? "?"),
+    projectTile(p, false),
     !collapsed &&
       h(
         "span",
@@ -208,7 +217,7 @@ function swapper() {
                 rerender();
               },
             },
-            h("span", { class: "project-tile small", style: `background: ${e.missing ? "#3a4252" : tileColor(e.color, e.displayName)}` }, e.displayName[0]?.toUpperCase() ?? "?"),
+            projectTile(e, true, e.missing),
             h(
               "span",
               { class: "col grow min0" },

@@ -103,6 +103,8 @@ min_hub_version = "0.2.0"     # older hubs warn that they need to update
 display_name = "Starfall"
 base_branch = "main"               # default: origin's default branch
 engine_version = "5.8"             # default: the .uproject's EngineAssociation; or a source build's {GUID}
+color = "#3a68e8"                  # the letter tile's color in the project list
+image = "Branding/Logo.png"        # shown instead of the letter tile: PNG, JPG, WebP, GIF, SVG or ICO, up to 1 MB
 
 [git]
 update = "merge"                   # or "rebase", which needs a force push
@@ -124,6 +126,8 @@ order = ["launch", "addon:git:git", "sep", "package", "builds", "sep:Team", "add
 
 [package]
 lighting_quality = "Medium"
+output_dir = "Builds"              # inside the project; each person can pick their own folder (another
+                                   # drive, a network share) under "Saved to" on the Package page
 maps = ["/Game/Maps/Menu", "/Game/Maps/Level_P"]  # default: +MapsToCook= in Config/DefaultGame.ini
 wwise_project = "Audio/Starfall.wproj"  # default: <Name>_WwiseProject/<Name>_WwiseProject.wproj
 soundbanks = true                  # whether "Generate soundbanks" starts ticked
