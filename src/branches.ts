@@ -197,8 +197,8 @@ export function workLog(level: string, text: string): boolean {
 
 interface Work<T> {
   title: string;
-  /// What it does first, until the backend says more.
-  first: string;
+  /// What it does first, until the backend says more. Left out where the title says enough.
+  first?: string;
   run: () => Promise<T>;
   done: (result: T) => string;
   /// It may be stopped: the backend takes back what it did, or stops before changing anything.
@@ -214,7 +214,7 @@ async function work<T>(w: Work<T>): Promise<T | null> {
   P.open = P.palette = false;
   rerender();
   let close: () => void = () => {};
-  const step = h("span", { class: "muted small grow min0 ellipsis" }, w.first);
+  const step = h("span", { class: "muted small grow min0 ellipsis" }, w.first ?? "");
   const pct = h("span", { class: "muted small" });
   const fill = h("div");
   const bar = h("div", { class: "progress indeterminate", role: "progressbar", "aria-label": w.title }, fill);
@@ -592,7 +592,7 @@ function newBranchDialog(from?: string) {
         if (!folder) return toast("Pick a folder.", "error");
         folderWork(n, folder, () => api.createBranch(n, from, folder));
       } else {
-        work({ title: `Making ${n}`, first: "Making the branch", run: () => api.createBranch(n, from, null), done: () => `Made ${n} and switched to it` });
+        work({ title: `Making ${n}`, run: () => api.createBranch(n, from, null), done: () => `Made ${n} and switched to it` });
       }
     };
     make.onclick = submit;
