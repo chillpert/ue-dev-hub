@@ -95,7 +95,7 @@ async function loadRemote(force = false) {
     rerender();
     return;
   }
-  if (!force && b.remote && Date.now() - b.remoteAt < 60_000) return;
+  if (!force && (b.remoteLoading || (b.remote && Date.now() - b.remoteAt < 60_000))) return;
   b.remoteLoading = true;
   rerender();
   try {
@@ -719,11 +719,6 @@ function cloudLine() {
       {},
       `${b.remote.length} ${b.remote.length === 1 ? "build" : "builds"} on Nextcloud · ${b.remoteLoading ? "checking..." : `checked at ${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`}`,
     ),
-    h(
-      "button",
-      { class: b.remoteLoading ? "icon-btn mini spin-icon" : "icon-btn mini", disabled: b.remoteLoading, title: "Check Nextcloud again", "aria-label": "Check Nextcloud again", onclick: () => loadRemote(true) },
-      icon("refresh", 13),
-    ),
   );
 }
 
@@ -766,6 +761,15 @@ export function buildsScreen() {
       h(
         "div",
         { class: "row gap-s" },
+        // Where the Launch page keeps its Refresh: the builds here and the team's on Nextcloud.
+        canUpload &&
+          nextcloudConnected() &&
+          h(
+            "button",
+            { class: "btn", title: "Look for new builds here and on Nextcloud", disabled: b.remoteLoading, onclick: () => (loadRemote(true), loadBuilds()) },
+            b.remoteLoading ? h("span", { class: "spinner small" }) : icon("refresh", 16),
+            "Refresh",
+          ),
         info && h("button", { class: "btn", onclick: () => api.openPath(info.buildsDir).catch((e) => toast(errorText(e), "error")) }, icon("folder", 16), "Open the Builds folder"),
         canUpload &&
           nextcloudConnected() &&

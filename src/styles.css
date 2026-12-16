@@ -1901,18 +1901,6 @@ textarea.invalid {
 .builds-page .cloud-line {
   gap: 8px;
 }
-.builds-page .icon-btn.mini {
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
-}
-.builds-page .icon-btn.mini:disabled {
-  cursor: default;
-  opacity: 0.6;
-}
-.builds-page .spin-icon svg {
-  animation: spin 0.9s linear infinite;
-}
 .builds-page .sort-btn {
   gap: 6px;
   flex-shrink: 0;
@@ -2198,7 +2186,9 @@ textarea.invalid {
   /* The whole window: the list and the parameters both grow, so nothing sits empty. */
   .main.narrow > .builds-layout,
   .main.narrow:has(> .builds-layout) > .page-head,
-  .main.narrow:has(> .builds-layout) > .banner {
+  .main.narrow:has(> .builds-layout) > .banner,
+  .main.narrow:has(> .builds-layout) > .inline-hint,
+  .main.narrow:has(> .builds-layout) > .cloud-line {
     max-width: 1500px;
   }
   .builds-layout {
