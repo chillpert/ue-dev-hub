@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="/src/styles.css" />
+    <title>Launch card: making the Updates and Unreal Editor switches obvious</title>
+    <style>
+      html, body { height: auto; }
+      body { padding: 24px 28px 60px; max-width: 1400px; margin: 0 auto; }
+      h1.mock-title { font-size: 22px; margin: 0 0 6px; }
+      .mock-intro { color: var(--muted); font-size: 13.5px; line-height: 1.55; max-width: 920px; margin: 0 0 16px; }
+      .scenario { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 30px; color: var(--muted); font-size: 13px; }
+      .item { margin: 0 0 50px; }
+      .item h2 { font-size: 17px; margin: 0 0 4px; }
+      .item .why { color: var(--muted); font-size: 13px; line-height: 1.5; max-width: 920px; margin: 0 0 10px; }
+      .proscons { display: flex; gap: 36px; font-size: 12.5px; line-height: 1.55; color: var(--muted); margin: 0 0 14px; }
+      .proscons h3 { font-size: 11.5px; letter-spacing: 0.04em; text-transform: uppercase; margin: 0 0 2px; }
+      .proscons .pro h3 { color: var(--ok); }
+      .proscons .con h3 { color: #e8a25a; }
+      .proscons ul { margin: 0; padding-left: 18px; }
+      .card.launch { display: flex; flex-direction: column; gap: 22px; margin: 0; }
+      .frame.wide .card.launch { width: 1240px; max-width: none; }
+      .frame.normal .card.launch { width: 640px; }
+      .frame { overflow-x: auto; padding-bottom: 6px; }
+
+      /* Shared: a skipped row reads as skipped at a glance. */
+      .check-row.off .strong { color: var(--faint); }
+      .check-row.off .strong.strike { text-decoration: line-through; }
+
+      /* 2: the switch right after the step's name */
+      .checks.after-name .check-row { grid-template-columns: 22px auto 40px minmax(0, 1fr); }
+      .checks.after-name .check-row .strong { min-width: 110px; }
+
+      /* 3: Run / Skip, said in words, next to the name */
+      .checks.words .check-row { grid-template-columns: 22px 120px 118px minmax(0, 1fr); }
+      .runskip { display: inline-grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--border-strong); border-radius: 8px; overflow: hidden; height: 28px; }
+      .runskip button { border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 12.5px; cursor: pointer; padding: 0 10px; }
+      .runskip button + button { border-left: 1px solid var(--border-strong); }
+      .runskip button.on { background: var(--accent); color: #fff; }
+      .runskip button.on.skip { background: var(--surface-3); color: var(--text); }
+      .runskip button:not(.on):hover { color: var(--text); background: var(--surface-2); }
+
+      /* 4: the whole row is the switch */
+      .checks.rows .check-row { grid-template-columns: 22px 22px 120px minmax(0, 1fr); margin: 0 -10px; padding-left: 10px; padding-right: 10px; border-radius: 8px; }
+      .checks.rows .check-row.can { cursor: pointer; }
+      .checks.rows .check-row.can:hover { background: var(--surface-2); }
+      .checks.rows .check-row:first-child { padding-top: 10px; }
+      .rowbox { width: 18px; height: 18px; border-radius: 5px; border: 2px solid var(--border-strong); display: grid; place-items: center; color: #fff; }
+      .rowbox.on { background: var(--accent); border-color: var(--accent); }
+      .rowbox.fixed { background: transparent; border-color: transparent; color: var(--faint); }
+
+      /* 5: chips under the run button */
+      .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: -8px; }
+      .chips .lead { color: var(--muted); font-size: 12.5px; margin-right: 2px; }
+      .chip { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px 0 9px; border-radius: 999px; border: 1px solid var(--border-strong); background: transparent; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
+      .chip .box { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--border-strong); display: grid; place-items: center; }
+      .chip.on { background: var(--accent-soft); border-color: var(--accent); color: var(--text); }
+      .chip.on .box { background: var(--accent); border-color: var(--accent); color: #fff; }
+      .chip:not(.on) .label { text-decoration: line-through; }
+      .chip:hover { border-color: var(--accent); }
+
+      /* 6: a band you can't miss, the switch at the end says what it does */
+      .checks.band .check-row.can { background: var(--surface-2); margin: 0 -12px; padding-left: 12px; padding-right: 12px; border-radius: 8px; border-top-color: transparent; }
+      .checks.band .check-row.can + .check-row { border-top-color: transparent; }
+      .checks.band .check-row { grid-template-columns: 22px minmax(110px, 140px) minmax(0, 1fr) auto; }
+      .sw-label { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; user-select: none; font-size: 12.5px; color: var(--text-2); }
+      .sw-label .word { width: 50px; text-align: right; }
+      .checks.band .check-row { margin-top: 4px; }
+    </style>
+  </head>
+  <body>
+    <h1 class="mock-title">Launch card: making the two switches obvious</h1>
+    <p class="mock-intro">
+      Today the Updates and Unreal Editor rows have a switch at the far right of the card. In a full-screen window
+      that's a long way from the row's name, so it's easy to miss, and its tooltip ("Updates: runs") says nothing the
+      switch doesn't. Below, the same card with five other ways to show the choice. None of them has a tooltip.
+      Everything is clickable: flip the choices and watch the run button's name follow. Use "Window" to see each at
+      full-screen width and at a normal width.
+    </p>
+    <div class="scenario"><span>Window:</span><span id="width"></span><span style="margin-left:14px">Develop:</span><span id="behind"></span></div>
+    <div id="root"></div>
+
+    <script type="module">
+      import { h, icon } from "/src/ui.ts";
+
+      const S = { width: "wide", behind: true };
+      const ids = ["current", "after", "words", "rows", "chips", "band"];
+      const T = Object.fromEntries(ids.map((id) => [id, { update: true, launch: true }]));
+      const behind = () => (S.behind ? 4 : 0);
+
+      const launchIcon = () => icon("launch", 20, 'fill="currentColor" stroke="none"');
+      const stepIcon = (kind, text) =>
+        kind === "ok" ? h("span", { class: "step-icon done" }, icon("check", 13, 'stroke-width="3"'))
+        : kind === "warn" ? h("span", { class: "step-icon warn" }, text)
+        : kind === "skip" ? h("span", { class: "step-icon skipped" }, "–")
+        : h("span", { class: "step-icon pending" });
+
+      function runLabel(t) {
+        const upd = t.update && behind() > 0;
+        if (t.launch) return upd ? "Update & Launch" : "Launch";
+        return upd ? "Update & compile" : "Compile";
+      }
+
+      // The four steps, with what each says when it runs or is skipped.
+      function steps(t) {
+        const n = behind();
+        return [
+          { id: "setup", name: "Setup", ic: stepIcon("ok"), note: "All 8 checks pass" },
+          {
+            id: "update", name: "Updates", can: true,
+            ic: !t.update ? stepIcon("skip") : n ? stepIcon("warn", String(n)) : stepIcon("ok"),
+            note: !t.update ? (n ? `Skipped · you stay ${n} commits behind develop` : "Skipped") : n ? `${n} new commits on develop` : "Up to date with develop",
+            warn: !t.update && n > 0,
+          },
+          { id: "code", name: "Code", ic: stepIcon("ok"), note: "Compiled today 13:56" },
+          {
+            id: "launch", name: "Unreal Editor", can: true,
+            ic: !t.launch ? stepIcon("skip") : stepIcon(),
+            note: !t.launch ? "Skipped · stays closed" : "Opens when the rest is done",
+          },
+        ];
+      }
+      const on = (t, s) => (s.id === "update" ? t.update : t.launch);
+      const flip = (t, s) => { if (s.id === "update") t.update = !t.update; else t.launch = !t.launch; render(); };
+      const note = (s) => h("span", { class: `check-note ${s.warn ? "warn" : ""}` }, s.note);
+      const name = (t, s, strike = false) => h("span", { class: `strong ${strike ? "strike" : ""}` }, s.name);
+      const sw = (t, s) => h("input", { type: "checkbox", class: "switch", checked: on(t, s), "aria-label": `${s.name} in this run`, onchange: () => flip(t, s) });
+
+      function card(t, list, extra = null) {
+        return h(
+          "section",
+          { class: "card launch" },
+          h(
+            "div",
+            { class: "run-row" },
+            h("button", { class: "btn hero" }, launchIcon(), runLabel(t)),
+            h("div", { class: "ide-split" }, h("button", { class: "btn hero-2 ide-open" }, icon("code", 18), "Open in Rider"), h("button", { class: "btn hero-2 ide-pick" }, icon("chevronDown", 16))),
+          ),
+          extra,
+          list,
+        );
+      }
+
+      // 1: today
+      function current(t) {
+        return card(t, h("ol", { class: "checks one-line" }, ...steps(t).map((s) => h("li", { class: `check-row ${s.can && !on(t, s) ? "off" : ""}` }, s.ic, name(t, s), note(s), s.can ? sw(t, s) : h("span")))));
+      }
+
+      // 2: switch right after the name
+      function after(t) {
+        return card(t, h("ol", { class: "checks one-line after-name" }, ...steps(t).map((s) => h("li", { class: `check-row ${s.can && !on(t, s) ? "off" : ""}` }, s.ic, name(t, s), s.can ? sw(t, s) : h("span"), note(s)))));
+      }
+
+      // 3: Run / Skip in words
+      function words(t) {
+        const pick = (s) =>
+          h(
+            "span",
+            { class: "runskip", role: "group", "aria-label": `${s.name} in this run` },
+            h("button", { class: on(t, s) ? "on" : "", onclick: () => !on(t, s) && flip(t, s) }, "Run"),
+            h("button", { class: on(t, s) ? "" : "on skip", onclick: () => on(t, s) && flip(t, s) }, "Skip"),
+          );
+        return card(t, h("ol", { class: "checks one-line words" }, ...steps(t).map((s) => h("li", { class: `check-row ${s.can && !on(t, s) ? "off" : ""}` }, s.ic, name(t, s, s.can && !on(t, s)), s.can ? pick(s) : h("span"), note(s)))));
+      }
+
+      // 4: the row is the switch: a tick box at its start, click anywhere on it
+      function rows(t) {
+        const box = (s) =>
+          s.can
+            ? h("span", { class: `rowbox ${on(t, s) ? "on" : ""}`, role: "checkbox", "aria-checked": on(t, s) ? "true" : "false", "aria-label": `${s.name} in this run` }, on(t, s) && icon("check", 12, 'stroke-width="3.5"'))
+            : h("span", { class: "rowbox fixed", "aria-hidden": "true" }, icon("lock", 12));
+        return card(
+          t,
+          h("ol", { class: "checks one-line rows" }, ...steps(t).map((s) => h("li", { class: `check-row ${s.can ? "can" : ""} ${s.can && !on(t, s) ? "off" : ""}`, onclick: s.can ? () => flip(t, s) : null }, box(s), s.ic, name(t, s, s.can && !on(t, s)), note(s)))),
+        );
+      }
+
+      // 5: chips under the run button; the rows only report
+      function chips(t) {
+        const chip = (s, text) => h("button", { class: `chip ${on(t, s) ? "on" : ""}`, "aria-pressed": on(t, s) ? "true" : "false", onclick: () => flip(t, s) }, h("span", { class: "box" }, on(t, s) && icon("check", 10, 'stroke-width="3.5"')), h("span", { class: "label" }, text));
+        const ss = steps(t);
+        return card(
+          t,
+          h("ol", { class: "checks one-line" }, ...ss.map((s) => h("li", { class: `check-row ${s.can && !on(t, s) ? "off" : ""}` }, s.ic, name(t, s), note(s), h("span")))),
+          h("div", { class: "chips" }, h("span", { class: "lead" }, "This run:"), chip(ss[1], "Get updates"), chip(ss[3], "Open Unreal Editor")),
+        );
+      }
+
+      // 6: a tinted band for the rows you can turn off, the switch says Runs / Skipped
+      function band(t) {
+        const labelled = (s) => h("label", { class: "sw-label" }, h("span", { class: "word" }, on(t, s) ? "Runs" : "Skipped"), sw(t, s));
+        return card(t, h("ol", { class: "checks one-line band" }, ...steps(t).map((s) => h("li", { class: `check-row ${s.can ? "can" : ""} ${s.can && !on(t, s) ? "off" : ""}` }, s.ic, name(t, s), note(s), s.can ? labelled(s) : h("span")))));
+      }
+
+      const ITEMS = [
+        ["current", "1. Today: a switch at the far right", "For comparison. At full-screen width the switch sits a long way from its row's name, with nothing between them but the note.", current,
+          ["Takes no room", "Lines up in one column"], ["Easy to miss on a wide window", "Nothing says what the switch does"]],
+        ["after", "2. The switch right after the name", "Same switch, moved next to the step's name, so name and switch are read together. The notes start after it.", after,
+          ["Smallest change from today", "Name and switch read as one, at any width"], ["Setup and Code get an empty gap where the switch would be", "Still a bare switch: on and off aren't said in words"]],
+        ["words", "3. Run / Skip, in words", "A small two-part control next to the name. The choice is said in words, so nobody has to guess what a switch means.", words,
+          ["Says exactly what it does", "Hard to miss, works at any width"], ["Busier than a switch", "Two more words on each of two rows"]],
+        ["rows", "4. The whole row is the switch", "A tick box at the start of each row; click anywhere on the row to turn the step on or off. The rows that always run have a faint lock instead.", rows,
+          ["The biggest target there is", "Reads like a to-do list: ticked steps run"], ["A second mark next to the status icon", "Clicking a row doing something may surprise"]],
+        ["chips", "5. Choices under the run button", "Two toggle chips right under the button they change: \"This run: Get updates, Open Unreal Editor\". The step list only reports.", chips,
+          ["Right next to the button whose name changes", "The list goes back to being read-only"], ["The choice and its row are apart", "One more line in the card"]],
+        ["band", "6. A band, and a switch that says Runs or Skipped", "The two rows you can turn off get a tinted band across the card, so the eye follows the row to its switch. The switch is labelled.", band,
+          ["Keeps today's layout and right edge", "The band shows which rows are a choice"], ["Still far from the name on a wide window", "The band adds weight to two rows"]],
+      ];
+
+      function seg(options, value, set) {
+        return h("div", { class: "segmented" }, ...options.map(([id, label]) => h("button", { class: `seg ${value === id ? "on" : ""}`, onclick: () => { set(id); render(); } }, label)));
+      }
+
+      function render() {
+        document.getElementById("width").replaceChildren(seg([["wide", "Full screen"], ["normal", "Normal"]], S.width, (v) => (S.width = v)));
+        document.getElementById("behind").replaceChildren(seg([["yes", "4 new commits"], ["no", "Up to date"]], S.behind ? "yes" : "no", (v) => (S.behind = v === "yes")));
+        document.getElementById("root").replaceChildren(
+          ...ITEMS.map(([id, title, why, draw, pros, cons]) =>
+            h(
+              "div",
+              { class: "item" },
+              h("h2", {}, title),
+              h("p", { class: "why" }, why),
+              h("div", { class: "proscons" }, h("div", { class: "pro" }, h("h3", {}, "Good"), h("ul", {}, ...pros.map((p) => h("li", {}, p)))), h("div", { class: "con" }, h("h3", {}, "Less good"), h("ul", {}, ...cons.map((c) => h("li", {}, c))))),
+              h("div", { class: `frame ${S.width}` }, draw(T[id])),
+            ),
+          ),
+        );
+      }
+      render();
+    </script>
+  </body>
+</html>
