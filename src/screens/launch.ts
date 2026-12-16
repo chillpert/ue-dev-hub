@@ -73,6 +73,15 @@ function chosenMode(): Mode {
   return launch.doLaunch ? "launch" : "compile";
 }
 
+/// Unreal Editor has this folder's project open (an editor on another folder doesn't count).
+/// Then nothing on this page may run: an update would change files under it, and a second
+/// editor can't open the same project.
+function editorOpen(): boolean {
+  return !!launch.status?.editorRunning;
+}
+
+const EDITOR_OPEN = "Close Unreal Editor to update, compile or launch again.";
+
 /// The run button's name: what the switches pick, said for what is actually there to get. With
 /// nothing new on the server it's just Launch (or Compile); the update still checks first.
 function runLabel() {
@@ -165,7 +174,7 @@ export function cancelCountdown() {
 /// fixing first, or something else is running. Called when the hub opens a project.
 export function startCountdown() {
   const dialogOpen = !!document.querySelector(".backdrop");
-  if (!store.autoLaunch || dialogOpen || launch.running || anythingRunning() || blockingCount() > 0 || store.screen !== "launch") return;
+  if (!store.autoLaunch || dialogOpen || launch.running || anythingRunning() || editorOpen() || blockingCount() > 0 || store.screen !== "launch") return;
   stopCountdown();
   countdown.left = AUTO_SECONDS;
   countdown.started = performance.now();
@@ -311,6 +320,14 @@ async function run(mode: Mode) {
     toast(`Wait for ${busyLabel()} to finish first.`, "error");
     return;
   }
+  // Asked now, not taken from the last check: it may have opened since.
+  if (await api.editorRunning().catch(() => false)) {
+    if (launch.status && !launch.status.editorRunning) launch.status.editorRunning = true;
+    toast(`Unreal Editor is open. ${EDITOR_OPEN}`, "error");
+    rerender();
+    return;
+  }
+  if (launch.running) return;
   const update = mode === "updateLaunch" || mode === "update";
   const openEditor = mode === "updateLaunch" || mode === "launch";
   try {
@@ -441,6 +458,8 @@ async function run(mode: Mode) {
       setStep("launch", "done", "Starting. Its window can take a few minutes.");
       editorWatch.seen = false;
       editorWatch.launched = true;
+      // Locked right away, not at the next check a few seconds later.
+      if (launch.status) launch.status.editorRunning = true;
     } catch (e) {
       setStep("launch", "failed");
       launch.problem = { title: "Unreal Editor didn't start", message: errorText(e) };
@@ -891,26 +910,34 @@ export function launchNow() {
 export function launchScreen() {
   const s = launch.status;
   const p = store.project!;
-  const sub = s
-    ? s.onBaseBranch
-      ? `${s.branch}`
-      : `${s.branch} · ${s.ahead === 0 ? `even with ${s.baseBranch}` : `${plural(s.ahead, "commit")} ahead of ${s.baseBranch}`}`
-    : p.branch ?? "";
-  const title = launch.running ? (launch.lastMode === "update" ? "Updating..." : launch.lastMode === "compile" ? "Compiling..." : "Getting ready...") : blockingCount() > 0 ? "Setup needs attention" : "Ready to launch";
+  const branch = s?.branch ?? p.branch ?? "";
+  // Like the Git page's header: the title, the branch in a pill, then a gray note.
+  // The same words as the Git page's note, so both pages say the same about the base branch.
+  const incoming = s ? Math.max(s.incomingTotal, s.incoming.length) : 0;
+  const note = !s || s.fetchError ? "" : incoming ? `${plural(incoming, "new change")} on ${s.baseBranch}` : `Up to date with ${s.baseBranch}`;
   const busy = launch.running || anythingRunning();
 
   const showLog = launch.running || !launchOutput.empty;
+  // Only the open log takes the column's free height; closed, your branch card has it.
+  const logOpen = showLog && launch.logOpen;
   return h(
     "main",
     { class: "main home-main" },
     h(
       "header",
-      { class: "page-head" },
-      h("div", { class: "col gap-xs" }, h("div", { class: "muted small" }, sub), h("h1", {}, title)),
+      { class: "page-head head-row" },
+      h(
+        "div",
+        { class: "row wrap head-title" },
+        // Just the page's name, like the Git page: the run button below says what state it's in.
+        h("h1", {}, "Launch"),
+        branch && h("span", { class: "head-branch", title: "The branch this folder is on" }, icon("branch", 16), h("span", { class: "mono" }, branch)),
+        note && h("span", { class: "muted small" }, note),
+      ),
       h(
         "div",
         { class: "row gap-s" },
-        h("button", { class: "btn", onclick: () => loadHome(true), disabled: launch.fetching }, icon("refresh", 16), launch.fetching ? "Checking..." : "Check for changes"),
+        h("button", { class: "btn", title: "Check the server for new changes", onclick: () => loadHome(true), disabled: launch.fetching }, launch.fetching ? h("span", { class: "spinner small" }) : icon("refresh", 16), "Refresh"),
       ),
     ),
     h(
@@ -921,7 +948,7 @@ export function launchScreen() {
         { class: "home-col" },
     h(
       "section",
-      { class: `card launch ${showLog ? "home-fill" : ""}`, "aria-label": "Launch" },
+      { class: `card launch ${logOpen ? "home-fill" : ""}`, "aria-label": "Launch" },
       countdown.left > 0
         ? [
             h(
@@ -954,15 +981,17 @@ export function launchScreen() {
             // While it runs, the way to stop it takes the run button's place.
             launch.running
               ? stopButton()
-              : h(
-                  "button",
-                  { class: "btn hero", onclick: () => run(chosenMode()), disabled: busy },
-                  icon("launch", 20, 'fill="currentColor" stroke="none"'),
-                  runLabel(),
-                ),
+              : editorOpen()
+                ? h("button", { class: "btn hero", disabled: true, title: EDITOR_OPEN }, icon("lock", 18), "Unreal Editor is open")
+                : h(
+                    "button",
+                    { class: "btn hero", onclick: () => run(chosenMode()), disabled: busy },
+                    icon("launch", 20, 'fill="currentColor" stroke="none"'),
+                    runLabel(),
+                  ),
             ideButton(busy),
           ),
-      !launch.running && anythingRunning() && h("p", { class: "muted small" }, `${busyLabel()} is running. Launch is available when it's done.`),
+      !launch.running && !editorOpen() && anythingRunning() && h("p", { class: "muted small" }, `${busyLabel()} is running. Launch is available when it's done.`),
       checklist(),
       // A plain toggle rather than <details>: the open log fills the card's free height and
       // scrolls inside it, which a <details> element's content can't be laid out to do.
@@ -987,7 +1016,7 @@ export function launchScreen() {
         ),
     ),
     launch.problem && problemCard(launch.problem),
-    branchCard(showLog || !!launch.problem),
+    branchCard(logOpen || !!launch.problem),
       ),
       h("div", { class: "home-col" }, incomingCard()),
     ),

@@ -297,6 +297,30 @@ a:hover {
   gap: 12px;
 }
 
+/* A header with the title, a pill and a note on one line, like the Git page's. */
+.page-head.head-row {
+  align-items: center;
+}
+.head-title {
+  gap: 12px;
+  min-width: 0;
+}
+.head-branch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 360px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--neutral-pill);
+  font-size: 13px;
+}
+.head-branch > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .split {
   display: flex;
   flex-wrap: wrap;
