@@ -18,6 +18,12 @@
         const REPOS = "C:/Users/chillpert/Repos/";
         const wt = (name, branch, extra = {}) => ({ root: WT + name, top: WT + name, branch, commit: "7783a17", main: false, name, claude: true, changed: 0, compiled: true, editor: false, ...extra });
         // Like Marmortal on 2026-12-04: the main folder, Claude's folders, one sibling folder.
+        // The team's commits on develop that this folder doesn't have yet; an update takes them.
+        const team = [
+          { hash: "5e1d2c3", author: "Alex", email: "alex@example.com", when: "20 minutes ago", subject: "Tune the Garcher's dash cooldown" },
+          { hash: "6f2e3d4", author: "Sam", email: "sam@example.com", when: "1 hour ago", subject: "Fix crypt door staying locked after a reload" },
+          { hash: "7a3f4e5", author: "Robin", email: "robin@example.com", when: "3 hours ago", subject: "Add footstep sounds for stone floors" },
+        ];
         const folders = [
           { root: MAIN, top: MAIN, branch: "feat/bp-migration", commit: "a899533", main: true, name: "Marmortal", claude: false, changed: 3, compiled: true, editor: false },
           wt("rungoyle-walk", "feat/rungoyle-walk", { changed: 38, editor: true }),
@@ -146,13 +152,26 @@
           deep_link_take: () => [],
           take_deep_links: () => [],
           nextcloud_status: () => ({ configured: false, connected: false }),
-          ide_choices: () => ({ ides: [], ide: null }),
+          ide_choices: () => ({ ides: [{ id: "rider", name: "Rider" }, { id: "vs", name: "Visual Studio" }], ide: "rider" }),
+          open_ide: ({ id }) => console.log("open_ide", id),
+          // The launch flow: the team's new commits come in with an update, then compile and open.
+          set_flow: () => null,
+          prepare_repo: () => wait(300),
+          check_updates: async () => {
+            await wait(700);
+            const f = folderAt(here);
+            return { branch: f.branch ?? "HEAD", defaultBranch: "develop", onDefaultBranch: f.branch === "develop", baseFromServer: false, commits: team.map((t) => ({ ...t })), myCommits: 4, hasLocalChanges: f.changed > 0, canPush: true, conflictingFiles: [], editorRunning: f.editor, serverHasMore: 0, repoBusy: null, strategy: "rebase", pushPolicy: "ask", blockedReason: null };
+          },
+          apply_update: async () => { await wait(1200); const n = team.length; team.length = 0; return { backup: "backup/feat-bp-migration", pushed: false, commits: n, warnings: [] }; },
+          build_project: async () => { await wait(2500); return { ok: true, skipped: false, errors: [], hint: null, logPath: null }; },
+          launch_editor: async () => { await wait(800); folderAt(here).editor = true; },
+          editor_started: () => null,
           editor_running: () => folderAt(here).editor,
           home_status: () => {
             const f = folderAt(here);
             const c = (hash, subject, when) => ({ hash, author: "Me", email: "me@example.com", when, subject });
             const mine = [c("04d9563", "Stop Groundgoyle reposition once it has a clear shot", "2 hours ago"), c("4c71bd6", "Move Groundgoyle reposition spot search", "5 hours ago"), c("a899533", "Rank Garcher wall jump above shooting", "6 hours ago"), c("9daeff5", "Ignore shadow rendering in agent visibility", "1 day ago")];
-            return { branch: f.branch ?? "HEAD", baseBranch: "develop", onBaseBranch: f.branch === "develop", ahead: 4, incoming: [], incomingTotal: 6, server: "ahead", unpushed: ["04d9563", "4c71bd6"], unpushedTotal: 2, serverOnly: 0, unsavedFiles: f.changed, changed: [], mine, lastCompile: "Yesterday, 11:26", lastCompileFailed: false, editorRunning: f.editor, fetchError: null };
+            return { branch: f.branch ?? "HEAD", baseBranch: "develop", onBaseBranch: f.branch === "develop", ahead: 4, incoming: team.map((t) => ({ ...t })), incomingTotal: team.length, server: "ahead", unpushed: ["04d9563", "4c71bd6"], unpushedTotal: 2, serverOnly: 0, unsavedFiles: f.changed, changed: [], mine, lastCompile: "Yesterday, 11:26", lastCompileFailed: false, editorRunning: f.editor, fetchError: null };
           },
           branch_picker: async ({ fetch }) => {
             await wait(fetch ? 600 : 150);

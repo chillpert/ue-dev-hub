@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="/src/styles.css" />
+    <title>Launch card: ways to choose what runs</title>
+    <style>
+      html, body { height: auto; }
+      body { padding: 24px 28px 60px; max-width: 1320px; margin: 0 auto; }
+      h1.mock-title { font-size: 22px; margin: 0 0 6px; }
+      .mock-intro { color: var(--muted); font-size: 13.5px; line-height: 1.55; max-width: 900px; margin: 0 0 16px; }
+      .scenario { display: flex; align-items: center; gap: 10px; margin: 0 0 30px; color: var(--muted); font-size: 13px; }
+      .item { margin: 0 0 46px; }
+      .item h2 { font-size: 17px; margin: 0 0 4px; }
+      .item .why { color: var(--muted); font-size: 13px; line-height: 1.5; max-width: 920px; margin: 0 0 14px; }
+      .pair { display: grid; grid-template-columns: minmax(0, 560px) minmax(0, 1fr); gap: 22px; align-items: start; }
+      .proscons { font-size: 12.5px; line-height: 1.55; color: var(--muted); }
+      .proscons h3 { font-size: 11.5px; letter-spacing: 0.04em; text-transform: uppercase; margin: 0 0 4px; }
+      .proscons .pro h3 { color: var(--ok); }
+      .proscons .con h3 { color: #e8a25a; }
+      .proscons ul { margin: 0 0 12px; padding-left: 18px; }
+      .card.launch { display: flex; flex-direction: column; gap: 16px; margin: 0; }
+      .last-run { color: var(--faint); font-size: 12px; margin-top: -6px; }
+
+      /* 2: three opt-out toggles */
+      .step-toggles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+      .step-toggle { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface-3); cursor: pointer; user-select: none; font-size: 14px; }
+      .step-toggle.off { background: transparent; border-style: dashed; color: var(--faint); }
+      .step-toggle.off .t-name { text-decoration: line-through; }
+      .step-toggle .t-sub { display: block; font-size: 11.5px; color: var(--muted); }
+      .step-toggle input { margin: 0; }
+      .run-row { display: flex; gap: 10px; }
+      .run-row .btn.hero { flex: 1; }
+      .run-row .ide-split { flex: 0 0 230px; }
+      .run-row .ide-split .btn { height: 60px; }
+      .ide-menu { position: static; align-self: flex-end; margin-top: -8px; min-width: 200px; animation: none; }
+      .warn-line { display: flex; gap: 8px; align-items: center; font-size: 12.5px; color: var(--warn-pill-text); }
+      .warn-line::before { content: "!"; flex: none; width: 16px; height: 16px; border-radius: 50%; background: var(--warn-pill); display: grid; place-items: center; font-weight: 700; font-size: 11px; }
+
+      /* 3: switches on the step rows */
+      .check-row.row-off .strong, .check-row.row-off .check-note { color: var(--faint); }
+      .check-row.row-off .strong { text-decoration: line-through; }
+      .check-row .fixed { color: var(--faint); font-size: 11.5px; width: 40px; text-align: center; }
+
+      /* 4: split button */
+      .split { display: flex; position: relative; flex-wrap: wrap; }
+      .split .btn.hero { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+      .split .btn.caret { flex: 0 0 52px; height: 60px; border-radius: 0 12px 12px 0; border: none; border-left: 1px solid rgba(255, 255, 255, 0.22); background: var(--accent); color: #fff; justify-content: center; padding: 0; }
+      .split .btn.caret:hover { background: var(--accent-hover); }
+      .split .menu { position: static; margin: 6px 0 0 auto; min-width: 300px; animation: none; }
+      .menu .ctx-item { display: flex; flex-direction: column; gap: 1px; white-space: normal; padding: 8px 12px; }
+      .menu .ctx-item .sub { color: var(--muted); font-size: 11.5px; }
+      .menu .ctx-item.def { color: var(--link); }
+      .kbd { font: 11px var(--mono); padding: 1px 5px; border: 1px solid var(--border-strong); border-radius: 4px; color: var(--muted); }
+
+      /* 5: segmented mode */
+      .segmented.wide { display: grid; grid-template-columns: repeat(3, 1fr); }
+      .segmented.wide .seg { height: 36px; }
+
+      /* 6: state-aware */
+      .hero-sub { display: block; font-size: 12px; font-weight: 400; opacity: 0.85; }
+      .btn.hero.two-line { flex-direction: row; height: 64px; }
+      .btn.hero.two-line > span { text-align: left; line-height: 1.2; }
+      .alt-links { display: flex; gap: 16px; font-size: 13px; }
+    </style>
+  </head>
+  <body>
+    <h1 class="mock-title">Launch card: ways to choose what runs</h1>
+    <p class="mock-intro">
+      Today the card has three run buttons (Update &amp; Launch, Launch without updating, Update &amp; compile) plus the
+      IDE. Each option below is the same card with another way of choosing. Everything is clickable: flip toggles,
+      open the menu, pick modes. Every option keeps the IDE button the way it works today: hidden when no IDE is found, a plain button with one, and a caret to pick another with several. Switch "IDEs found" at the top to see each case.
+    </p>
+    <div class="scenario"><span>Scenario:</span><span id="scenario"></span><span style="margin-left:14px">IDEs found:</span><span id="ides"></span></div>
+    <div id="root"></div>
+
+    <script type="module">
+      import { h, icon } from "/src/ui.ts";
+
+      const S = { scenario: "behind", ides: "two" };
+      const IDES = { two: ["Rider", "Visual Studio"], one: ["Rider"], none: [] };
+      const ideSt = { current: "Rider", menu: false };
+      const st = {
+        toggles: { update: true, compile: true, launch: true },
+        rows: { update: true, compile: true, launch: true },
+        menuOpen: true,
+        mode: "updateLaunch",
+      };
+      const incoming = () => (S.scenario === "behind" ? 4 : 0);
+      const editorOpen = () => S.scenario === "editor";
+
+      const launchIcon = (n = 20) => icon("launch", n, 'fill="currentColor" stroke="none"');
+      const stepIcon = (kind, text) =>
+        kind === "ok" ? h("span", { class: "step-icon done" }, icon("check", 13, 'stroke-width="3"'))
+        : kind === "warn" ? h("span", { class: "step-icon warn" }, text)
+        : kind === "skip" ? h("span", { class: "step-icon skipped" }, "–")
+        : h("span", { class: "step-icon pending" });
+
+      // What a set of steps is called, and what to warn about.
+      function label(t) {
+        const k = `${+t.update}${+t.compile}${+t.launch}`;
+        return { "111": "Update & Launch", "110": "Update & compile", "101": "Update & Launch", "100": "Update only", "011": "Launch", "010": "Compile", "001": "Launch", "000": "Nothing to run" }[k];
+      }
+      function warnings(t) {
+        const w = [];
+        if (!t.update && t.launch && incoming()) w.push(`You'll stay ${incoming()} commits behind develop.`);
+        if (!t.compile && t.launch) w.push("Code may be out of date: Unreal will offer to rebuild it itself.");
+        if (editorOpen() && t.update) w.push("Unreal Editor is open: it's closed first, after you confirm.");
+        return w.map((x) => h("div", { class: "warn-line" }, x));
+      }
+
+      function checklist(off = {}, extra = () => null) {
+        const inc = incoming();
+        const row = (id, title, ic, note) =>
+          h("li", { class: `check-row ${off[id] ? "row-off" : ""}` }, off[id] ? stepIcon("skip") : ic, h("span", { class: "strong" }, title), h("span", { class: "check-note" }, off[id] ? "Skipped this time" : note), extra(id) ?? h("span", {}));
+        return h(
+          "ol",
+          { class: "checks" },
+          row("setup", "Setup", stepIcon("ok"), "All 14 checks pass"),
+          row("update", "Updates", inc ? stepIcon("warn", String(inc)) : stepIcon("ok"), inc ? `${inc} new commits on develop` : "Up to date with develop"),
+          row("compile", "Code", stepIcon("ok"), inc ? "Compiled today 10:12 · will recompile after the update" : "Compiled today 10:12 · nothing to do"),
+          row("launch", "Unreal Editor", editorOpen() ? stepIcon("ok") : stepIcon(), editorOpen() ? "Running" : "Not running"),
+        );
+      }
+
+      // The IDE button, as today: none found, no button; one, a plain button; several, a caret picks.
+      function ide(low) {
+        const list = IDES[S.ides];
+        if (!list.length) return null;
+        const cur = list.includes(ideSt.current) ? ideSt.current : list[0];
+        const cls = `btn hero-2 ${low ? "action-low" : ""}`;
+        return h(
+          "div",
+          { class: "ide-split" },
+          h("button", { class: `${cls} ide-open` }, icon("code", 18), `Open in ${cur}`),
+          list.length > 1 && h("button", { class: `${cls} ide-pick`, title: "Pick another IDE", onclick: () => { ideSt.menu = !ideSt.menu; rerender(); } }, icon("chevronDown", 16)),
+        );
+      }
+      function ideMenu() {
+        const list = IDES[S.ides];
+        if (!ideSt.menu || list.length < 2) return null;
+        return h("div", { class: "ctx-menu ide-menu" }, ...list.map((n) => h("button", { class: "ctx-item", onclick: () => { ideSt.current = n; ideSt.menu = false; rerender(); } }, n === ideSt.current ? `${n} ✓` : n)));
+      }
+
+      const card = (...kids) => h("section", { class: "card launch" }, ...kids);
+      const rerender = () => render();
+
+      // ---------- 1. Now ----------
+      function now() {
+        return card(
+          h(
+            "div",
+            { class: "home-actions" },
+            h("button", { class: "btn hero" }, launchIcon(), "Update & Launch"),
+            h("button", { class: "btn hero-2" }, launchIcon(17), "Launch without updating"),
+            h("button", { class: "btn hero-2 action-low" }, icon("download", 17), "Update & compile"),
+            ide(true),
+          ),
+          ideMenu(),
+          checklist(),
+        );
+      }
+
+      // ---------- 2. Three opt-out toggles + Run ----------
+      function toggles() {
+        const t = st.toggles;
+        const tile = (id, name, sub) =>
+          h(
+            "label",
+            { class: `step-toggle ${t[id] ? "" : "off"}` },
+            h("input", { type: "checkbox", checked: t[id], onchange: (e) => { t[id] = e.target.checked; rerender(); } }),
+            h("span", {}, h("span", { class: "t-name strong" }, name), h("span", { class: "t-sub" }, sub)),
+          );
+        const none = !t.update && !t.compile && !t.launch;
+        return card(
+          h("div", { class: "step-toggles" }, tile("update", "Update", incoming() ? `${incoming()} new commits` : "Up to date"), tile("compile", "Compile", "When needed"), tile("launch", "Launch", "Unreal Editor")),
+          h("div", { class: "run-row" }, h("button", { class: "btn hero", disabled: none }, launchIcon(), label(t)), ide()),
+          ideMenu(),
+          ...warnings(t),
+          checklist({ update: !t.update, compile: !t.compile, launch: !t.launch }),
+        );
+      }
+
+      // ---------- 3. Switches on the step list itself ----------
+      function rows() {
+        const t = st.rows;
+        const sw = (id) => h("input", { type: "checkbox", class: "switch", checked: t[id], title: t[id] ? "Runs" : "Skipped", onchange: (e) => { t[id] = e.target.checked; rerender(); } });
+        const none = !t.update && !t.compile && !t.launch;
+        return card(
+          h("div", { class: "run-row" }, h("button", { class: "btn hero", disabled: none }, launchIcon(), label(t)), ide()),
+          ideMenu(),
+          ...warnings(t),
+          checklist({ update: !t.update, compile: !t.compile, launch: !t.launch }, (id) => (id === "setup" ? h("span", { class: "fixed" }, "always") : sw(id))),
+        );
+      }
+
+      // ---------- 4. Split button ----------
+      function split() {
+        const item = (title, sub, def) => h("button", { class: `ctx-item ${def ? "def" : ""}`, onclick: () => { st.menuOpen = false; rerender(); } }, h("span", {}, title), h("span", { class: "sub" }, sub));
+        return card(
+          h(
+            "div",
+            { class: "split" },
+            h("button", { class: "btn hero" }, launchIcon(), "Update & Launch"),
+            h("button", { class: "btn caret", title: "Other ways to run", onclick: () => { st.menuOpen = !st.menuOpen; rerender(); } }, icon("chevronDown", 18)),
+            st.menuOpen &&
+              h(
+                "div",
+                { class: "ctx-menu menu" },
+                item("Update & Launch", "Get the team's changes, compile if needed, open Unreal", true),
+                item("Launch without updating", "Compile if needed and open Unreal"),
+                item("Update & compile", "Get changes and compile, don't open Unreal"),
+                item("Compile only", "New: no update, no editor"),
+              ),
+          ),
+          ide(true),
+          ideMenu(),
+          h("div", { class: "muted small" }, "Shift-click the button: Launch without updating."),
+          checklist(),
+        );
+      }
+
+      // ---------- 5. Mode picker + Run ----------
+      function mode() {
+        const modes = [["updateLaunch", "Update & Launch"], ["launch", "Launch only"], ["update", "Update only"]];
+        const off = { updateLaunch: {}, launch: { update: true }, update: { launch: true } }[st.mode];
+        const t = { update: !off.update, compile: true, launch: !off.launch };
+        return card(
+          h("div", { class: "segmented wide" }, ...modes.map(([id, name]) => h("button", { class: `seg ${st.mode === id ? "on" : ""}`, onclick: () => { st.mode = id; rerender(); } }, name))),
+          h("div", { class: "run-row" }, h("button", { class: "btn hero" }, launchIcon(), st.mode === "update" ? "Run update" : "Run"), ide()),
+          ideMenu(),
+          ...warnings(t),
+          checklist(off),
+        );
+      }
+
+      // ---------- 6. One button that reads the state ----------
+      function smart() {
+        const inc = incoming();
+        const main = editorOpen()
+          ? ["Update & Restart", `${inc || "No"} new commits · closes Unreal first`]
+          : inc
+            ? ["Update & Launch", `Gets ${inc} new commits, then opens Unreal`]
+            : ["Launch", "Up to date · compiled · opens Unreal"];
+        return card(
+          h("div", { class: "run-row" }, h("button", { class: "btn hero two-line" }, launchIcon(), h("span", {}, main[0], h("span", { class: "hero-sub" }, main[1]))), ide()),
+          ideMenu(),
+          h(
+            "div",
+            { class: "alt-links" },
+            inc > 0 && h("button", { class: "link-btn" }, "Launch without updating"),
+            h("button", { class: "link-btn" }, "Update & compile only"),
+          ),
+          checklist(),
+        );
+      }
+
+      const ITEMS = [
+        {
+          t: "1. Now",
+          why: "Three run buttons of different sizes. Reads fine, but every combination needs its own button, and a new one (Compile only) would be a fourth.",
+          f: now,
+          pro: ["One click for each of the three common cases", "Nothing to remember from last time"],
+          con: ["Three big buttons that mostly say the same words", "Every new combination is another button"],
+        },
+        {
+          t: "2. Your idea: three opt-out toggles and one Run button",
+          why: "Update, Compile and Launch are on by default; turn one off and the button's name follows (Update & compile, Launch, Compile, ...). The step list below marks the skipped ones.",
+          f: toggles,
+          pro: ["Every combination, including new ones like Compile only, without new buttons", "The button always says exactly what will happen", "Easy to extend later (an addon step could add a tile)"],
+          con: ["Launch without updating goes from one click to two", "Some combinations are traps: Update then launch without compiling", "If the toggles are remembered, someone forgets Update is off and works on old code for a week"],
+        },
+        {
+          t: "3. Your idea, folded into the step list",
+          why: "The card already lists the steps (Setup, Updates, Code, Unreal Editor). Put the opt-out switch on those rows instead of adding a second row of tiles. Setup always runs.",
+          f: rows,
+          pro: ["Same freedom as 2 with no extra controls: the list you already read is the configuration", "Each switch sits right next to the reason you'd flip it (4 new commits, compiled today)", "Skipped rows say so, the same way while it runs"],
+          con: ["Switches on a status list are easy to overlook at first", "Same two-click and forgotten-toggle problems as 2"],
+        },
+        {
+          t: "4. Split button",
+          why: "One big Update & Launch; the caret opens the other ways to run. Shift-click as a shortcut for Launch without updating. (Shown open.)",
+          f: split,
+          pro: ["The common case stays one big, obvious click", "Room for more modes without clutter", "Nothing sticky to forget"],
+          con: ["The other modes are hidden; new people may not find them", "Launch without updating becomes two clicks unless you know Shift"],
+        },
+        {
+          t: "5. Mode picker and Run",
+          why: "Pick one of three modes, then Run. Middle ground between buttons and free toggles: only sensible combinations exist.",
+          f: mode,
+          pro: ["No trap combinations", "Clear what the button will do"],
+          con: ["Still two clicks to change mode", "A fourth mode means a fourth segment"],
+        },
+        {
+          t: "6. One button that reads the state",
+          why: "The hub already knows whether the team pushed anything, whether code is compiled, and whether Unreal is open. The button names what is actually needed: Launch when up to date, Update & Launch when behind, Update & Restart when Unreal is open. Change the scenario at the top to see it.",
+          f: smart,
+          pro: ["Usually one click, always the right one", "Fewer words on screen", "Combines with 2, 3 or 4 for the rare cases"],
+          con: ["The button changes name, which can surprise", "Needs a fresh check for changes to be trusted"],
+        },
+      ];
+
+      function render() {
+        const sc = document.getElementById("scenario");
+        sc.replaceChildren(
+          h("div", { class: "segmented" }, ...[["behind", "Team pushed 4 commits"], ["current", "Up to date"], ["editor", "Unreal is open"]].map(([id, name]) => h("button", { class: `seg ${S.scenario === id ? "on" : ""}`, onclick: () => { S.scenario = id; render(); } }, name))),
+        );
+        document.getElementById("ides").replaceChildren(
+          h("div", { class: "segmented" }, ...[["two", "Rider and Visual Studio"], ["one", "Rider only"], ["none", "None"]].map(([id, name]) => h("button", { class: `seg ${S.ides === id ? "on" : ""}`, onclick: () => { S.ides = id; ideSt.menu = false; render(); } }, name))),
+        );
+        const root = document.getElementById("root");
+        root.replaceChildren(
+          ...ITEMS.map((it) =>
+            h(
+              "section",
+              { class: "item" },
+              h("h2", {}, it.t),
+              h("p", { class: "why" }, it.why),
+              h(
+                "div",
+                { class: "pair" },
+                it.f(),
+                h("div", { class: "proscons" }, h("div", { class: "pro" }, h("h3", {}, "Good"), h("ul", {}, ...it.pro.map((x) => h("li", {}, x)))), h("div", { class: "con" }, h("h3", {}, "Watch out"), h("ul", {}, ...it.con.map((x) => h("li", {}, x))))),
+              ),
+            ),
+          ),
+        );
+      }
+      render();
+    </script>
+  </body>
+</html>

@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="/src/styles.css" />
+    <title>Launch card prototype: two switches</title>
+    <style>
+      html, body { height: auto; }
+      body { padding: 24px 28px 60px; max-width: 1200px; margin: 0 auto; }
+      h1.mock-title { font-size: 22px; margin: 0 0 6px; }
+      .mock-intro { color: var(--muted); font-size: 13.5px; line-height: 1.55; max-width: 860px; margin: 0 0 16px; }
+      .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 0 0 22px; color: var(--muted); font-size: 13px; }
+      .stage { display: grid; grid-template-columns: minmax(0, 600px) minmax(0, 1fr); gap: 28px; align-items: start; }
+      .card.launch { display: flex; flex-direction: column; gap: 18px; margin: 0; }
+      .try { font-size: 13px; line-height: 1.6; color: var(--muted); }
+      .try h3 { font-size: 11.5px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-2); margin: 0 0 6px; }
+      .try ul { margin: 0 0 16px; padding-left: 18px; }
+
+      .run-row { display: flex; gap: 12px; }
+      .run-row .btn.hero { flex: 1; height: 60px; min-width: 0; }
+      .run-row .btn.hero > span { text-align: left; line-height: 1.25; min-width: 0; }
+      .run-row .btn.hero.cancel { background: var(--surface-3); border: 1px solid var(--border-strong); color: var(--text); }
+      .run-row .btn.hero.cancel:hover { background: var(--surface-2); }
+      .hero-sub { display: block; font-size: 12px; font-weight: 400; opacity: 0.85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .run-row .ide-split { flex: 0 0 210px; }
+      .run-row .ide-split .btn { height: 60px; }
+      .ide-wrap { position: relative; display: flex; flex: 0 0 210px; }
+      .ide-wrap .ide-split { flex: 1; }
+      .ide-menu { position: absolute; top: 70px; right: 0; min-width: 200px; animation: none; z-index: 5; }
+
+      /* Every row keeps one line, so a changed note never moves anything. */
+      .checks .check-row { grid-template-columns: 22px 120px minmax(0, 1fr) 44px; min-height: 44px; }
+      .checks .check-note { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .check-row.row-off .strong, .check-row.row-off .check-note { color: var(--faint); }
+      .check-note.behind { color: var(--warn-pill-text); }
+      .check-row input.switch { justify-self: end; }
+      .check-row input.switch:disabled { opacity: 0.45; cursor: default; }
+      .reset { margin-left: auto; }
+    </style>
+  </head>
+  <body>
+    <h1 class="mock-title">Launch card prototype: two switches</h1>
+    <p class="mock-intro">
+      One button, with the IDE next to it. The Updates and Unreal Editor rows each have a switch; Setup and Code
+      always run (Code only compiles when it needs to). The button's name follows the switches and the project's
+      state. Turning a switch off only changes that row's own line, so nothing moves. Press the button for a pretend run.
+    </p>
+    <div class="controls">
+      <span>Project:</span><span id="scenario"></span>
+      <span>IDEs found:</span><span id="ides"></span>
+      <button class="btn small reset" id="reset">Start over</button>
+    </div>
+    <div class="stage">
+      <div id="card"></div>
+      <div class="try">
+        <h3>Things to try</h3>
+        <ul>
+          <li>Turn Updates off: the button becomes Launch, the Updates row says what you're skipping.</li>
+          <li>Turn Unreal Editor off: Update &amp; compile.</li>
+          <li>Both off: Compile, which today has no button.</li>
+          <li>Switch the project to Up to date or Unreal is open and watch the button's name.</li>
+          <li>Press the button: rows run one by one; switched-off rows say Skipped. While it runs, the button turns into Cancel.</li>
+          <li>Reload the page: switches are back on, as when the hub opens.</li>
+        </ul>
+        <h3>Left out on purpose</h3>
+        <ul>
+          <li>No warning lines under the button: anything that appears there pushes the switches down.</li>
+          <li>No Compile switch: develop always compiles, so skipping compile only causes trouble.</li>
+        </ul>
+      </div>
+    </div>
+
+    <script type="module">
+      import { h, icon } from "/src/ui.ts";
+
+      const SCEN = {
+        behind: { incoming: 4, editor: false, compiled: "today 10:12" },
+        current: { incoming: 0, editor: false, compiled: "today 10:12" },
+        editor: { incoming: 4, editor: true, compiled: "today 10:12" },
+      };
+      const IDES = { two: ["Rider", "Visual Studio"], one: ["Rider"], none: [] };
+      let S;
+      function fresh(scenario = "behind", ides = "two") {
+        S = {
+          scenario,
+          ides,
+          ide: "Rider",
+          ideMenu: false,
+          proj: { ...SCEN[scenario] },
+          on: { update: true, launch: true },
+          running: false,
+          steps: null, // id -> { state, note } while running and after
+          timer: 0,
+        };
+      }
+      fresh();
+
+      const launchIcon = () => icon("launch", 20, 'fill="currentColor" stroke="none"');
+      const stepIcon = (kind, text) =>
+        kind === "ok" ? h("span", { class: "step-icon done" }, icon("check", 13, 'stroke-width="3"'))
+        : kind === "warn" ? h("span", { class: "step-icon warn" }, text)
+        : kind === "skip" ? h("span", { class: "step-icon skipped" }, "–")
+        : kind === "run" ? h("span", { class: "step-icon running" }, h("span", { class: "spinner" }))
+        : h("span", { class: "step-icon pending" });
+
+      // What the button is called, and its second line, from the switches and the project.
+      function plan() {
+        const { update, launch } = S.on;
+        const p = S.proj;
+        const getting = update && p.incoming > 0;
+        if (launch && p.editor && getting) return ["Update & Restart", `Closes Unreal, gets ${p.incoming} new commits, opens it again`];
+        if (launch && getting) return ["Update & Launch", `Gets ${p.incoming} new commits, compiles, opens Unreal`];
+        if (launch && p.editor) return ["Launch", "Unreal is already open: brings it to the front"];
+        if (launch) return ["Launch", update ? "Up to date · compiles if needed, opens Unreal" : "Compiles if needed, opens Unreal"];
+        if (getting) return ["Update & compile", `Gets ${p.incoming} new commits and compiles · Unreal stays closed`];
+        return ["Compile", "Compiles if needed · Unreal stays closed"];
+      }
+
+      function idleRow(id) {
+        const p = S.proj;
+        const off = (id === "update" && !S.on.update) || (id === "launch" && !S.on.launch);
+        switch (id) {
+          case "setup": return [stepIcon("ok"), "All 14 checks pass"];
+          case "update":
+            if (off) return [stepIcon("skip"), p.incoming ? `Skipped · you stay ${p.incoming} commits behind develop` : "Skipped", p.incoming ? "behind" : ""];
+            return p.incoming ? [stepIcon("warn", String(p.incoming)), `${p.incoming} new commits on develop`] : [stepIcon("ok"), "Up to date with develop"];
+          case "build":
+            return [stepIcon("ok"), S.on.update && p.incoming ? `Compiled ${p.compiled} · recompiles after the update` : `Compiled ${p.compiled}`];
+          case "launch":
+            if (off) return [stepIcon("skip"), p.editor ? "Skipped · stays open as it is" : "Skipped · stays closed"];
+            return p.editor ? [stepIcon("ok"), "Running"] : [stepIcon(), "Not running"];
+        }
+      }
+
+      function row(id, title) {
+        const sw = id === "update" || id === "launch";
+        const st = S.steps?.[id];
+        const [ic, note, tone] = st
+          ? [stepIcon(st.state === "running" ? "run" : st.state === "done" ? "ok" : st.state === "skipped" ? "skip" : "pending"), st.note, ""]
+          : idleRow(id);
+        const off = sw && !S.on[id];
+        return h(
+          "li",
+          { class: `check-row ${off ? "row-off" : ""}` },
+          ic,
+          h("span", { class: "strong" }, title),
+          h("span", { class: `check-note ${tone ?? ""}`, title: note }, note),
+          sw
+            ? h("input", { type: "checkbox", class: "switch", checked: S.on[id], disabled: S.running, title: S.on[id] ? "Runs" : "Skipped", "aria-label": `Run ${title}`, onchange: (e) => { S.on[id] = e.target.checked; S.steps = null; render(); } })
+            : h("span", {}),
+        );
+      }
+
+      function ideButton() {
+        const list = IDES[S.ides];
+        if (!list.length) return null;
+        const cur = list.includes(S.ide) ? S.ide : list[0];
+        return h(
+          "div",
+          { class: "ide-wrap" },
+          h(
+            "div",
+            { class: "ide-split" },
+            h("button", { class: "btn hero-2 ide-open", title: `Open the project in ${cur}` }, icon("code", 18), `Open in ${cur}`),
+            list.length > 1 && h("button", { class: "btn hero-2 ide-pick", title: "Pick another IDE", onclick: () => { S.ideMenu = !S.ideMenu; render(); } }, icon("chevronDown", 16)),
+          ),
+          S.ideMenu && list.length > 1 &&
+            h("div", { class: "ctx-menu ide-menu" }, ...list.map((n) => h("button", { class: "ctx-item", onclick: () => { S.ide = n; S.ideMenu = false; render(); } }, n === cur ? `${n} ✓` : n))),
+        );
+      }
+
+      // ---------- The pretend run ----------
+      const wait = (ms) => new Promise((r) => (S.timer = setTimeout(r, ms)));
+      async function run() {
+        const p = S.proj;
+        const doUpdate = S.on.update, doLaunch = S.on.launch;
+        const token = {};
+        S.run = token;
+        S.running = true;
+        S.steps = { setup: { state: "idle", note: "Waiting" }, update: { state: "idle", note: doUpdate ? "Waiting" : "Skipped" }, build: { state: "idle", note: "Waiting" }, launch: { state: "idle", note: doLaunch ? "Waiting" : "Skipped" } };
+        if (!doUpdate) S.steps.update.state = "skipped";
+        if (!doLaunch) S.steps.launch.state = "skipped";
+        const step = async (id, note, ms, doneNote) => {
+          if (S.run !== token) throw 0;
+          S.steps[id] = { state: "running", note };
+          render();
+          await wait(ms);
+          if (S.run !== token) throw 0;
+          S.steps[id] = { state: "done", note: doneNote };
+          render();
+        };
+        try {
+          await step("setup", "Checking...", 600, "All 14 checks pass");
+          if (doUpdate) {
+            if (doLaunch && p.editor && p.incoming) await step("launch", "Closing Unreal Editor...", 700, "Closed");
+            await step("update", p.incoming ? `Getting ${p.incoming} new commits...` : "Checking for changes...", p.incoming ? 1400 : 600, p.incoming ? `Got ${p.incoming} new commits` : "Already up to date");
+          }
+          const needsCompile = doUpdate && p.incoming > 0;
+          await step("build", needsCompile ? "Compiling..." : "Checking the code...", needsCompile ? 2200 : 500, needsCompile ? "Compiled just now" : "Nothing to compile");
+          if (doLaunch) await step("launch", p.editor && !(doUpdate && p.incoming) ? "Bringing it to the front..." : "Opening Unreal Editor...", 900, "Running");
+          if (doUpdate) p.incoming = 0;
+          if (doUpdate && S.steps.build.note === "Compiled just now") p.compiled = "just now";
+          if (doLaunch) p.editor = true;
+        } catch {
+          for (const id in S.steps) if (S.steps[id].state === "running" || (S.steps[id].state === "idle" && S.steps[id].note === "Waiting")) S.steps[id] = { state: "skipped", note: "Cancelled" };
+        }
+        S.running = false;
+        render();
+      }
+      function cancel() {
+        clearTimeout(S.timer);
+        S.run = null;
+        for (const id in S.steps) if (S.steps[id].state === "running" || S.steps[id].note === "Waiting") S.steps[id] = { state: "skipped", note: "Cancelled" };
+        S.running = false;
+        render();
+      }
+
+      function render() {
+        const [name] = plan();
+        document.getElementById("card").replaceChildren(
+          h(
+            "section",
+            { class: "card launch", "aria-label": "Launch" },
+            h(
+              "div",
+              { class: "run-row" },
+              S.running
+                ? h("button", { class: "btn hero cancel", onclick: cancel }, h("span", { class: "spinner" }), "Cancel")
+                : h("button", { class: "btn hero", onclick: run }, launchIcon(), name),
+              ideButton(),
+            ),
+            h("ol", { class: "checks" }, row("setup", "Setup"), row("update", "Updates"), row("build", "Code"), row("launch", "Unreal Editor")),
+          ),
+        );
+        const seg = (el, items, cur, pick) =>
+          document.getElementById(el).replaceChildren(h("div", { class: "segmented" }, ...items.map(([id, label]) => h("button", { class: `seg ${cur === id ? "on" : ""}`, disabled: S.running, onclick: () => pick(id) }, label))));
+        seg("scenario", [["behind", "Team pushed 4 commits"], ["current", "Up to date"], ["editor", "Unreal is open"]], S.scenario, (id) => { const ides = S.ides; cancel(); fresh(id, ides); render(); });
+        seg("ides", [["two", "Rider and Visual Studio"], ["one", "Rider only"], ["none", "None"]], S.ides, (id) => { S.ides = id; S.ideMenu = false; render(); });
+      }
+      document.getElementById("reset").onclick = () => { const { scenario, ides } = S; cancel(); fresh(scenario, ides); render(); };
+      render();
+    </script>
+  </body>
+</html>
