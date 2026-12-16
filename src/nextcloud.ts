@@ -33,6 +33,45 @@ async function connect() {
   await loadNextcloud(true);
 }
 
+let installing = false;
+
+async function installCloudflared() {
+  installing = true;
+  rerender();
+  try {
+    await api.installCloudflared();
+    toast("cloudflared is installed. Connect now.");
+  } catch (e) {
+    toast(errorText(e), "error");
+  }
+  installing = false;
+  await loadNextcloud(true);
+}
+
+/// Why the server needs cloudflared, with a button that installs it.
+function cloudflaredBox() {
+  return h(
+    "div",
+    { class: "banner need-tool" },
+    icon("alert", 18),
+    h(
+      "div",
+      { class: "col gap-xs grow min0" },
+      h("span", { class: "strong" }, "This server needs cloudflared"),
+      h(
+        "span",
+        { class: "muted small" },
+        isWindows()
+          ? "It's behind Cloudflare Access, which signs you in with cloudflared, a small tool from Cloudflare. Install gets it for you with winget; Windows may ask you to allow it."
+          : "It's behind Cloudflare Access, which signs you in with cloudflared, a small tool from Cloudflare. Install it with your package manager, or from Cloudflare's downloads page.",
+      ),
+    ),
+    isWindows()
+      ? h("button", { class: "btn primary", disabled: installing, onclick: installCloudflared }, installing ? h("span", { class: "spinner small" }) : icon("download", 16), installing ? "Installing..." : "Install")
+      : h("button", { class: "btn", onclick: () => openLinkOr("https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/") }, icon("external", 14), "Downloads page"),
+  );
+}
+
 async function disconnect() {
   try {
     await api.nextcloudDisconnect();
@@ -69,18 +108,13 @@ export function nextcloudCard() {
               ? `Builds upload to ${nc.folder} on ${host}.`
               : `Sign in with your own Nextcloud account on ${host} to upload builds. Your login is kept in ${isWindows() ? "Windows Credential Manager" : "your system keyring"}.`,
         ),
-        needsCloudflared &&
-          h(
-            "span",
-            { class: "warn-text small" },
-            `This server is behind Cloudflare Access. Install cloudflared first: ${isWindows() ? "run winget install Cloudflare.cloudflared" : "get it from your package manager or Cloudflare's website"}, then connect.`,
-          ),
       ),
       nc?.loginName && nc.webFolderUrl && h("button", { class: "btn", onclick: () => openLinkOr(nc.webFolderUrl!) }, icon("external", 14), "Open folder"),
       store.connecting && h("button", { class: "btn", onclick: () => api.nextcloudCancelConnect() }, "Cancel"),
       nc?.loginName
         ? h("button", { class: "btn", onclick: disconnect }, "Disconnect")
-        : h("button", { class: "btn primary", disabled: store.connecting || needsCloudflared, onclick: connect }, store.connecting ? "Waiting for you..." : "Connect"),
+        : h("button", { class: `btn ${needsCloudflared ? "" : "primary"}`, disabled: store.connecting || needsCloudflared, onclick: connect }, store.connecting ? "Waiting for you..." : "Connect"),
     ),
+    needsCloudflared && cloudflaredBox(),
   );
 }

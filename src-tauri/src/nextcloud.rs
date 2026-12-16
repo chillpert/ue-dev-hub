@@ -149,6 +149,53 @@ pub fn cloudflared() -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
+/// Installs cloudflared with winget in the background. It agrees to winget's source and package
+/// terms itself, so a first use of winget doesn't stop to ask; Windows may still ask to allow the
+/// installer.
+pub fn install_cloudflared() -> Result<(), String> {
+    if !cfg!(windows) {
+        return Err(
+            "Install cloudflared with your package manager, or from Cloudflare's downloads page."
+                .into(),
+        );
+    }
+    if cloudflared().is_some() {
+        return Ok(());
+    }
+    if proc::which("winget").is_none() {
+        return Err("winget isn't on this computer, so the hub can't install cloudflared. Get it from Cloudflare's downloads page instead.".into());
+    }
+    let o = proc::run_timeout(
+        "winget",
+        &[
+            "install",
+            "--id",
+            "Cloudflare.cloudflared",
+            "--exact",
+            "--source",
+            "winget",
+            "--silent",
+            "--accept-source-agreements",
+            "--accept-package-agreements",
+            "--disable-interactivity",
+        ],
+        None,
+        900,
+    )?;
+    if cloudflared().is_some() {
+        return Ok(());
+    }
+    // winget draws progress with spinners; its last real line says what went wrong.
+    let why = o
+        .message()
+        .lines()
+        .map(str::trim)
+        .rfind(|l| l.chars().any(char::is_alphabetic))
+        .unwrap_or("winget gave no reason")
+        .to_string();
+    Err(format!("Installing cloudflared didn't work: {why}"))
+}
+
 fn client() -> Result<reqwest::blocking::Client, String> {
     reqwest::blocking::Client::builder()
         // The address must be https (see config.rs); the login and uploads never go over http.

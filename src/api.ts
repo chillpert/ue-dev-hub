@@ -666,6 +666,8 @@ export const api = {
   /** `args`: launch parameters, remembered for the project. Left out: none, and the remembered ones stay. */
   runBuild: (path: string, args?: string) => invoke<void>("run_build", { path, args: args ?? null }),
   nextcloudStatus: (probe: boolean) => invoke<NextcloudStatus>("nextcloud_status", { probe }),
+  /** Installs cloudflared with winget (Windows). */
+  installCloudflared: () => invoke<void>("install_cloudflared"),
   nextcloudConnect: () => invoke<string>("nextcloud_connect"),
   nextcloudCancelConnect: () => invoke<void>("nextcloud_cancel_connect"),
   nextcloudDisconnect: () => invoke<void>("nextcloud_disconnect"),

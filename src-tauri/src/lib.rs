@@ -1519,6 +1519,11 @@ async fn nextcloud_connect(app: AppHandle) -> Result<String, String> {
 }
 
 #[tauri::command]
+async fn install_cloudflared() -> Result<(), String> {
+    blocking(nextcloud::install_cloudflared).await
+}
+
+#[tauri::command]
 fn nextcloud_cancel_connect() {
     nextcloud::cancel_connect();
 }
@@ -2491,6 +2496,7 @@ pub fn run() {
             run_build,
             start_package,
             nextcloud_status,
+            install_cloudflared,
             nextcloud_connect,
             nextcloud_cancel_connect,
             nextcloud_disconnect,

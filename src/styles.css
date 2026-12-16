@@ -1229,6 +1229,16 @@ details textarea {
   margin-top: 2px;
 }
 
+/* A tool to install before something works: plain text, the icon in the warning color. */
+.banner.need-tool {
+  align-items: center;
+  margin-top: 12px;
+}
+.banner.need-tool > svg {
+  align-self: flex-start;
+  color: var(--warn-pill-text);
+}
+
 /* ---------- Test a map ---------- */
 
 .map-pick {
