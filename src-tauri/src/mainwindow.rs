@@ -35,6 +35,13 @@ pub fn show(app: &AppHandle) {
         rebuild_later(app);
         return;
     };
+    // The window library keeps its own note of whether the window is shown, and `show` does
+    // nothing while that note says it is. Another program can hide the window behind that note's
+    // back (on Windows, any program may), and then the tray and a second start could never open it
+    // again. `is_visible` asks the system; hiding first corrects the note.
+    if !w.is_visible().unwrap_or(true) {
+        let _ = w.hide();
+    }
     let _ = w.show();
     let _ = w.unminimize();
     let _ = w.set_focus();
