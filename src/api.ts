@@ -199,6 +199,8 @@ export interface AutoUpdateResult {
   updated: { id: string; name: string; version: string }[];
   /** [id, why] for updates that didn't go in; they're tried again next time. */
   failed: [string, string][];
+  /** Ids with an update that were skipped. */
+  waiting: string[];
 }
 
 export interface BuildResult {

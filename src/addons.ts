@@ -533,27 +533,43 @@ export function addonBranchMenu(row: Contract.BranchMenuRow): MenuEntry[] {
 
 /// How often the open hub looks for newer official addons, besides when a project opens.
 const AUTO_UPDATE_EVERY_MS = 60 * 60_000;
+/// How soon it tries again when an update had to wait, like for a helper that was busy.
+const AUTO_UPDATE_RETRY_MS = 60_000;
+const MAX_FAILED_RUNS = 10;
 let autoUpdating = false;
+let autoUpdateRetry: number | undefined;
+let failedRuns = 0;
 
 /// Updates the installed official addons to their newest version, without asking. Waits while
-/// something runs or a dialog is open, and leaves the addon whose page is shown for next time,
-/// so nothing changes under the person's hands. Addons installed from disk stay as they are.
+/// something runs or a dialog is open, and leaves the addon whose page is shown for later, so
+/// nothing changes under the person's hands; what had to wait is tried again a minute later.
+/// Addons installed from disk stay as they are.
 export async function autoUpdateAddons() {
-  if (autoUpdating || busy() || dialogOpen() || !store.project) return;
-  autoUpdating = true;
-  try {
-    const open = parse(store.screen)?.id;
-    const r = await api.addonsAutoUpdate(open ? [open] : []);
-    for (const [id, why] of r.failed) console.warn(`Couldn't update the addon ${id}: ${why}`);
-    if (r.updated.length === 0) return;
-    for (const u of r.updated) forgetLoaded(u.id);
-    await refreshAddons();
-    toast(r.updated.length === 1 ? `Updated ${r.updated[0].name} to ${r.updated[0].version}.` : `Updated ${r.updated.map((u) => `${u.name} to ${u.version}`).join(", ")}.`);
-  } catch (e) {
-    console.warn(`Couldn't check for addon updates: ${errorText(e)}`);
-  } finally {
-    autoUpdating = false;
+  window.clearTimeout(autoUpdateRetry);
+  autoUpdateRetry = undefined;
+  if (autoUpdating || !store.project) return;
+  let again = true;
+  if (!busy() && !dialogOpen()) {
+    autoUpdating = true;
+    try {
+      const open = parse(store.screen)?.id;
+      const r = await api.addonsAutoUpdate(open ? [open] : []);
+      // An update that keeps failing (not just waiting) goes back to the hourly check.
+      failedRuns = r.failed.length > 0 ? failedRuns + 1 : 0;
+      again = (r.failed.length > 0 && failedRuns < MAX_FAILED_RUNS) || r.waiting.length > 0;
+      if (r.updated.length > 0) {
+        for (const u of r.updated) forgetLoaded(u.id);
+        await refreshAddons();
+        toast(r.updated.length === 1 ? `Updated ${r.updated[0].name} to ${r.updated[0].version}.` : `Updated ${r.updated.map((u) => `${u.name} to ${u.version}`).join(", ")}.`);
+      }
+    } catch {
+      // Can't reach the list: the next hourly check tries again. The hub's log says why.
+      again = false;
+    } finally {
+      autoUpdating = false;
+    }
   }
+  if (again) autoUpdateRetry = window.setTimeout(() => void autoUpdateAddons(), AUTO_UPDATE_RETRY_MS);
 }
 
 window.setInterval(() => void autoUpdateAddons(), AUTO_UPDATE_EVERY_MS);

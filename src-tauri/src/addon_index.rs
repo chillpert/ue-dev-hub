@@ -270,6 +270,8 @@ pub struct AutoUpdateResult {
     pub updated: Vec<Updated>,
     /// Ids that have an update that didn't go in, with why. They're tried again next time.
     pub failed: Vec<(String, String)>,
+    /// Ids that have an update but were in `skip`.
+    pub waiting: Vec<String>,
 }
 
 /// The installed official addons with a newer version in `idx` that this hub can use, by id.
@@ -300,7 +302,6 @@ pub fn update_official(app: &AppHandle, skip: &[String]) -> Result<AutoUpdateRes
     let settings = crate::settings::load(app);
     let installed: Vec<(String, String, Source)> = addons::installed_in(&addons::root(app)?)
         .into_iter()
-        .filter(|a| !skip.contains(&a.manifest.id))
         .map(|a| {
             let source = settings
                 .addons
@@ -313,16 +314,28 @@ pub fn update_official(app: &AppHandle, skip: &[String]) -> Result<AutoUpdateRes
     if !installed.iter().any(|(_, _, s)| *s == Source::Official) {
         return Ok(AutoUpdateResult::default());
     }
-    let idx = index(false)?;
+    let idx = index(false).inspect_err(|e| {
+        crate::log::write_file("warn", &format!("Couldn't check for addon updates: {e}"))
+    })?;
     let mut result = AutoUpdateResult::default();
     for id in updates_due(&installed, &idx, &app.package_info().version.to_string()) {
+        if skip.contains(&id) {
+            result.waiting.push(id);
+            continue;
+        }
         match install(app, &id, false) {
-            Ok(m) => result.updated.push(Updated {
-                id: m.id,
-                name: m.name,
-                version: m.version,
-            }),
-            Err(e) => result.failed.push((id, e.to_string())),
+            Ok(m) => {
+                crate::log::write_file("info", &format!("Updated the addon {} to {}.", m.id, m.version));
+                result.updated.push(Updated {
+                    id: m.id,
+                    name: m.name,
+                    version: m.version,
+                });
+            }
+            Err(e) => {
+                crate::log::write_file("warn", &format!("Couldn't update the addon {id}: {e}"));
+                result.failed.push((id, e.to_string()));
+            }
         }
     }
     Ok(result)

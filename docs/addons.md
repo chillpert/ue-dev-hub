@@ -306,8 +306,9 @@ different key from the hub's update key.
 Installed official addons update themselves: when a project opens, and every hour while the hub
 is open, the hub installs any newer version in `index.json` that it can use (same `api`, and
 `min_hub` met). So publishing a new version reaches everyone who has the addon, with no click.
-It waits while something runs or a dialog is open, and skips the addon whose page is shown until
-the next check. An update that fails, like one whose helper is busy, is tried again next time.
+It waits while something runs or a dialog is open, and skips the addon whose page is shown. What
+had to wait, or failed (like an addon whose helper was busy), is tried again a minute later. Each
+update, and each one that failed, is written to the hub's log.
 Settings > Addons still has "Check for updates" to get one right away.
 
 To try a list without publishing it, start the hub with `UE_DEV_HUB_ADDON_INDEX` set to the
