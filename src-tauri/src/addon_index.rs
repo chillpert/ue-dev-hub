@@ -256,6 +256,78 @@ pub fn available(app: &AppHandle, fresh: bool) -> Result<Vec<Available>, String>
         .collect())
 }
 
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Updated {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+}
+
+#[derive(Serialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AutoUpdateResult {
+    pub updated: Vec<Updated>,
+    /// Ids that have an update that didn't go in, with why. They're tried again next time.
+    pub failed: Vec<(String, String)>,
+}
+
+/// The installed official addons with a newer version in `idx` that this hub can use, by id.
+/// Addons installed from disk are left alone, so a local build stays until it's replaced by hand.
+fn updates_due(
+    installed: &[(String, String, Source)],
+    idx: &Index,
+    hub_version: &str,
+) -> Vec<String> {
+    installed
+        .iter()
+        .filter(|(_, _, source)| *source == Source::Official)
+        .filter(|(id, version, _)| {
+            idx.addons.iter().any(|e| {
+                e.id == *id
+                    && e.problem(hub_version).is_none()
+                    && crate::config::parse_version(&e.version)
+                        > crate::config::parse_version(version)
+            })
+        })
+        .map(|(id, _, _)| id.clone())
+        .collect()
+}
+
+/// Updates every installed official addon that has a newer version this hub can use, except the
+/// ones in `skip` (like one whose page is open). One that's running a step isn't replaced.
+pub fn update_official(app: &AppHandle, skip: &[String]) -> Result<AutoUpdateResult, String> {
+    let settings = crate::settings::load(app);
+    let installed: Vec<(String, String, Source)> = addons::installed_in(&addons::root(app)?)
+        .into_iter()
+        .filter(|a| !skip.contains(&a.manifest.id))
+        .map(|a| {
+            let source = settings
+                .addons
+                .get(&a.manifest.id)
+                .map(|r| r.source)
+                .unwrap_or(Source::Disk);
+            (a.manifest.id, a.manifest.version, source)
+        })
+        .collect();
+    if !installed.iter().any(|(_, _, s)| *s == Source::Official) {
+        return Ok(AutoUpdateResult::default());
+    }
+    let idx = index(false)?;
+    let mut result = AutoUpdateResult::default();
+    for id in updates_due(&installed, &idx, &app.package_info().version.to_string()) {
+        match install(app, &id, false) {
+            Ok(m) => result.updated.push(Updated {
+                id: m.id,
+                name: m.name,
+                version: m.version,
+            }),
+            Err(e) => result.failed.push((id, e.to_string())),
+        }
+    }
+    Ok(result)
+}
+
 #[derive(Serialize, Clone, Debug, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct DefaultsResult {
@@ -381,6 +453,51 @@ mod tests {
             r"C:\addons/git.zip"
         );
         assert_eq!(join("index.json", "git.zip"), "git.zip");
+    }
+
+    fn entry(id: &str, version: &str, api: u32) -> Entry {
+        Entry {
+            id: id.into(),
+            name: id.into(),
+            description: String::new(),
+            version: version.into(),
+            api,
+            min_hub: None,
+            platforms: HashMap::from([(
+                addons::platform(),
+                Download {
+                    url: format!("{id}.zip"),
+                    sha256: String::new(),
+                    signature: String::new(),
+                },
+            )]),
+        }
+    }
+
+    #[test]
+    fn updates_only_official_addons_with_a_usable_newer_version() {
+        let api = ue_dev_hub_addon::protocol::API_VERSION;
+        let idx = Index {
+            addons: vec![
+                entry("newer", "1.1.0", api),
+                entry("same", "1.0.0", api),
+                entry("local", "2.0.0", api),
+                entry("too-new", "3.0.0", api + 1),
+            ],
+        };
+        let installed = |id: &str, source| (id.to_string(), "1.0.0".to_string(), source);
+        let due = updates_due(
+            &[
+                installed("newer", Source::Official),
+                installed("same", Source::Official),
+                installed("local", Source::Disk),
+                installed("too-new", Source::Official),
+                installed("gone", Source::Official),
+            ],
+            &idx,
+            "0.2.2",
+        );
+        assert_eq!(due, vec!["newer".to_string()]);
     }
 
     #[test]

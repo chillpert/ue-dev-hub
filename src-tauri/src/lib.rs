@@ -992,6 +992,15 @@ async fn addon_install(
     blocking(move || addon_index::install(&app, &id, downgrade.unwrap_or(false))).await
 }
 
+/// Updates the installed official addons that have a newer version, except those in `skip`.
+#[tauri::command]
+async fn addons_auto_update(
+    app: AppHandle,
+    skip: Vec<String>,
+) -> Result<addon_index::AutoUpdateResult, String> {
+    blocking(move || addon_index::update_official(&app, &skip)).await
+}
+
 /// `downgrade` allows replacing a newer installed version.
 #[tauri::command]
 async fn addon_install_from_disk(
@@ -2483,6 +2492,7 @@ pub fn run() {
             addons_available,
             addon_set_enabled,
             addon_install,
+            addons_auto_update,
             addon_install_from_disk,
             addon_uninstall,
             addon_default_offers,

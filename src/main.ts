@@ -4,7 +4,7 @@ import { appendJobLine, onJobEvent, refreshJob } from "./job";
 import { go, onEnter, onEnterAddon, onLeaveLaunch, setAddonNavItems, setProjectHandlers, setSettingsDialog, sidebar, toggleSidebar } from "./nav";
 import { startDeepLinks } from "./deeplinks";
 import { branchPalette, onFolderChanged, resetPicker, workLog } from "./branches";
-import { addonCover, addonLog, addonNavItems, addonScreen, enterAddon, installDefaults, projectChangedAddons, refreshAddons, resetAddons } from "./addons";
+import { addonCover, addonLog, addonNavItems, addonScreen, autoUpdateAddons, enterAddon, installDefaults, projectChangedAddons, refreshAddons, resetAddons } from "./addons";
 import { busy, current, jobRunning, renderNow, setRenderer, store, type BuiltinScreen } from "./store";
 import { errorText, h, setPlatform, toast } from "./ui";
 import { checkForHubUpdate, offerInstall } from "./updater";
@@ -211,6 +211,8 @@ async function loadProject(opened = false, change: "folder" | "branch" | null = 
   await refreshAddons();
   if (!current(token)) return;
   ask(() => (current(token) ? installDefaults() : Promise.resolve()));
+  // Not a question, so it doesn't hold up the ones after it.
+  ask(async () => void (current(token) && autoUpdateAddons()));
   loadNextcloud();
   renderNow();
   await refreshJob();

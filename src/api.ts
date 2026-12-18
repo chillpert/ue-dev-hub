@@ -195,6 +195,12 @@ export interface DefaultsResult {
   missing: [string, string][];
 }
 
+export interface AutoUpdateResult {
+  updated: { id: string; name: string; version: string }[];
+  /** [id, why] for updates that didn't go in; they're tried again next time. */
+  failed: [string, string][];
+}
+
 export interface BuildResult {
   ok: boolean;
   skipped: boolean;
@@ -644,6 +650,8 @@ export const api = {
   addonSetEnabled: (id: string, enabled: boolean) => invoke<void>("addon_set_enabled", { id, enabled }),
   /** `downgrade` allows replacing a newer installed version; it's refused otherwise. */
   addonInstall: (id: string, downgrade = false) => installAddon("addon_install", { id, downgrade }),
+  /** Updates the installed official addons that have a newer version, except those in `skip`. */
+  addonsAutoUpdate: (skip: string[]) => invoke<AutoUpdateResult>("addons_auto_update", { skip }),
   addonInstallFromDisk: (path: string, downgrade = false) => installAddon("addon_install_from_disk", { path, downgrade }),
   addonUninstall: (id: string) => invoke<void>("addon_uninstall", { id }),
   addonDefaultOffers: () => invoke<DefaultsOffer>("addon_default_offers"),
