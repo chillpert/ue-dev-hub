@@ -479,7 +479,6 @@ async function run(mode: Mode) {
 /// update still leaves something to do.
 function askToUpdate(info: UpdateInfo, thenLaunch: boolean): Promise<{ push: boolean } | "skip" | "cancel"> {
   const n = info.commits.length;
-  const base = info.onDefaultBranch || info.baseFromServer ? `origin/${info.defaultBranch}` : info.defaultBranch;
   const merging = info.strategy === "merge";
   const askPush = info.canPush && info.pushPolicy === "ask";
   let push = info.canPush && info.pushPolicy !== "never";
@@ -490,11 +489,10 @@ function askToUpdate(info: UpdateInfo, thenLaunch: boolean): Promise<{ push: boo
       confirm.textContent = push ? (merging ? "Merge and push" : "Rebase and force push") : info.myCommits > 0 || merging ? verb : "Update";
     };
     label();
-    const what = merging
-      ? `Merges the latest ${base} into ${info.branch}.`
-      : info.myCommits > 0
-        ? `Rebases your ${plural(info.myCommits, "commit")} on ${info.branch} onto the latest ${base}.`
-        : `Moves ${info.branch} up to the latest ${base}. You have no commits of your own on it.`;
+    const facts = [
+      merging && info.serverHasMore > 0 && `Also brings in ${plural(info.serverHasMore, "commit")} that ${info.branch} has on the server.`,
+      !askPush && push && `Then ${merging ? "pushes" : "force pushes"} ${info.branch} to the server.`,
+    ].filter((f): f is string => !!f);
     const pushNote = merging
       ? `Uploads ${info.branch} to the server with the merged changes. Untick to only update this computer.`
       : `Replaces ${info.branch} on the server with the rebased version. Untick to only update this computer; the server keeps the old version until you push.`;
@@ -515,15 +513,7 @@ function askToUpdate(info: UpdateInfo, thenLaunch: boolean): Promise<{ push: boo
             ),
           ]
         : [
-            h(
-              "ul",
-              { class: "facts" },
-              h("li", {}, what),
-              merging && info.serverHasMore > 0 && h("li", {}, `Also brings in ${plural(info.serverHasMore, "commit")} that ${info.branch} has on the server.`),
-              info.hasLocalChanges && h("li", {}, "Your uncommitted changes are set aside during the update and put back after."),
-              h("li", {}, `A backup of ${info.branch} is saved first, so nothing can get lost.`),
-              !askPush && push && h("li", {}, `Then ${merging ? "pushes" : "force pushes"} ${info.branch} to the server.`),
-            ),
+            facts.length > 0 && h("ul", { class: "facts" }, ...facts.map((f) => h("li", {}, f))),
             askPush &&
               h(
                 "label",
