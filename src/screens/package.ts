@@ -305,6 +305,27 @@ async function setBuildsDir(dir: string | null) {
   rerender();
 }
 
+/// Where the build goes, with the way to pick another folder.
+function savedToSection() {
+  const info = form.info!;
+  const path = info.buildsDirCustom ? `${info.buildsDir.replace(/[\\/]+$/, "")}${info.buildsDir.includes("\\") ? "\\" : "/"}${folderName()}` : `${info.buildsDir.split(/[\\/]/).pop()}/${folderName()}`;
+  return h(
+    "section",
+    { class: "card", "aria-labelledby": "saved-to" },
+    h(
+      "div",
+      { class: "row between wrap gap-s" },
+      h("div", { class: "col gap-xs grow min0" }, h("h2", { id: "saved-to" }, "Saved to"), h("span", { class: "mono small break", title: info.buildsDir }, path)),
+      h(
+        "div",
+        { class: "row gap-s" },
+        h("button", { class: "btn", title: "Pick another folder for this project's builds, like another drive or a network share", disabled: busy(), onclick: pickBuildsDir }, "Change..."),
+        info.buildsDirCustom && h("button", { class: "btn", title: "Save builds in the project's folder again", disabled: busy(), onclick: () => setBuildsDir(null) }, "Reset"),
+      ),
+    ),
+  );
+}
+
 function planAside() {
   const info = form.info!;
   return h(
@@ -315,18 +336,6 @@ function planAside() {
       "ol",
       { class: "plan" },
       ...plan().map((s, i) => h("li", {}, h("span", { class: "step-icon pending" }, String(i + 1)), h("span", { class: "col" }, h("span", { class: "strong" }, s.title), h("span", { class: "muted small" }, s.note)))),
-    ),
-    h(
-      "div",
-      { class: "col gap-xs" },
-      h(
-        "div",
-        { class: "row gap-s" },
-        h("span", { class: "muted small grow" }, info.buildsDirCustom ? "Saved to your own folder" : "Saved to"),
-        h("button", { class: "link-btn small", title: "Pick another folder for this project's builds, like another drive or a network share", disabled: busy(), onclick: pickBuildsDir }, "Change..."),
-        info.buildsDirCustom && h("button", { class: "link-btn small", title: "Save builds in the project's folder again", disabled: busy(), onclick: () => setBuildsDir(null) }, "Reset"),
-      ),
-      h("span", { class: "mono small break", title: info.buildsDir }, info.buildsDirCustom ? `${info.buildsDir.replace(/[\\/]+$/, "")}${info.buildsDir.includes("\\") ? "\\" : "/"}${folderName()}` : `${info.buildsDir.split(/[\\/]/).pop()}/${folderName()}`),
     ),
     !form.forPlayers && h("p", { class: "banner warn small" }, "Internal build: don't publish it anywhere."),
     h(
@@ -384,7 +393,7 @@ export function packageScreen() {
       h(
         "div",
         { class: "row gap-s wrap" },
-        info && h("span", { class: `status-pill ${info.editorRunning ? "error" : "ok"}` }, h("span", { class: `dot ${info.editorRunning ? "error" : "ok"}` }), info.editorRunning ? "Unreal Editor is open" : "Unreal Editor is closed"),
+        info?.editorRunning && h("span", { class: "status-pill error" }, h("span", { class: "dot error" }), "Unreal Editor is open"),
         p.checklistUrl && h("a", { href: p.checklistUrl, class: "row gap-xs", onclick: (e: Event) => (e.preventDefault(), openLinkOr(p.checklistUrl!)) }, icon("docs", 16), "Read the packaging checklist first"),
       ),
     ),
@@ -412,6 +421,7 @@ export function packageScreen() {
             mapsSection(),
             commandletsSection(),
             optionsSection(),
+            savedToSection(),
           ),
           h("div", { class: "col gap grow-1 sticky" }, planAside()),
         ),

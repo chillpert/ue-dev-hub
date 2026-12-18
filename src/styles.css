@@ -240,7 +240,9 @@ a:hover {
 @media (min-width: 1100px) {
   .package-main > .split {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(340px, 34%);
+    /* The side column is no wider than the plan card (.grow-1 stops at 440px), so the page's right
+       edge, and the header's, is the card's. */
+    grid-template-columns: minmax(0, 1fr) clamp(340px, 34%, 440px);
     align-items: start;
   }
   .package-main > .split > .sticky {
