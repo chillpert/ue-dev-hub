@@ -60,6 +60,37 @@ pub fn frontend_alive(id: u64) {
     ANSWERED.fetch_max(id, Ordering::SeqCst);
 }
 
+/// Shows Windows' snap layouts for the hub's window, as resting the pointer on a maximise button
+/// does. Windows only does that for a button it draws, and the hub draws its own title bar, so this
+/// presses Win+Z, the keys for the same list. Win+Z acts on the window in front, so nothing happens
+/// unless that's the hub. Someone who turned snap layouts off gets nothing, as with any window.
+#[tauri::command]
+pub fn show_snap_layouts(app: AppHandle) {
+    #[cfg(windows)]
+    {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{
+            INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_LWIN,
+        };
+        if !get(&app).is_some_and(|w| w.is_focused().unwrap_or(false)) {
+            return;
+        }
+        let key = |vk: VIRTUAL_KEY, up: bool| INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT { wVk: vk, wScan: 0, dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) }, time: 0, dwExtraInfo: 0 },
+            },
+        };
+        let z = VIRTUAL_KEY(u16::from(b'Z'));
+        let keys = [key(VK_LWIN, false), key(z, false), key(z, true), key(VK_LWIN, true)];
+        // SAFETY: the inputs are fully set up and the size given is theirs.
+        unsafe {
+            SendInput(&keys, std::mem::size_of::<INPUT>() as i32);
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = app;
+}
+
 /// Asks the hub's page to answer. A page whose renderer crashed or hangs never does.
 fn ping(app: &AppHandle) -> Option<u64> {
     let page = app.get_webview(LABEL)?;

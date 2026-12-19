@@ -2383,12 +2383,15 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_deep_link::init())
         // The window opens where it was and as big as it was, maximized or not. Windows doesn't keep
-        // this for apps. Not whether it was shown: a hub closed to the tray still opens visibly.
+        // this for apps. Not whether it was shown: a hub closed to the tray still opens visibly. Not
+        // its frame either: that comes from the config (the hub draws its own title bar on Windows),
+        // and a frame saved by an older version would bring the system's bar back.
         .plugin(
             tauri_plugin_window_state::Builder::default()
                 .with_state_flags(
                     tauri_plugin_window_state::StateFlags::all()
-                        & !tauri_plugin_window_state::StateFlags::VISIBLE,
+                        & !tauri_plugin_window_state::StateFlags::VISIBLE
+                        & !tauri_plugin_window_state::StateFlags::DECORATIONS,
                 )
                 .build(),
         )
@@ -2440,6 +2443,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             deeplink::take_deep_links,
             mainwindow::frontend_alive,
+            mainwindow::show_snap_layouts,
             set_hidden,
             set_sidebar_order,
             webviews::web_show,

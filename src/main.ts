@@ -12,6 +12,7 @@ import { loadNextcloud } from "./nextcloud";
 import { restoreOutputs } from "./output";
 import { hideBrowserMenu } from "./menu";
 import { initWeb, syncWeb } from "./web";
+import { initTitleBar, titleBar } from "./titlebar";
 import { appendLaunchLine, cancelCountdown, chooseProjectFolder, isLaunching, launchScreen, loadHome, resetLaunch, setLaunchProgress, startCountdown } from "./screens/launch";
 import { loadPackage, packageScreen, resetPackage } from "./screens/package";
 import { buildsScreen, loadBuilds, onBuildDownloaded, resetBuilds, setDownloads } from "./screens/builds";
@@ -24,6 +25,7 @@ import { freeSpaceFinished, loadTools, resetTools, toolsScreen } from "./screens
 const app = document.getElementById("app")!;
 hideBrowserMenu();
 initWeb();
+initTitleBar();
 
 function welcome() {
   const others = store.projects.filter((p) => !p.missing);
@@ -120,7 +122,7 @@ function render() {
   const lists = keptScrolls();
   const focus = focusedField();
   if (!store.project) {
-    app.replaceChildren(welcome());
+    app.replaceChildren(h("div", { class: "frame" }, titleBar(), welcome()));
     redrawSettings();
     restoreFocus(focus);
     syncWeb();
@@ -138,7 +140,7 @@ function render() {
   const view = store.screen.startsWith("addon:") ? addonScreen(store.screen) : builtinScreen(screens[store.screen as BuiltinScreen]);
   // Built after the page, which may have just added or removed its cover.
   const cover = store.screen.startsWith("addon:") ? addonCover(store.screen) : null;
-  app.replaceChildren(h("div", { class: "shell" }, sidebar(), cover ? h("div", { class: "page-area" }, view, cover) : view, branchPalette()));
+  app.replaceChildren(h("div", { class: "frame" }, titleBar(), h("div", { class: "shell" }, sidebar(), cover ? h("div", { class: "page-area" }, view, cover) : view, branchPalette())));
   const next = document.querySelector(".main");
   if (next) next.scrollTop = scroll;
   redrawSettings();

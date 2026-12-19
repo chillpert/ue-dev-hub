@@ -1,0 +1,425 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Title bar options</title>
+    <!--
+      Ways the window's title bar could sit with the hub, around the real hub frontend on the fake
+      backend: npm run dev, then open /mockups/titlebar.html. The hub runs in the frame as it would
+      in the window; each option adds a little CSS to it and draws its bar or window buttons here.
+    -->
+    <style>
+      :root {
+        --sidebar: #0b0d11;
+        --bg: #0f1115;
+        --line: #232834;
+        --text: #e8ebf0;
+        --text-2: #c9d1de;
+        --muted: #9aa3b3;
+        --faint: #8b94a5;
+        --accent: #3a68e8;
+        color-scheme: dark;
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; height: 100%; }
+      body {
+        display: flex;
+        flex-direction: column;
+        font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+        font-size: 13px;
+        color: var(--text);
+        background: #05070b;
+      }
+
+      /* ---------- The mockup's own controls, outside the window ---------- */
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px 16px;
+        padding: 10px 16px;
+        background: #0d1016;
+        border-bottom: 1px solid #1c212b;
+      }
+      .controls h1 { margin: 0; font-size: 14px; font-weight: 600; }
+      .seg { display: flex; padding: 3px; gap: 2px; border-radius: 9px; background: #151922; border: 1px solid #232834; }
+      .seg button {
+        font: inherit;
+        color: var(--muted);
+        background: none;
+        border: 0;
+        border-radius: 6px;
+        padding: 5px 11px;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .seg button:hover { color: var(--text); }
+      .seg button.on { background: #1f2533; color: var(--text); box-shadow: inset 0 0 0 1px #2c3341; }
+      .seg kbd { font: 11px/1 inherit; color: var(--faint); margin-right: 5px; }
+      .check { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); cursor: pointer; user-select: none; }
+      .check input { accent-color: var(--accent); margin: 0; }
+      .note { flex-basis: 100%; color: var(--muted); line-height: 1.5; max-width: 1100px; }
+      .note b { color: var(--text-2); font-weight: 600; }
+
+      /* ---------- The desktop and the window ---------- */
+      .desktop {
+        flex: 1;
+        min-height: 0;
+        position: relative;
+        padding: 22px 28px 28px;
+        background:
+          radial-gradient(1200px 700px at 78% 120%, #1b3f8f 0%, transparent 60%),
+          radial-gradient(900px 600px at 15% -10%, #12285e 0%, transparent 55%),
+          linear-gradient(160deg, #070b16, #0b1226 60%, #091022);
+        overflow: hidden;
+      }
+      .desktop.max { padding: 0; }
+      .win {
+        position: relative;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        border-radius: 8px;
+        overflow: hidden;
+        border: 1px solid #3a3a3a;
+        box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.4);
+        background: var(--bg);
+      }
+      .max .win { border-radius: 0; border: 0; box-shadow: none; }
+      .win.tinted { border-color: #232834; }
+      .win.custom { border-color: #2a303c; }
+      .win iframe { flex: 1; min-height: 0; width: 100%; border: 0; display: block; background: var(--bg); }
+
+      /* A bar above the hub: the native one (two colourings) or the command bar. */
+      .bar {
+        flex-shrink: 0;
+        display: flex;
+        align-items: stretch;
+        user-select: none;
+        cursor: default;
+      }
+      .bar .title { display: flex; align-items: center; gap: 10px; padding-left: 14px; flex: 1; min-width: 0; font-size: 12px; }
+      .bar .title img { width: 16px; height: 16px; }
+
+      .bar.native { height: 32px; background: #202020; color: #fff; }
+      .bar.native.tinted { background: var(--sidebar); color: var(--text-2); }
+      .blur .bar.native { color: #7c7c7c; }
+      .blur .bar.native.tinted { color: #5d6575; }
+
+      /* Window buttons, Windows 11 style: 46px wide, as tall as the bar. */
+      .caps { display: flex; flex-shrink: 0; }
+      .caps button {
+        width: 46px;
+        border: 0;
+        background: transparent;
+        color: inherit;
+        display: grid;
+        place-items: center;
+        cursor: default;
+        position: relative;
+      }
+      .caps button:hover { background: rgba(255, 255, 255, 0.07); }
+      .caps button:active { background: rgba(255, 255, 255, 0.045); }
+      .caps button.close:hover { background: #c42b1c; color: #fff; }
+      .caps button.close:active { background: #c74a3f; }
+      .caps svg { width: 10px; height: 10px; overflow: visible; }
+      .blur .caps button:not(:hover) { opacity: 0.45; }
+      /* Floating over the hub (Merged): the top-right corner only. */
+      .caps.float { position: absolute; top: 0; right: 0; height: 32px; z-index: 5; color: var(--text-2); }
+
+      /* The command bar. */
+      .bar.cmd { height: 40px; background: var(--sidebar); border-bottom: 1px solid var(--line); color: var(--text-2); }
+      .crumbs { display: flex; align-items: center; gap: 2px; padding-left: 10px; min-width: 0; flex: 0 1 auto; }
+      .crumb {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+        height: 28px;
+        padding: 0 8px;
+        border-radius: 7px;
+        border: 0;
+        background: none;
+        color: inherit;
+        font: inherit;
+        font-size: 13px;
+        cursor: pointer;
+      }
+      .crumb:hover { background: #151922; }
+      .crumb .av { width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center; font-weight: 700; font-size: 11px; color: #fff; flex-shrink: 0; }
+      .crumb .strong { color: var(--text); font-weight: 600; white-space: nowrap; }
+      .crumb .sub { color: var(--faint); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .crumb svg { color: var(--muted); flex-shrink: 0; }
+      .crumb .chev { color: var(--faint); }
+      .slash { color: #3a4253; font-size: 16px; padding: 0 2px; }
+      .cmd .spacer { flex: 1 1 0; }
+      .cmd .right { display: flex; flex-shrink: 0; }
+      .crumb .cnt { font-size: 11px; font-weight: 600; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; display: grid; place-items: center; background: #3a2f16; color: #f5c46b; }
+      .crumb .cnt:empty { display: none; }
+      .blur .bar.cmd .crumbs { opacity: 0.55; }
+
+      /* Snap layouts, as Windows shows them when the pointer rests on maximise. */
+      .snap {
+        position: absolute;
+        top: calc(100% + 6px);
+        right: -40px;
+        z-index: 10;
+        display: grid;
+        grid-template-columns: repeat(3, 66px);
+        gap: 10px;
+        padding: 12px;
+        border-radius: 8px;
+        background: #2b2b2b;
+        border: 1px solid #3d3d3d;
+        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.12s;
+      }
+      .snap.show { opacity: 1; pointer-events: auto; }
+      .snap div { display: flex; gap: 3px; height: 44px; }
+      .snap i { flex: 1; border-radius: 3px; background: #4a4a4a; display: block; }
+      .snap i:hover { background: #4cc2ff; }
+      .snap .col { flex-direction: column; flex: 1; display: flex; gap: 3px; }
+    </style>
+  </head>
+  <body>
+    <div class="controls">
+      <h1>Title bar</h1>
+      <div class="seg" id="variants">
+        <button data-v="native"><kbd>1</kbd>Native, today</button>
+        <button data-v="tinted"><kbd>2</kbd>Native in hub colours</button>
+        <button data-v="merged"><kbd>3</kbd>Merged</button>
+        <button data-v="cmd"><kbd>4</kbd>Command bar</button>
+      </div>
+      <label class="check"><input type="checkbox" id="focused" checked />Window focused</label>
+      <label class="check"><input type="checkbox" id="maxed" />Maximised</label>
+      <p class="note" id="note"></p>
+    </div>
+    <div class="desktop" id="desktop">
+      <div class="win" id="win">
+        <iframe id="hub" src="/mockups/fake-backend.html" title="UE Dev Hub"></iframe>
+      </div>
+    </div>
+
+    <script>
+      const NOTES = {
+        native:
+          "<b>What ships now.</b> Windows draws its own grey bar, a different colour from the sidebar and the page, so there's a seam along the top. No work.",
+        tinted:
+          "<b>The native bar in the sidebar colour.</b> Windows 11 lets the hub set the bar's colours, and snap layouts, double-click and the window menu all stay. A few lines of Rust; Windows 10 and Linux keep the plain bar.",
+        merged:
+          "<b>No bar.</b> The sidebar reaches the top; the page keeps a 32px drag strip with the window buttons in its corner. Frame off, drag areas marked, extra hit-testing for snap layouts. Linux: same buttons, or the system bar.",
+        cmd:
+          "<b>One bar across the window.</b> Project and branch move up from the sidebar and open the project menu and the Ctrl+K list. Same window work as Merged.",
+      };
+
+      // CSS each option adds to the hub inside the frame.
+      const HUB_CSS = `
+        html.tb-merged .shell > :not(.sidebar):not(.bp-palette-wrap):not(.bp-drop) {
+          border-top: 32px solid var(--bg);
+        }
+        html.tb-merged .main { padding-top: 8px; }
+        html.tb-cmd .sidebar > .col:has(> .swapper-wrap) {
+          height: 0;
+          margin-bottom: -22px;
+          visibility: hidden;
+        }
+        html.tb-cmd .swapper-menu { visibility: visible; top: -10px; }
+      `;
+
+      const glyph = {
+        min: '<svg viewBox="0 0 10 10"><path d="M0 5.5h10" stroke="currentColor" stroke-width="1"/></svg>',
+        max: '<svg viewBox="0 0 10 10"><rect x="0.5" y="0.5" width="9" height="9" rx="1.5" fill="none" stroke="currentColor"/></svg>',
+        restore:
+          '<svg viewBox="0 0 10 10"><rect x="0.5" y="2.5" width="7" height="7" rx="1.2" fill="none" stroke="currentColor"/><path d="M2.5 2.5V1.8c0-.7.6-1.3 1.3-1.3h4.4c.7 0 1.3.6 1.3 1.3v4.4c0 .7-.6 1.3-1.3 1.3H7.5" fill="none" stroke="currentColor"/></svg>',
+        close: '<svg viewBox="0 0 10 10"><path d="M0.5 0.5l9 9M9.5 0.5l-9 9" stroke="currentColor" stroke-width="1"/></svg>',
+        branch:
+          '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="7" r="2.5"/><path d="M6 8.5v7M18 9.5c0 4-6 3.5-10.5 7"/></svg>',
+        chev: '<svg class="chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
+      };
+
+      const $ = (s) => document.querySelector(s);
+      const win = $("#win");
+      const frame = $("#hub");
+      const state = { v: "native", focused: true, maxed: false };
+
+      const hubDoc = () => frame.contentDocument;
+      function hub(selector) {
+        return hubDoc()?.querySelector(selector);
+      }
+
+      function caps(extra = "") {
+        const el = document.createElement("div");
+        el.className = "caps " + extra;
+        el.innerHTML = `
+          <button title="Minimise">${glyph.min}</button>
+          <button class="maxbtn" title="${state.maxed ? "Restore down" : "Maximise"}">${state.maxed ? glyph.restore : glyph.max}
+            <div class="snap">
+              <div><i></i><i></i></div>
+              <div><i style="flex:2"></i><i></i></div>
+              <div><i></i><i></i><i></i></div>
+              <div><i></i><span class="col"><i></i><i></i></span></div>
+              <div><span class="col"><i></i><i></i></span><span class="col"><i></i><i></i></span></div>
+              <div><i></i><i style="flex:2"></i><i></i></div>
+            </div>
+          </button>
+          <button class="close" title="Close">${glyph.close}</button>`;
+        const maxBtn = el.querySelector(".maxbtn");
+        const snap = el.querySelector(".snap");
+        let t;
+        maxBtn.addEventListener("mouseenter", () => (t = setTimeout(() => snap.classList.add("show"), 450)));
+        maxBtn.addEventListener("mouseleave", () => {
+          clearTimeout(t);
+          snap.classList.remove("show");
+        });
+        maxBtn.addEventListener("click", (e) => {
+          if (e.target.closest(".snap")) return;
+          toggleMax();
+        });
+        return el;
+      }
+
+      function nativeBar(tinted) {
+        const bar = document.createElement("div");
+        bar.className = "bar native" + (tinted ? " tinted" : "");
+        bar.innerHTML = `<div class="title"><img src="/src-tauri/icons/icon.svg" alt="" /><span>UE Dev Hub</span></div>`;
+        bar.append(caps());
+        bar.addEventListener("dblclick", (e) => !e.target.closest(".caps") && toggleMax());
+        return bar;
+      }
+
+      function commandBar() {
+        const bar = document.createElement("div");
+        bar.className = "bar cmd";
+        bar.innerHTML = `
+          <div class="crumbs">
+            <button class="crumb" id="c-project" title="Projects">
+              <span class="av" id="c-av">M</span><span class="strong" id="c-name">Marmortal</span>${glyph.chev}
+            </button>
+            <span class="slash">/</span>
+            <button class="crumb" id="c-branch" title="Branches and folders (Ctrl+K)">
+              ${glyph.branch}<span class="strong" id="c-b"></span><span class="sub" id="c-f"></span><span class="cnt" id="c-n"></span>${glyph.chev}
+            </button>
+          </div>
+          <span class="spacer"></span>
+          <div class="right"></div>`;
+        bar.querySelector(".right").append(caps());
+        bar.querySelector("#c-branch").addEventListener("click", palette);
+        bar.querySelector("#c-project").addEventListener("click", (e) => {
+          e.stopPropagation();
+          hub(".swapper")?.click();
+        });
+        bar.addEventListener("dblclick", (e) => !e.target.closest("button") && toggleMax());
+        return bar;
+      }
+
+      /// Opens the hub's own Ctrl+K list, as the keyboard shortcut does.
+      function palette(e) {
+        e?.stopPropagation();
+        const doc = hubDoc();
+        // An event made in this page doesn't reach the frame's listeners: make it with the frame's own constructor.
+        doc?.dispatchEvent(new frame.contentWindow.KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true }));
+        frame.focus();
+      }
+
+      /// The command bar shows what the hub's sidebar cards say.
+      function syncCrumbs() {
+        if (state.v !== "cmd") return;
+        const tile = hub(".swapper .project-tile");
+        const name = hub(".swapper .strong");
+        const engine = hub(".swapper .muted");
+        if (tile) {
+          $("#c-av").textContent = tile.textContent;
+          $("#c-av").style.background = tile.style.background;
+        }
+        if (name) $("#c-name").textContent = name.textContent;
+        if (engine) $("#c-project").title = `${name?.textContent}, ${engine.textContent}`;
+        const b = hub(".bp-where-b");
+        const f = hub(".bp-where-f");
+        if (b) $("#c-b").textContent = b.textContent;
+        if (f) $("#c-f").textContent = f.textContent.trim();
+        $("#c-n").textContent = hub(".bp-where .bp-cnt")?.textContent ?? "";
+      }
+
+      function toggleMax() {
+        state.maxed = !state.maxed;
+        $("#maxed").checked = state.maxed;
+        render();
+      }
+
+      /// Clicks here don't reach the hub, so close its project menu as a click beside it would.
+      function closeProjectMenu() {
+        const sw = hub('.swapper[aria-expanded="true"]');
+        if (sw) sw.click();
+      }
+      document.addEventListener("mousedown", (e) => {
+        if (!e.target.closest("#c-project")) closeProjectMenu();
+      });
+
+      function render() {
+        closeProjectMenu();
+        document.querySelectorAll("#variants button").forEach((b) => b.classList.toggle("on", b.dataset.v === state.v));
+        $("#note").innerHTML = NOTES[state.v];
+        $("#desktop").classList.toggle("max", state.maxed);
+        win.className = "win" + (state.focused ? "" : " blur") + (state.v === "tinted" ? " tinted" : "") + (state.v === "merged" || state.v === "cmd" ? " custom" : "");
+        win.querySelectorAll(".bar, .caps.float").forEach((el) => el.remove());
+        if (state.v === "native") win.prepend(nativeBar(false));
+        if (state.v === "tinted") win.prepend(nativeBar(true));
+        if (state.v === "merged") win.append(caps("float"));
+        if (state.v === "cmd") win.prepend(commandBar());
+        const root = hubDoc()?.documentElement;
+        if (root) {
+          root.classList.remove("tb-native", "tb-tinted", "tb-merged", "tb-cmd");
+          root.classList.add("tb-" + state.v);
+        }
+        syncCrumbs();
+      }
+
+      frame.addEventListener("load", () => {
+        const doc = hubDoc();
+        const style = doc.createElement("style");
+        style.textContent = HUB_CSS;
+        doc.head.append(style);
+        new MutationObserver(syncCrumbs).observe(doc.body, { subtree: true, childList: true, characterData: true });
+        // Number keys pick an option from inside the hub too, unless typing in a field.
+        doc.addEventListener("keydown", keys);
+        render();
+      });
+
+      function keys(e) {
+        if (e.ctrlKey || e.altKey || e.metaKey || e.target.closest?.("input, textarea, [contenteditable]")) return;
+        const v = { 1: "native", 2: "tinted", 3: "merged", 4: "cmd" }[e.key];
+        if (v) {
+          state.v = v;
+          render();
+        }
+      }
+      document.addEventListener("keydown", keys);
+      $("#variants").addEventListener("click", (e) => {
+        const b = e.target.closest("button");
+        if (!b) return;
+        state.v = b.dataset.v;
+        history.replaceState(null, "", "#" + state.v);
+        render();
+      });
+      $("#focused").addEventListener("change", (e) => {
+        state.focused = e.target.checked;
+        render();
+      });
+      $("#maxed").addEventListener("change", (e) => {
+        state.maxed = e.target.checked;
+        render();
+      });
+      const fromHash = () => {
+        if (!NOTES[location.hash.slice(1)]) return;
+        state.v = location.hash.slice(1);
+        render();
+      };
+      addEventListener("hashchange", fromHash);
+      fromHash();
+      render();
+    </script>
+  </body>
+</html>

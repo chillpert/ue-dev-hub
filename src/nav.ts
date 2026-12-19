@@ -3,7 +3,6 @@ import { api, type Link } from "./api";
 import { problemCount, rerender, store, type Screen, jobRunning, screenForJob } from "./store";
 import { errorText, h, hue, icon, toast } from "./ui";
 import { openLinkOr } from "./links";
-import { branchControl } from "./branches";
 
 const enterHooks: Partial<Record<Screen, () => void>> = {};
 
@@ -160,21 +159,21 @@ function tileColor(color: string | null, name: string) {
 /// The project's picture from `project.image`, or its first letter on its color. A picture sits
 /// on the project's color only when the team set one, so a logo with a transparent background
 /// shows as it is.
-function projectTile(e: { image: string | null; color: string | null; displayName: string }, small: boolean, missing = false) {
-  const cls = `project-tile${small ? " small" : ""}`;
+function projectTile(e: { image: string | null; color: string | null; displayName: string }, size: "small" | "tiny", missing = false) {
+  const cls = `project-tile ${size}`;
   if (e.image && !missing) return h("span", { class: `${cls} has-image`, style: e.color ? `background: ${e.color}` : "" }, h("img", { src: e.image, alt: "" }));
   return h("span", { class: cls, style: `background: ${missing ? "#3a4252" : tileColor(e.color, e.displayName)}` }, e.displayName[0]?.toUpperCase() ?? "?");
 }
 
-function swapper() {
+/// The project in the title bar, with the list of projects under it.
+export function projectSwitcher() {
   const p = store.project!;
-  const collapsed = store.sidebarCollapsed;
   const button = h(
     "button",
     {
       class: "swapper",
-      "aria-label": "Switch project",
-      title: collapsed ? `${p.displayName} · UE ${p.engineVersion}` : undefined,
+      "aria-label": `Switch project: ${p.displayName}`,
+      title: `${p.displayName} · UE ${p.engineVersion}`,
       "aria-expanded": store.swapperOpen ? "true" : "false",
       onclick: async () => {
         store.swapperOpen = !store.swapperOpen;
@@ -185,15 +184,9 @@ function swapper() {
         }
       },
     },
-    projectTile(p, false),
-    !collapsed &&
-      h(
-        "span",
-        { class: "col grow min0" },
-        h("span", { class: "strong ellipsis" }, p.displayName),
-        h("span", { class: "muted small ellipsis" }, `UE ${p.engineVersion}`),
-      ),
-    !collapsed && icon("updown", 16),
+    projectTile(p, "tiny"),
+    h("span", { class: "strong ellipsis" }, p.displayName),
+    icon("chevronDown", 14),
   );
 
   const menu =
@@ -217,7 +210,7 @@ function swapper() {
                 rerender();
               },
             },
-            projectTile(e, true, e.missing),
+            projectTile(e, "small", e.missing),
             h(
               "span",
               { class: "col grow min0" },
@@ -319,7 +312,6 @@ export function sidebar() {
   return h(
     "aside",
     { class: `sidebar ${collapsed ? "collapsed" : ""}` },
-    h("div", { class: "col gap-s" }, swapper(), branchControl()),
     h(
       "nav",
       { class: "col gap-2", "aria-label": "Main" },

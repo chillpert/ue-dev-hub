@@ -1170,10 +1170,9 @@ function list() {
   );
 }
 
-/// The control under the project name, with its drop-down.
+/// The branch and folder in the title bar, after the project, with its drop-down.
 export function branchControl() {
   const p = store.project!;
-  const collapsed = store.sidebarCollapsed;
   const f = here();
   const folder = f ? folderLabel(f) : p.folder && !p.folder.main ? p.folder.name : "main folder";
   const branch = p.branch && p.branch !== "HEAD" ? p.branch : "detached";
@@ -1183,7 +1182,7 @@ export function branchControl() {
     h(
       "button",
       {
-        class: `bp-where ${P.open ? "open" : ""} ${collapsed ? "collapsed" : ""}`,
+        class: `bp-where ${P.open ? "open" : ""}`,
         title: `${branch} · ${folder} (Ctrl+K)`,
         "aria-label": `Branches and folders: ${branch}, ${folder}`,
         "aria-expanded": P.open ? "true" : "false",
@@ -1193,21 +1192,15 @@ export function branchControl() {
         },
       },
       icon("branch", 15),
-      !collapsed &&
-        h(
-          "span",
-          { class: "col grow min0" },
-          h("span", { class: "ellipsis strong bp-where-b" }, branch),
-          h("span", { class: "bp-where-f" }, icon("folder", 11), h("span", { class: "ellipsis" }, folder)),
-        ),
-      !collapsed && f && f.changed > 0 && h("span", { class: "bp-cnt", title: `${f.changed} uncommitted changes` }, String(f.changed)),
-      !collapsed && icon("chevronDown", 14),
+      h("span", { class: "ellipsis strong bp-where-b" }, branch),
+      h("span", { class: "bp-where-f" }, icon("folder", 11), h("span", { class: "ellipsis" }, folder)),
+      f && f.changed > 0 && h("span", { class: "bp-cnt", title: `${f.changed} uncommitted changes` }, String(f.changed)),
+      icon("chevronDown", 14),
     ),
   );
 }
 
-/// Where the drop-down goes: under the control. The sidebar scrolls and would cut it off, so it's
-/// drawn over the page instead, at the control's place.
+/// Where the drop-down goes: under the control, drawn over the page.
 function dropPlace(): string {
   const a = document.querySelector(".bp-where")?.getBoundingClientRect();
   if (!a) {
