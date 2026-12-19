@@ -83,9 +83,22 @@ function release() {
     rerender();
   }
 }
+/// Whether a press here moves the window: on the title bar's empty part, as Tauri's drag script
+/// decides it (a drag region, with no button, link or field in between). Windows then keeps the
+/// release to itself, so nothing may wait for it.
+export function movesWindow(target: EventTarget | null): boolean {
+  const t = target instanceof Element ? target : null;
+  const region = t?.closest("[data-tauri-drag-region]");
+  if (!t || !region || region.getAttribute("data-tauri-drag-region") === "false") return false;
+  const clickable = t.closest("a, button, input, select, textarea, label, summary, [contenteditable]:not([contenteditable='false']), [tabindex]:not([tabindex='-1']), [role]");
+  return !clickable || !region.contains(clickable) || clickable.contains(region);
+}
+
 window.addEventListener(
   "pointerdown",
-  () => {
+  (e) => {
+    // Nothing under the mouse to keep while the window moves, and the release never comes.
+    if (movesWindow(e.target)) return;
     held = true;
     clearTimeout(heldTimer);
     heldTimer = window.setTimeout(release, 3000);

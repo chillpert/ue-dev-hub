@@ -5,7 +5,7 @@ import { go, onEnter, onEnterAddon, onLeaveLaunch, setAddonNavItems, setProjectH
 import { startDeepLinks } from "./deeplinks";
 import { branchPalette, onFolderChanged, resetPicker, workLog } from "./branches";
 import { addonCover, addonLog, addonNavItems, addonScreen, autoUpdateAddons, enterAddon, installDefaults, projectChangedAddons, refreshAddons, resetAddons } from "./addons";
-import { busy, current, jobRunning, renderNow, setRenderer, store, type BuiltinScreen } from "./store";
+import { busy, current, jobRunning, movesWindow, renderNow, setRenderer, store, type BuiltinScreen } from "./store";
 import { errorText, h, setPlatform, toast } from "./ui";
 import { checkForHubUpdate, offerInstall } from "./updater";
 import { loadNextcloud } from "./nextcloud";
@@ -369,6 +369,7 @@ window.addEventListener(
   "mousedown",
   (e) => {
     if (store.swapperOpen && !(e.target as HTMLElement).closest(".swapper-wrap")) {
+      if (movesWindow(e.target)) e.stopPropagation();
       store.swapperOpen = false;
       renderNow();
     }

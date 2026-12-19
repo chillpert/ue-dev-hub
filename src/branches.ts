@@ -6,7 +6,7 @@ import { api, type BranchRow, type DeletedBranch, type Picker, type PickerFolder
 import { contextMenu, type MenuEntry } from "./menu";
 import { go } from "./nav";
 import { launchNow } from "./screens/launch";
-import { busy, busyLabel, rerender, store } from "./store";
+import { busy, busyLabel, movesWindow, renderNow, rerender, store } from "./store";
 import { errorText, h, icon, modal, toast } from "./ui";
 import { open as pickFolder } from "@tauri-apps/plugin-dialog";
 
@@ -124,7 +124,12 @@ window.addEventListener(
   "mousedown",
   (e) => {
     const t = e.target as HTMLElement;
-    if (P.open && !t.closest(".bp-wrap") && !t.closest(".bp-drop") && !t.closest(".ctx-menu")) closePicker();
+    if (!P.open || t.closest(".bp-wrap") || t.closest(".bp-drop") || t.closest(".ctx-menu")) return;
+    // On the title bar's empty part the press only closes the list, as with any menu, and doesn't
+    // move the window too.
+    if (movesWindow(t)) e.stopPropagation();
+    P.open = false;
+    renderNow();
   },
   true,
 );
