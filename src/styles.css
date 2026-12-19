@@ -386,8 +386,10 @@ body:has(.backdrop) .tb-crumbs {
   padding: 0 2px;
 }
 
+/* Flex boxes, so the buttons in them shrink and cut their names short when the bar runs out of room. */
 .swapper-wrap {
   position: relative;
+  display: flex;
   min-width: 0;
 }
 
@@ -3002,9 +3004,11 @@ textarea.invalid {
 
 /* ---------- Branch and folder picker (src/branches.ts) ---------- */
 
-.bp-wrap { position: relative; min-width: 0; }
+.bp-wrap { position: relative; display: flex; min-width: 0; }
 .bp-where-b { color: var(--text); }
-.bp-where-f { color: var(--faint); font-size: 12px; display: flex; gap: 4px; align-items: center; min-width: 0; }
+/* The folder gives way before the branch. */
+.bp-where-f { color: var(--faint); font-size: 12px; display: flex; gap: 4px; align-items: center; min-width: 0; flex-shrink: 4; }
+.bp-where-f > svg { flex: none; }
 .bp-drop { position: fixed; z-index: 30; }
 .bp-list { width: 520px; max-height: min(720px, calc(100vh - 120px)); background: #151922; border: 1px solid var(--border-strong); border-radius: 12px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5); display: flex; flex-direction: column; overflow: hidden; }
 .bp-head { display: flex; gap: 8px; align-items: center; padding: 8px; border-bottom: 1px solid var(--border-soft); }
