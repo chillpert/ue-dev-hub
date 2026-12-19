@@ -127,6 +127,7 @@
         };
         // ---------- The Git addon (?git) ----------
         const GIT = new URLSearchParams(location.search).has("git");
+        const LOADED = Date.now();
         const ADDONS = new URLSearchParams(location.search).get("addons") ?? "C:/Users/chillpert/Repos/ue-dev-hub-addons";
         const DEMO = "http://localhost:5199";
         const addonUrl = (id) => `${DEMO}/@fs/${ADDONS}/addons/${id}/ui/dist`;
@@ -207,7 +208,8 @@
           get_after_launch: () => "keep",
           addons_list: () => ({
             installed: GIT
-              ? [{ id: "git", name: "Git", description: "Commit, push, update, stash and lock files.", version: "1.6.2", source: "official", enabled: true, chosen: false, projectDefault: true, pages: [{ id: "git", label: "Git", icon: "git" }], hasStyle: true, problem: null }]
+              ? // The hub asks for the page with its version in the address, so a new one per load keeps the browser from showing a build it kept.
+                [{ id: "git", name: "Git", description: "Commit, push, update, stash and lock files.", version: `1.6.2-dev.${LOADED}`, source: "official", enabled: true, chosen: false, projectDefault: true, pages: [{ id: "git", label: "Git", icon: "git" }], hasStyle: true, problem: null }]
               : [],
             platform: "windows",
           }),

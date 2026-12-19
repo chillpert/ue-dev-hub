@@ -40,7 +40,11 @@
       .chip.quick { background: none; border-style: dashed; }
       .note { flex-basis: 100%; color: #9aa3b3; line-height: 1.5; max-width: 1150px; margin: 0; }
       .note b { color: #c9d1de; font-weight: 600; }
-      iframe { flex: 1; min-height: 0; width: 100%; border: 0; display: block; background: #0f1115; }
+      iframe { flex: 1; min-height: 0; width: 100%; border: 0; display: block; background: #0f1115; align-self: center; }
+      iframe.sized { border-left: 1px solid #2c3341; border-right: 1px solid #2c3341; }
+      .pretend { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+      .pretend .act { font: inherit; color: #9aa3b3; background: #151922; border: 1px solid #232834; border-radius: 8px; padding: 5px 11px; cursor: pointer; }
+      .pretend .act:hover { color: #e8ebf0; }
     </style>
   </head>
   <body>
@@ -51,6 +55,7 @@
         <button data-v="today">Today</button>
         <button data-v="status">Title and status</button>
         <button data-v="title">Title only</button>
+        <button data-v="compact">Compact</button>
         <button data-v="none">No header</button>
       </div>
       <span class="label">Refresh</span>
@@ -59,12 +64,31 @@
         <button data-v="bar">Title bar, after the branch</button>
         <button data-v="right">Title bar, right</button>
       </div>
+      <div class="pretend">
+        <span class="label">Pretend</span>
+        <div class="seg" id="job">
+          <button data-v="">No job</button>
+          <button data-v="Compiling">Compiling</button>
+          <button data-v="Packaging">Packaging</button>
+        </div>
+        <div class="seg" id="editor">
+          <button data-v="closed">Editor closed</button>
+          <button data-v="open">Editor open</button>
+        </div>
+        <button class="act" id="age" title="Then click into the hub: it looks for new changes by itself when its window gets focus and the last look is 3 minutes old or more">5 minutes pass</button>
+        <span class="label">Window</span>
+        <div class="seg" id="width">
+          <button data-v="">Full</button>
+          <button data-v="1180">1180 (its first size)</button>
+          <button data-v="760">760 (the smallest)</button>
+        </div>
+      </div>
       <div class="extras" id="extras">
         <span class="label">Title bar</span>
         <span class="group">Status</span>
         <button class="chip" data-x="job" title="While the hub compiles, packages or downloads: a spinner and how far along it is. Click to go to it.">1 Running job</button>
-        <button class="chip" data-x="editor" title="Whether Unreal Editor is open. Click to open it, or to bring it to the front.">2 Unreal Editor</button>
-        <button class="chip" data-x="ahead" title="Commits this branch has that develop doesn't (↑) and new ones on develop (↓). Click to update.">3 Ahead / behind</button>
+        <button class="chip" data-x="editor" title="Whether Unreal Editor is open. When it is, clicking brings it to the front.">2 Unreal Editor</button>
+        <button class="chip" data-x="ahead" title="Commits this branch has that develop doesn't (↑) and new ones on develop (↓). Click to update: Launch's update dialog.">3 Ahead / behind</button>
         <button class="chip" data-x="setup" title="Setup problems, in place of the sidebar's “1 setup problem”. Click to open Setup.">4 Setup problems</button>
         <span class="group">Actions</span>
         <button class="chip" data-x="play" title="Launch, or Update &amp; Launch when there's something new, from every page.">5 Launch</button>
@@ -90,12 +114,13 @@
         today: "<b>Today:</b> the branch is in the title bar, beside the Launch and Git titles, and on the “Your branch” card. “3 new changes on develop” is in the header, the Updates row and the “New on develop” card.",
         status: "<b>Title and status:</b> the branch pills are gone; the headers keep “3 new changes on develop”, which the page says again below.",
         title: "<b>Title only:</b> every header is the page's name, its one-line description and its own buttons (Update and Push on Git, Check again on Setup). What changed is said once, where it's listed.",
+        compact: "<b>Compact:</b> one line on every page: the page's name, at its usual size, on the left and its own buttons on the right, with less space above it. No descriptions: each page already says what it does, like Report a problem's “Send to Discord” and Package's “What will happen”. The room comes from the description's line and the space above, not from the name.",
         none: "<b>No header:</b> only the pages' own buttons stay, on the right; pages without any start straight with their content. Refresh has to go to the title bar.",
       };
       const REFRESH_NOTES = {
         page: " <b>Refresh</b> stays on Launch and Git, the two pages that check the server.",
-        bar: " <b>Refresh</b> is in the title bar after the branch, saying when the server was last looked at (“2 min ago”), like GitHub Desktop's Fetch. One click checks for every page.",
-        right: " <b>Refresh</b> is at the right end of the title bar, before the window buttons and set apart from them by a line. It stays in one place whatever the project and branch are called.",
+        bar: " <b>Refresh</b> is in the title bar after the branch, saying when the server was last looked at (“2 min ago”), like GitHub Desktop's Fetch. One click checks for every page; coming back to the hub looks again when the last look is 3 minutes old.",
+        right: " <b>Refresh</b> is at the right end of the title bar, before the window buttons and set apart from them by a line. It stays in one place whatever the project and branch are called. Coming back to the hub looks again when the last look is 3 minutes old.",
       };
       const HUB_CSS = `
         html.no-branch .page-head .head-branch,
@@ -108,6 +133,16 @@
         html.no-head .git-head > .row { display: none; }
         html.no-head .page-head:not(:has(> :last-child button:not([title^="Check the server"]))) { display: none; }
         html.no-head .page-head, html.no-head .git-head { justify-content: flex-end; }
+        /* Compact: one line, the name at its usual size and the page's buttons, no description: each page
+           already says what it does (Send to Discord, What will happen). The buttons set the line's height,
+           so the room comes from the description's line and the space above. */
+        html.compact main.main { padding-top: 14px; }
+        /* flex-shrink: 0, or the page's column squeezes it to its least height and a wrapped description spills out. */
+        html.compact .page-head, html.compact .git-head { min-height: 36px; flex-shrink: 0; align-items: center; margin-bottom: -8px; }
+        /* The Git page spaces its parts closer; this brings it to the same 14 px below the header. */
+        html.compact .git-head { margin-bottom: -2px; }
+        html.compact .page-head > .col { flex-direction: row; flex-wrap: wrap; align-items: baseline; column-gap: 12px; row-gap: 0; min-width: 0; }
+        html.compact .page-head p.muted { display: none; margin: 0; }
         .mock-sync {
           display: flex; align-items: center; gap: 6px; height: 28px; margin-left: 4px; padding: 0 8px;
           border: 0; border-radius: 7px; background: none; color: var(--faint); font: inherit; font-size: 12px; cursor: pointer;
@@ -138,7 +173,8 @@
         const root = doc()?.documentElement;
         if (!root) return;
         root.classList.toggle("no-branch", state.head !== "today");
-        root.classList.toggle("no-status", state.head === "title" || state.head === "none");
+        root.classList.toggle("no-status", state.head === "title" || state.head === "compact" || state.head === "none");
+        root.classList.toggle("compact", state.head === "compact");
         root.classList.toggle("no-head", state.head === "none");
         root.classList.toggle("bar-refresh", refresh !== "page");
         root.dataset.refresh = refresh;
@@ -173,21 +209,41 @@
         b.title = syncTitle();
         b.innerHTML = REFRESH_ICON + "<span></span>";
         b.lastChild.textContent = ago();
-        b.addEventListener("click", async () => {
-          checking = true;
-          b.classList.add("busy");
-          placeSync();
-          d.querySelector('button[title^="Check the server"]')?.click();
-          await new Promise((r) => setTimeout(r, 900));
-          checking = false;
-          checkedAt = Date.now();
-          d.querySelector(".mock-sync")?.classList.remove("busy");
-          placeSync();
-        });
+        b.addEventListener("click", lookNow);
         if (right) bar.querySelector(".tb-buttons")?.before(b);
         else bar.querySelector(".tb-crumbs")?.after(b);
       }
       setInterval(placeSync, 15000);
+
+      /// Looks for new changes: what the title bar's Refresh does. It presses the page's own, which is only hidden.
+      async function lookNow() {
+        if (checking) return;
+        const d = doc();
+        checking = true;
+        d.querySelector(".mock-sync")?.classList.add("busy");
+        placeSync();
+        d.querySelector('button[title^="Check the server"]')?.click();
+        await new Promise((r) => setTimeout(r, 900));
+        checking = false;
+        checkedAt = Date.now();
+        d.querySelector(".mock-sync")?.classList.remove("busy");
+        placeSync();
+      }
+      // Coming back to the hub looks again, when the last look is a few minutes old.
+      const STALE_MS = 3 * 60 * 1000;
+      document.getElementById("age").addEventListener("click", () => {
+        checkedAt = Date.now() - 5 * 60 * 1000;
+        placeSync();
+      });
+
+      document.getElementById("width").addEventListener("click", (e) => {
+        const b = e.target.closest("button");
+        if (!b) return;
+        frame.style.width = b.dataset.v ? `${b.dataset.v}px` : "";
+        frame.classList.toggle("sized", !!b.dataset.v);
+        document.querySelectorAll("#width button").forEach((x) => x.classList.toggle("on", x === b));
+      });
+      document.querySelector('#width button[data-v=""]').classList.add("on");
 
       for (const group of ["head", "refresh"])
         document.getElementById(group).addEventListener("click", (e) => {
@@ -198,6 +254,9 @@
         });
 
       frame.addEventListener("load", () => {
+        frame.contentWindow.addEventListener("focus", () => {
+          if (doc().documentElement.classList.contains("bar-refresh") && Date.now() - checkedAt >= STALE_MS) lookNow();
+        });
         const style = doc().createElement("style");
         style.textContent = HUB_CSS;
         doc().head.append(style);
@@ -210,6 +269,15 @@
     <script>
       // ---------- Title bar ideas: each draws itself into the hub's title bar in the frame ----------
       const X = new Set(["job", "editor", "ahead"]);
+      for (const [id, apply] of [
+        ["job", (v) => { jobKind = v; jobPct = v === "Packaging" ? 12 : 42; redraw("job"); }],
+        ["editor", (v) => { editorOn = v === "open"; redraw("editor"); }],
+      ]) {
+        const seg = document.getElementById(id);
+        const pick = (b) => { seg.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); apply(b.dataset.v); };
+        seg.addEventListener("click", (e) => e.target.closest("button") && pick(e.target.closest("button")));
+        seg.querySelector(id === "job" ? '[data-v="Compiling"]' : '[data-v="closed"]').classList.add("on");
+      }
       const SUGGESTED = ["job", "editor", "ahead"];
       const ALL = [...document.querySelectorAll("#extras [data-x]")].map((b) => b.dataset.x);
       const svg = (body, size = 14, fill = "none") => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="${fill}" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
@@ -226,8 +294,6 @@
       };
       const X_CSS = `
         .mock-sync { white-space: nowrap; flex-shrink: 0; }
-        /* Where am I comes first: with too much in the bar the search box gives way, not the crumbs. */
-        html.x-crowd .tb-crumbs { flex-shrink: 0; }
         .mock-x.palette { flex-shrink: 1; min-width: 32px; overflow: hidden; }
         .mock-x.palette > span, .mock-x.palette > kbd { overflow: hidden; text-overflow: ellipsis; }
         html.x-setup .sidebar a.nav:has(.dot-wrap) { display: none; }
@@ -241,6 +307,14 @@
         .mock-x .spin svg { animation: mock-spin 0.8s linear infinite; display: block; }
         .mock-x .bar { width: 46px; height: 4px; border-radius: 2px; background: var(--border); overflow: hidden; }
         .mock-x .bar > i { display: block; height: 100%; background: var(--accent-line); }
+        .mock-x.static { cursor: default; }
+        .mock-x.static:hover { background: none; color: var(--faint); }
+        .mock-x.flash { background: var(--ok-pill); color: var(--ok-pill-text); }
+        /* Narrow windows: the job keeps its spinner and number, the editor its dot. */
+        @media (max-width: 1000px) {
+          .mock-x.job .word, .mock-x.job .bar, .mock-x.editor .word { display: none; }
+          .mock-x.editor { padding: 0 6px; }
+        }
         .mock-x .xdot { width: 7px; height: 7px; border-radius: 50%; background: #4a5263; }
         .mock-x .xdot.on { background: var(--ok); box-shadow: 0 0 0 3px #1a2a22; }
         .mock-x.ahead { gap: 8px; font-family: var(--mono); font-size: 11.5px; margin-left: 2px; }
@@ -267,7 +341,15 @@
       `;
 
       let jobPct = 42;
+      let jobKind = "Compiling";
       let editorOn = false;
+      /// Whether idea k shows now: the job only while one runs.
+      const shows = (k) => X.has(k) && (k !== "job" || !!jobKind);
+      /// Draws idea k again, after what it shows changed.
+      const redraw = (k) => {
+        fd()?.querySelectorAll(`.titlebar [data-x="${k}"]`).forEach((e) => e.remove());
+        placeExtras();
+      };
       const fd = () => frame.contentDocument;
       /// Opens the sidebar page whose name starts with label; false when there's none.
       const nav = (label) => {
@@ -285,13 +367,13 @@
         if (onclick) b.addEventListener("click", onclick);
         return b;
       };
-      const jobHtml = () => `<span class="spin">${I.spin}</span><span>Compiling ${jobPct}%</span><span class="bar"><i style="width:${jobPct}%"></i></span>`;
-      const editorHtml = () => `<span class="xdot ${editorOn ? "on" : ""}"></span><span>${editorOn ? "Unreal Editor" : "Editor closed"}</span>`;
+      const jobHtml = () => `<span class="spin">${I.spin}</span><span class="word">${jobKind}</span><span>${jobPct}%</span><span class="bar"><i style="width:${jobPct}%"></i></span>`;
+      const editorHtml = () => `<span class="xdot ${editorOn ? "on" : ""}"></span><span class="word">${editorOn ? "Unreal Editor" : "Editor closed"}</span>`;
 
       const BUILD = {
         sidebar: () => make("sidebar", "left", I.sidebar, "Show or hide the sidebar's labels (Ctrl+B)", () => fd().querySelector(".sidebar-toggle")?.click()),
         engine: () => make("engine", "engine", "UE 5.6", "Unreal Engine 5.6, built from source"),
-        ahead: () => make("ahead", "ahead", `<span class="up">↑4</span><span class="down">↓3</span>`, "4 commits develop doesn't have yet, 3 new on develop. Click to update.", () => nav("Git") || nav("Launch")),
+        ahead: () => make("ahead", "ahead", `<span class="up">↑4</span><span class="down">↓3</span>`, "4 commits develop doesn't have yet, 3 new on develop. Click to update.", () => (nav("Launch"), setTimeout(() => pressByText("Update & Launch"), 300))),
         folder: () => {
           const wrap = fd().createElement("span");
           wrap.className = "mock-x-wrap";
@@ -303,13 +385,24 @@
           wrap.append(slash, make("folder", "folder", `${I.folder}<span>main folder</span>`, "The folder this branch is checked out in. Click to switch.", () => fd().querySelector(".bp-where")?.click()));
           return wrap;
         },
-        job: () => make("job", "job", jobHtml(), "Compiling the editor. Click to see it.", () => nav("Launch")),
-        editor: () => make("editor", "editor", editorHtml(), "", (e) => {
-          editorOn = !editorOn;
-          const b = e.currentTarget;
-          b.innerHTML = editorHtml();
-          b.title = editorOn ? "Unreal Editor is open. Click to bring it to the front." : "Unreal Editor isn't open. Click to open it.";
-        }),
+        job: () => make("job", "job", jobHtml(), `${jobKind === "Packaging" ? "Packaging the game" : "Compiling the editor"}. Click to see it.`, () => nav("Launch")),
+        editor: () => {
+          if (!editorOn) {
+            // Closed: it only says so. Opening the editor stays Launch's job.
+            const s = fd().createElement("span");
+            s.className = "mock-x editor static";
+            s.dataset.x = "editor";
+            s.innerHTML = editorHtml();
+            s.title = "Unreal Editor isn't open";
+            return s;
+          }
+          return make("editor", "editor", editorHtml(), "Unreal Editor is open. Click to bring it to the front.", (e) => {
+            const b = e.currentTarget;
+            b.classList.add("flash");
+            b.lastChild.textContent = "Brought to front";
+            setTimeout(() => { b.classList.remove("flash"); b.lastChild.textContent = "Unreal Editor"; }, 1200);
+          });
+        },
         setup: () => make("setup", "setup", `${I.alert}<span>1</span>`, "1 setup problem: disk space. Click to open Setup.", () => nav("1 setup problem")),
         hubupdate: () => {
           const b = make("hubupdate", "icon", I.update + '<span class="badge"></span>', "UE Dev Hub 1.9.0 is ready. Click to restart into it.", () => (b.title = "Restarting would happen here."));
@@ -330,8 +423,7 @@
         const root = d?.documentElement;
         if (!bar || !root) return;
         for (const k of ["setup", "gear", "sidebar", "folder"]) root.classList.toggle(`x-${k}`, X.has(k));
-        root.classList.toggle("x-crowd", X.size > 0);
-        const want = ALL.filter((k) => X.has(k));
+        const want = ALL.filter(shows);
         const have = [...bar.querySelectorAll("[data-x]")].filter((e) => !e.parentElement.closest("[data-x]")).map((e) => e.dataset.x);
         const order = [...LEFT_FIRST, "engine", "ahead", "folder", ...RIGHT].filter((k) => want.includes(k));
         if (have.join() === order.join()) return;
@@ -346,7 +438,7 @@
         // The ahead chip right after the branch, the folder crumb after it.
         if (X.has("ahead") && X.has("folder")) crumbs.querySelector('[data-x="folder"].mock-x-wrap')?.before(crumbs.querySelector('.mock-x[data-x="ahead"]'));
         const anchor = bar.querySelector(".mock-sync.right") ?? bar.querySelector(".tb-buttons");
-        for (const k of RIGHT) if (X.has(k)) anchor ? anchor.before(BUILD[k]()) : bar.append(BUILD[k]());
+        for (const k of RIGHT) if (shows(k)) anchor ? anchor.before(BUILD[k]()) : bar.append(BUILD[k]());
       }
 
       // The job runs on, so it moves.
