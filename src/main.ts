@@ -116,13 +116,20 @@ function builtinScreen(draw: (() => HTMLElement) | undefined): HTMLElement {
   }
 }
 
+/// The title bar or the sidebar as it was, when this repaint draws it the same. The element under
+/// the pointer then stays: a new one would lose its hover look until the pointer moves, a flicker.
+function same(fresh: HTMLElement | null, selector: string): HTMLElement | null {
+  const old = fresh && app.querySelector<HTMLElement>(selector);
+  return old && old.outerHTML === fresh.outerHTML ? old : fresh;
+}
+
 function render() {
   const main = document.querySelector(".main");
   const scroll = main?.scrollTop ?? 0;
   const lists = keptScrolls();
   const focus = focusedField();
   if (!store.project) {
-    app.replaceChildren(h("div", { class: "frame" }, titleBar(), welcome()));
+    app.replaceChildren(h("div", { class: "frame" }, same(titleBar(), ".frame > .titlebar"), welcome()));
     redrawSettings();
     restoreFocus(focus);
     syncWeb();
@@ -140,7 +147,7 @@ function render() {
   const view = store.screen.startsWith("addon:") ? addonScreen(store.screen) : builtinScreen(screens[store.screen as BuiltinScreen]);
   // Built after the page, which may have just added or removed its cover.
   const cover = store.screen.startsWith("addon:") ? addonCover(store.screen) : null;
-  app.replaceChildren(h("div", { class: "frame" }, titleBar(), h("div", { class: "shell" }, sidebar(), cover ? h("div", { class: "page-area" }, view, cover) : view, branchPalette())));
+  app.replaceChildren(h("div", { class: "frame" }, same(titleBar(), ".frame > .titlebar"), h("div", { class: "shell" }, same(sidebar(), ".shell > .sidebar"), cover ? h("div", { class: "page-area" }, view, cover) : view, branchPalette())));
   const next = document.querySelector(".main");
   if (next) next.scrollTop = scroll;
   redrawSettings();
@@ -357,12 +364,17 @@ document.addEventListener("keydown", (e) => {
   toggleSidebar();
 });
 
-document.addEventListener("mousedown", (e) => {
-  if (store.swapperOpen && !(e.target as HTMLElement).closest(".swapper-wrap")) {
-    store.swapperOpen = false;
-    renderNow();
-  }
-});
+// Before Tauri's drag on the title bar, which stops the press (see the branch list's).
+window.addEventListener(
+  "mousedown",
+  (e) => {
+    if (store.swapperOpen && !(e.target as HTMLElement).closest(".swapper-wrap")) {
+      store.swapperOpen = false;
+      renderNow();
+    }
+  },
+  true,
+);
 
 // ---------- Startup ----------
 

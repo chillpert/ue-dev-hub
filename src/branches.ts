@@ -118,10 +118,16 @@ document.addEventListener("keydown", (e) => {
   else open(true);
 });
 
-document.addEventListener("mousedown", (e) => {
-  const t = e.target as HTMLElement;
-  if (P.open && !t.closest(".bp-wrap") && !t.closest(".bp-drop") && !t.closest(".ctx-menu")) closePicker();
-});
+// On the window and before the press goes anywhere: on the title bar's empty part Tauri takes the
+// press to move the window and stops it there, so a listener on the document never hears it.
+window.addEventListener(
+  "mousedown",
+  (e) => {
+    const t = e.target as HTMLElement;
+    if (P.open && !t.closest(".bp-wrap") && !t.closest(".bp-drop") && !t.closest(".ctx-menu")) closePicker();
+  },
+  true,
+);
 
 function focusFind() {
   requestAnimationFrame(() => {
