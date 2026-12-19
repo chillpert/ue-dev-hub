@@ -443,6 +443,39 @@ body:has(.backdrop) .tb-crumbs {
     transform: rotate(360deg);
   }
 }
+/* Unreal Editor has the project open: a green dot and its name, beside the Refresh. */
+.tb-editor {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+  height: 28px;
+  padding: 0 9px;
+  border: none;
+  border-radius: 7px;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.tb-editor:hover {
+  background: #151922;
+  color: var(--text);
+}
+.tb-editor-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ok);
+  box-shadow: 0 0 0 3px rgba(62, 207, 142, 0.16);
+}
+@media (max-width: 760px) {
+  .tb-editor-name {
+    display: none;
+  }
+}
 .titlebar.framed .tb-sync {
   position: relative;
   margin-right: 17px;

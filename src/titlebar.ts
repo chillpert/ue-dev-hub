@@ -6,7 +6,8 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { lookForChangesAddons } from "./addons";
 import { branchControl } from "./branches";
 import { projectSwitcher } from "./nav";
-import { loadHome, lookingAtServer, serverError } from "./screens/launch";
+import { api } from "./api";
+import { editorOpen, loadHome, lookingAtServer, serverError, watchEditor } from "./screens/launch";
 import { rerender, store } from "./store";
 import { h, icon, isWindows } from "./ui";
 
@@ -135,6 +136,29 @@ window.setInterval(() => {
   }
 }, 20_000);
 
+// ---------- Unreal Editor: open or not ----------
+
+/// Shown while Unreal Editor has this project open, since the hub won't change files under it
+/// then. A click only brings the editor to the front.
+function editorChip() {
+  if (!editorOpen()) return null;
+  const title = "Unreal Editor has this project open, so updating, switching branches and discarding wait until it's closed. Click to bring it to the front.";
+  return h(
+    "button",
+    {
+      class: "tb-editor",
+      title,
+      "aria-label": title,
+      onclick: async () => {
+        // Not there anymore: the next check takes the chip away.
+        if (!(await api.focusEditor().catch(() => false))) void watchEditor();
+      },
+    },
+    h("span", { class: "tb-editor-dot", "aria-hidden": "true" }),
+    h("span", { class: "tb-editor-name" }, "Unreal Editor"),
+  );
+}
+
 export function titleBar() {
   const p = store.project;
   if (!framed() && !p) return null;
@@ -146,6 +170,7 @@ export function titleBar() {
     { class: `titlebar ${framed() ? "framed" : ""}`, ...drag },
     p && h("div", { class: "tb-crumbs" }, projectSwitcher(), h("span", { class: "tb-slash", "aria-hidden": "true" }, "/"), branchControl()),
     h("div", { class: "grow" }),
+    p && editorChip(),
     p && refreshButton(),
     framed() && windowButtons(),
   );

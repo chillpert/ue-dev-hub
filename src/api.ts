@@ -664,6 +664,8 @@ export const api = {
   launchEditor: () => invoke<void>("launch_editor"),
   /** Whether an Unreal Editor has the open project open; one on another project doesn't count. */
   editorRunning: () => invoke<boolean>("editor_running"),
+  /** Brings the open project's Unreal Editor to the front. Resolves with whether there was one. */
+  focusEditor: () => invoke<boolean>("focus_editor"),
 
   packageInfo: () => invoke<PackageInfo>("package_info"),
   listBuilds: () => invoke<BuildsInfo>("list_builds"),

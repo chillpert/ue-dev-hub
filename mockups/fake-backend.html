@@ -28,7 +28,7 @@
           { hash: "7a3f4e5", author: "Robin", email: "robin@example.com", when: "3 hours ago", subject: "Add footstep sounds for stone floors" },
         ];
         const folders = [
-          { root: MAIN, top: MAIN, branch: "feat/bp-migration", commit: "a899533", main: true, name: "Marmortal", claude: false, changed: 3, compiled: true, editor: false },
+          { root: MAIN, top: MAIN, branch: "feat/bp-migration", commit: "a899533", main: true, name: "Marmortal", claude: false, changed: 3, compiled: true, editor: location.search.includes("editor") },
           wt("rungoyle-walk", "feat/rungoyle-walk", { changed: 38, editor: true }),
           wt("engine-docs", "wip/engine-docs", { claude: true }),
           { root: REPOS + "Marmortal-Worktrees/dev-hub-toml", top: REPOS + "Marmortal-Worktrees/dev-hub-toml", branch: "feat/dev-hub-toml", commit: "1b2c3d4", main: false, name: "dev-hub-toml", claude: false, changed: 0, compiled: false, editor: false },
@@ -289,6 +289,7 @@
           launch_editor: async () => { await wait(800); folderAt(here).editor = true; },
           editor_started: () => null,
           editor_running: () => folderAt(here).editor,
+          focus_editor: () => folderAt(here).editor,
           home_status: () => {
             const f = folderAt(here);
             const c = (hash, subject, when) => ({ hash, author: "Me", email: "me@example.com", when, subject });

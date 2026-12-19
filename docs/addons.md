@@ -116,6 +116,9 @@ The whole API is in [addon-api/index.d.ts](../addon-api/index.d.ts). In short:
   you show from the server, like file locks. The Refresh shows as busy until its promise settles.
   `hub.app.lastLookedForChanges()` says when the hub last looked; hubs without it have no such
   Refresh, so keep your own button for them.
+- While Unreal Editor has the project open, the title bar says so, and a click brings the editor
+  to the front. `hub.app.editorOpen()` is what it shows; hubs without it don't show it, so keep
+  your own notice for them.
 - `hub.app.setPages(pages)`: sidebar pages besides the ones in addon.toml, for pages
   that come from the project's settings. Put each in the `pages` object `activate` returned.
 - `hub.web`: web pages inside the hub. `slot(key, url, { allow })` is the element the

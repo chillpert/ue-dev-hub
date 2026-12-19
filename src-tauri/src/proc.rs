@@ -641,6 +641,105 @@ pub fn editor_running_for(uproject: &Path) -> bool {
         })
 }
 
+/// The process ids of the Unreal Editors that have this project open, matched the way
+/// `editor_running_for` matches them: an editor opened without a project counts too.
+fn editor_pids_for(uproject: &Path) -> Vec<u32> {
+    let norm = |s: &str| s.replace('/', "\\").to_lowercase();
+    let wanted = norm(&uproject.to_string_lossy());
+    let ours = |line: &str| {
+        let l = norm(line);
+        l.contains(&wanted) || !l.contains(".uproject")
+    };
+    let mut pids = vec![];
+    if cfg!(windows) {
+        let script = "Get-CimInstance Win32_Process -Filter \"Name like 'UnrealEditor%'\" | ForEach-Object { \"$($_.ProcessId)`t$($_.CommandLine)\" }";
+        let Ok(out) = run_timeout("powershell", &["-NoProfile", "-NonInteractive", "-Command", script], None, 20) else {
+            return pids;
+        };
+        for line in out.stdout.lines() {
+            let (pid, cmd) = line.split_once('\t').unwrap_or((line, ""));
+            if let Ok(pid) = pid.trim().parse::<u32>()
+                && ours(cmd)
+            {
+                pids.push(pid);
+            }
+        }
+    } else if let Ok(dir) = std::fs::read_dir("/proc") {
+        for e in dir.flatten() {
+            let Ok(pid) = e.file_name().to_string_lossy().parse::<u32>() else {
+                continue;
+            };
+            let Ok(bytes) = std::fs::read(e.path().join("cmdline")) else {
+                continue;
+            };
+            if editor_cmdline(&bytes).is_some_and(|l| ours(&l)) {
+                pids.push(pid);
+            }
+        }
+    }
+    pids
+}
+
+/// Brings the window of the Unreal Editor that has this project open to the front, restoring it
+/// when it's minimized. Says whether there was one to bring. Windows lets a program put another
+/// in front only while it is in front itself, which the hub is when someone clicks in it. On Linux
+/// it needs xdotool and does nothing without it.
+pub fn focus_editor_for(uproject: &Path) -> bool {
+    let pids = editor_pids_for(uproject);
+    if pids.is_empty() {
+        return false;
+    }
+    #[cfg(windows)]
+    {
+        use windows::Win32::Foundation::{HWND, LPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            EnumWindows, GW_OWNER, GetWindow, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SW_RESTORE, SetForegroundWindow, ShowWindow,
+        };
+        struct Search {
+            pids: Vec<u32>,
+            found: Option<HWND>,
+        }
+        unsafe extern "system" fn each(hwnd: HWND, lparam: LPARAM) -> windows::core::BOOL {
+            // SAFETY: lparam is the Search below, alive for the whole EnumWindows call.
+            let search = unsafe { &mut *(lparam.0 as *mut Search) };
+            let mut pid = 0u32;
+            // SAFETY: plain queries on a window handle Windows just handed over.
+            let main = unsafe {
+                GetWindowThreadProcessId(hwnd, Some(&mut pid));
+                IsWindowVisible(hwnd).as_bool() && GetWindow(hwnd, GW_OWNER).is_err()
+            };
+            if main && search.pids.contains(&pid) {
+                search.found = Some(hwnd);
+                return false.into();
+            }
+            true.into()
+        }
+        let mut search = Search { pids, found: None };
+        // SAFETY: the callback only reads and writes `search`, which outlives the call. EnumWindows
+        // reports an error when the callback stops early, which is how a find ends.
+        unsafe {
+            let _ = EnumWindows(Some(each), LPARAM(&mut search as *mut Search as isize));
+        }
+        let Some(hwnd) = search.found else {
+            return false;
+        };
+        // SAFETY: the handle came from EnumWindows; a window closed since makes these fail quietly.
+        unsafe {
+            if IsIconic(hwnd).as_bool() {
+                let _ = ShowWindow(hwnd, SW_RESTORE);
+            }
+            SetForegroundWindow(hwnd).as_bool()
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        pids.iter().any(|pid| {
+            run("xdotool", &["search", "--onlyvisible", "--pid", &pid.to_string(), "windowactivate"], None)
+                .is_ok_and(|o| o.ok)
+        })
+    }
+}
+
 /// For each of `uprojects`, whether an Unreal Editor has exactly that project open. For showing
 /// which copy of a project is open; checks before changing files use `editor_running_for`.
 pub fn editors_open_for(uprojects: &[std::path::PathBuf]) -> Vec<bool> {

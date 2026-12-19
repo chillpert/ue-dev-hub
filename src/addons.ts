@@ -9,6 +9,7 @@ import { busy, busyLabel, current, rerender, store, type Screen } from "./store"
 import { confirmDialog, dialogOpen, errorText, h, icon, modal, plural, registerIcon, toast } from "./ui";
 import { contextMenu, type MenuEntry } from "./menu";
 import { pickerServices } from "./branches";
+import { editorOpen } from "./screens/launch";
 import { addLinkHandler, addLinkRoute, dropLinkHandlers, openLink, type LinkHandler, type LinkRoute } from "./links";
 import { closeWeb, onWebNavigate, onWebNewWindow, onWebTitle, preloadWeb, retryWeb, signOutWeb, webAction, webSlot, webUrl } from "./web";
 
@@ -204,6 +205,7 @@ function hubFor(id: string): Contract.Hub {
       revealPath: (path: string) => api.revealPath(path),
       openUrl: (url: string) => openLink(url),
       lastLookedForChanges: () => store.lookedAt || null,
+      editorOpen: () => editorOpen(),
       checkUpdates: () => api.checkUpdates(id),
       branches: () => pickerServices.list(),
       switchBranch: (name: string) => pickerServices.switchBranch(String(name)),

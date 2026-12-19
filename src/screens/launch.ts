@@ -76,7 +76,7 @@ function chosenMode(): Mode {
 /// Unreal Editor has this folder's project open (an editor on another folder doesn't count).
 /// Then nothing on this page may run: an update would change files under it, and a second
 /// editor can't open the same project.
-function editorOpen(): boolean {
+export function editorOpen(): boolean {
   return !!launch.status?.editorRunning;
 }
 
@@ -111,7 +111,7 @@ export function onEditorChange(fn: (running: boolean) => void) {
   editorListeners.push(fn);
 }
 
-async function watchEditor() {
+export async function watchEditor() {
   if (editorWatch.busy || !store.project || document.visibilityState !== "visible") return;
   editorWatch.busy = true;
   try {

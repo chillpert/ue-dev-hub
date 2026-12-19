@@ -1135,6 +1135,16 @@ async fn editor_running(app: AppHandle) -> bool {
     .unwrap_or(false)
 }
 
+/// Brings the open project's Unreal Editor to the front. Says whether there was one to bring.
+#[tauri::command]
+async fn focus_editor(app: AppHandle) -> bool {
+    tauri::async_runtime::spawn_blocking(move || {
+        current_project(&app).is_ok_and(|p| proc::focus_editor_for(&p.uproject))
+    })
+    .await
+    .unwrap_or(false)
+}
+
 #[tauri::command]
 async fn launch_editor(app: AppHandle) -> Result<(), String> {
     blocking(move || {
@@ -2505,6 +2515,7 @@ pub fn run() {
             build_project,
             launch_editor,
             editor_running,
+            focus_editor,
             package_info,
             list_builds,
             run_build,

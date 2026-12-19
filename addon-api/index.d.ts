@@ -300,6 +300,12 @@ export interface Hub {
      * addon needs no Refresh button of its own; older hubs don't have it.
      */
     lastLookedForChanges?(): number | null;
+    /**
+     * Whether Unreal Editor has the project open, as the hub last saw it (it looks every few
+     * seconds). A hub with this shows it in its title bar, so an addon needs no notice of its own;
+     * older hubs don't have it.
+     */
+    editorOpen?(): boolean;
     /** The hub's update check for the current branch. */
     checkUpdates(): Promise<UpdateInfo>;
     /** The project's branches and folders, as the hub's branch list shows them. */
