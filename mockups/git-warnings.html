@@ -1,0 +1,456 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Git page warnings</title>
+    <!--
+      The Git page's two lock banners take a full-width card each above the tabs, every time the page
+      opens. The real hub on the fake backend with the Git addon (fake-backend.html?git: start the
+      "git-demo" launch configuration too); npm run dev, then open /mockups/git-warnings.html. Each
+      option adds CSS to the hub in the frame and draws its pieces into the Git page; their buttons
+      press the banners' own, which are only hidden.
+    -->
+    <style>
+      * { box-sizing: border-box; }
+      html, body { margin: 0; height: 100%; }
+      body {
+        display: flex;
+        flex-direction: column;
+        font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+        font-size: 13px;
+        color: #e8ebf0;
+        background: #05070b;
+        color-scheme: dark;
+      }
+      .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 10px 16px; background: #0d1016; border-bottom: 1px solid #1c212b; }
+      .controls h1 { margin: 0; font-size: 14px; font-weight: 600; }
+      .seg { display: flex; padding: 3px; gap: 2px; border-radius: 9px; background: #151922; border: 1px solid #232834; }
+      .seg button { font: inherit; color: #9aa3b3; background: none; border: 0; border-radius: 6px; padding: 5px 11px; cursor: pointer; white-space: nowrap; }
+      .seg button:hover { color: #e8ebf0; }
+      .seg button.on { background: #1f2533; color: #e8ebf0; box-shadow: inset 0 0 0 1px #2c3341; }
+      .label { color: #8b94a5; }
+      .note { flex-basis: 100%; color: #9aa3b3; line-height: 1.5; max-width: 1150px; margin: 0; }
+      .note b { color: #c9d1de; font-weight: 600; }
+      iframe { flex: 1; min-height: 0; width: 100%; border: 0; display: block; background: #0f1115; align-self: center; }
+      iframe.sized { border-left: 1px solid #2c3341; border-right: 1px solid #2c3341; }
+    </style>
+  </head>
+  <body>
+    <div class="controls">
+      <h1>Git page warnings</h1>
+      <span class="label">Warnings</span>
+      <div class="seg" id="v">
+        <button data-v="today">Today</button>
+        <button data-v="a">A: on the files</button>
+        <button data-v="b">B: chips by the tabs</button>
+        <button data-v="c">C: one slim line</button>
+        <button data-v="ab">A and B</button>
+      </div>
+      <span class="label">Rows</span>
+      <div class="seg" id="rows">
+        <button data-v="two">Header, then tabs</button>
+        <button data-v="one">One row</button>
+      </div>
+      <span class="label">File list</span>
+      <div class="seg" id="list">
+        <button data-v="today">36%</button>
+        <button data-v="wide">Wider</button>
+      </div>
+      <span class="label">Lock marks</span>
+      <div class="seg" id="marks">
+        <button data-v="words">Words</button>
+        <button data-v="icons">Icons, but others' names</button>
+      </div>
+      <span class="label">Window</span>
+      <div class="seg" id="width">
+        <button data-v="">Full</button>
+        <button data-v="1180">1180</button>
+        <button data-v="760">760</button>
+      </div>
+      <p class="note" id="note"></p>
+    </div>
+    <iframe id="hub" src="/mockups/fake-backend.html?git" title="UE Dev Hub"></iframe>
+
+    <script>
+      const NOTES = {
+        today: "<b>Today:</b> a card for each warning, full width above the tabs, about 110 px together before the files start. Both are about particular files, which the list below shows again.",
+        a: "<b>A: on the files.</b> No banners. The file someone else locked already says so on its row, in red. Changed files nobody has locked get an amber “Not locked” on theirs: click it to lock. The commit box speaks up when it matters: it already refuses a ticked file someone else holds, and now says when ticked files aren't locked, with a button to lock them. All 110 px go back to the files. The catch: you see it only on the Changes tab, and on a long list only when you scroll to the row.",
+        b: "<b>B: chips by the tabs.</b> No banners. Red, a closed lock and how many: files you changed that someone else has locked. Amber, an open lock: files you changed that nobody has, a reminder to lock them. They show on every tab. Click one for the files and what you can do: Lock, Show in Locks, the unlock command. All 110 px go back to the files.",
+        c: "<b>C: one slim line.</b> Both warnings in one strip with their main buttons: about 34 px in place of 110. Show opens that warning's list below it, as today. Changes the least.",
+        ab: "<b>A and B:</b> the chips keep the summary in sight on every tab, the marks on the rows and the commit box say which file and what to do. No banners.",
+      };
+      const svg = (body, size = 13) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+      const I = {
+        alert: svg('<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/>'),
+        unlock: svg('<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.8-1.2"/>', 12),
+        lock: svg('<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>', 12),
+        chev: svg('<path d="m6 9 6 6 6-6"/>', 12),
+      };
+      const HUB_CSS = `
+        /* Every option hides the banners; their buttons stay in the page and the options press them. */
+        html.v-a .file-list-banner, html.v-b .file-list-banner { display: none; }
+
+        /* A: on the files */
+        .lock.mock-none { background: var(--warn-pill); color: var(--warn-pill-text); cursor: pointer; font-family: inherit; border: 0; }
+        .lock.mock-none:hover { filter: brightness(1.15); }
+        .lock.mock-none .on-hover { display: none; }
+        .file-row:hover .lock.mock-none .on-hover { display: inline; }
+        .file-row:hover .lock.mock-none .off-hover { display: none; }
+        .mock-commit-note { display: flex; align-items: center; gap: 8px; margin: 0; padding: 7px 10px; border-radius: 8px;
+          background: var(--warn-pill); color: var(--warn-pill-text); font-size: 12px; line-height: 1.35; }
+        .mock-commit-note svg { flex: none; }
+        .mock-commit-note span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .mock-commit-note button { flex: none; font: inherit; font-weight: 600; color: inherit; background: none; border: 1px solid currentColor;
+          border-radius: 6px; padding: 2px 8px; cursor: pointer; opacity: 0.9; }
+        .mock-commit-note button:hover { opacity: 1; background: rgba(245, 183, 79, 0.1); }
+
+        /* B: chips by the tabs. Red: files you changed that someone else has locked; amber: files you
+           changed that nobody has, a reminder to lock them. */
+        .mock-chips { display: flex; gap: 6px; margin-left: auto; align-items: center; min-width: 0; }
+        .mock-chip { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 28px; min-width: 32px; padding: 0 9px;
+          border-radius: 999px; border: 1px solid transparent; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+        .mock-chip svg { flex: none; }
+        .mock-chip.error { background: var(--error-bg); color: var(--error); }
+        .mock-chip.warn { background: var(--warn-pill); color: var(--warn-pill-text); }
+        .mock-chip:hover, .mock-chip.on { border-color: currentColor; }
+
+        /* Its popup: what it's about, the files, and what you can do. */
+        .mock-pop { position: fixed; z-index: 60; width: min(420px, calc(100vw - 24px)); display: flex; flex-direction: column;
+          border: 1px solid var(--border-strong); border-radius: 12px; background: var(--surface-2); box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55); overflow: hidden; }
+        .mock-pop .pop-head { display: flex; gap: 10px; padding: 14px 16px 12px; }
+        .mock-pop .pop-icon { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; }
+        .mock-pop.error .pop-icon { background: var(--error-bg); color: var(--error); }
+        .mock-pop.warn .pop-icon { background: var(--warn-pill); color: var(--warn-pill-text); }
+        .mock-pop .pop-title { font-size: 13px; font-weight: 600; color: var(--text); line-height: 1.35; }
+        .mock-pop .pop-text { margin-top: 3px; font-size: 12px; color: var(--muted); line-height: 1.45; }
+        .mock-pop ul { list-style: none; margin: 0; padding: 4px 0; max-height: 220px; overflow-y: auto; border-top: 1px solid var(--border); }
+        .mock-pop li { display: flex; align-items: center; gap: 10px; padding: 6px 16px; }
+        .mock-pop li .f { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+        .mock-pop li .n { font-size: 12.5px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .mock-pop li .dir { font-size: 11.5px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+        .mock-pop li .who { flex: none; font-size: 11.5px; color: var(--muted); }
+        .mock-pop .pop-foot { display: flex; gap: 8px; justify-content: flex-end; padding: 10px 12px; border-top: 1px solid var(--border); background: var(--surface); }
+        .mock-pop .pop-foot button { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 8px; font: inherit; font-size: 12.5px; cursor: pointer;
+          border: 1px solid var(--border-strong); background: var(--surface-3); color: var(--text-2); }
+        .mock-pop .pop-foot button:hover { color: var(--text); border-color: var(--faint); }
+        .mock-pop .pop-foot button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+        .mock-pop .pop-foot button.primary:hover { background: var(--accent-hover); }
+
+        /* One row */
+        html.one-row .git-head > .row { flex: 1 1 auto; min-width: 0; column-gap: 20px; }
+        html.one-row .git-head > .row > .row.between { flex: 0 1 auto; }
+        html.one-row .git-head .mock-chips { margin-left: 0; }
+        html.one-row .git-head .actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
+
+        /* Wider list */
+        @media (min-width: 900px) { html.wide-list .git-split { grid-template-columns: minmax(320px, 46%) minmax(0, 1fr); } }
+
+        /* Icon marks: yours and "Not locked" lose their words; someone else's keeps the name. */
+        html.icon-marks .file-row .lock.mine, html.icon-marks .file-row .lock.mock-none { gap: 0; padding: 3px 5px; }
+        html.icon-marks .file-row .lock.mine { font-size: 0; }
+        html.icon-marks .file-row .lock.mock-none .off-hover { display: none; }
+        html.v-b .file-list-banner > p { margin-top: 0; }
+
+        /* C: one slim line */
+        html.v-c .file-list-banner > summary { display: none; }
+        html.v-c .file-list-banner:not([open]) { display: none; }
+        html.v-c .file-list-banner > p { margin-top: 0; }
+        .mock-strip { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; min-height: 34px; padding: 4px 6px 4px 12px; flex-shrink: 0;
+          border: 1px solid var(--border); border-radius: 10px; background: var(--surface); font-size: 12.5px; }
+        .mock-strip .part { display: flex; align-items: center; gap: 7px; min-width: 0; }
+        .mock-strip .part > svg { flex: none; }
+        .mock-strip .part.error > svg { color: var(--error); }
+        .mock-strip .part.warn > svg { color: var(--warn); }
+        .mock-strip .part span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
+        .mock-strip .part span b { color: var(--text); font-weight: 600; }
+        .mock-strip .sep { width: 1px; align-self: stretch; margin: 4px 0; background: var(--border); }
+        .mock-strip button { font: inherit; font-size: 12px; color: var(--link); background: none; border: 0; border-radius: 6px; padding: 3px 7px; cursor: pointer; white-space: nowrap; }
+        .mock-strip button:hover { background: var(--surface-3); color: var(--link-hover); }
+      `;
+
+      const frame = document.getElementById("hub");
+      const doc = () => frame.contentDocument;
+      let v = "today";
+      const lay = { rows: "two", list: "today", marks: "words" };
+      const LAY_NOTES = {
+        one: " <b>One row:</b> the tabs join the page's name and its buttons, with B's chips before Update; one row less above the files. It wraps when the window is narrow.",
+        wide: " <b>Wider list:</b> the files get 46% of the width in place of 36%, so names are cut short less; the file's own pane keeps plenty.",
+        icons: " <b>Icons:</b> your locks and A's “Not locked” are just the lock icon (the tooltip says which), which leaves the names more room. Someone else's lock keeps their name, since that's what you need to know.",
+      };
+
+      function render() {
+        document.querySelectorAll("#v button").forEach((b) => b.classList.toggle("on", b.dataset.v === v));
+        for (const k of Object.keys(lay)) document.querySelectorAll(`#${k} button`).forEach((b) => b.classList.toggle("on", b.dataset.v === lay[k]));
+        document.getElementById("note").innerHTML = NOTES[v] + Object.values(lay).map((x) => LAY_NOTES[x] ?? "").join("");
+        const root = doc()?.documentElement;
+        if (!root) return;
+        root.classList.toggle("v-a", v === "a" || v === "ab");
+        root.classList.toggle("v-b", v === "b" || v === "ab");
+        root.classList.toggle("v-c", v === "c");
+        root.classList.toggle("one-row", lay.rows === "one");
+        root.classList.toggle("wide-list", lay.list === "wide");
+        root.classList.toggle("icon-marks", lay.marks === "icons");
+        if (!root.classList.contains("v-b")) closePop();
+        place();
+      }
+
+      /// What the banners say, read from the page: the files someone else locked, and the ones nobody has.
+      function read(d) {
+        const error = d.querySelector("main .file-list-banner.error");
+        const warn = d.querySelector("main .file-list-banner.warn");
+        const files = (b) => [...(b?.querySelectorAll(".banner-files li") ?? [])].map((li) => ({ path: li.title, owner: li.querySelector(".muted")?.textContent ?? "" }));
+        return { error, warn, theirs: files(error), unlocked: files(warn).map((f) => f.path) };
+      }
+      const name = (p) => p.split("/").pop();
+      const press = (banner, label) => [...(banner?.querySelectorAll(".actions button") ?? [])].find((b) => b.textContent.includes(label))?.click();
+
+      let placing = false;
+      /// Draws the option's pieces into the Git page. The page draws itself again often; this puts them back.
+      function place() {
+        const d = doc();
+        if (!d?.querySelector("main .git-head") || placing) return;
+        placing = true;
+        try {
+          const root = d.documentElement;
+          const w = read(d);
+          const A = root.classList.contains("v-a"), B = root.classList.contains("v-b"), C = root.classList.contains("v-c");
+          rowMarks(d, A ? w.unlocked : [], w);
+          commitNote(d, A ? w : null);
+          chips(d, B ? w : null);
+          strip(d, C ? w : null);
+          oneRow(d, root.classList.contains("one-row"));
+          // Last: the chips may just have moved into the header.
+          if (pop) placePop();
+        } finally {
+          placing = false;
+        }
+      }
+
+      // ---------- A ----------
+      function rowMarks(d, unlocked, w) {
+        for (const row of d.querySelectorAll(".file-row")) {
+          const path = `${row.querySelector(".file-name .d")?.textContent ?? ""}/${row.querySelector(".file-name .n")?.textContent ?? ""}`;
+          const has = row.querySelector(".mock-none");
+          const want = unlocked.includes(path);
+          if (!want) { has?.remove(); continue; }
+          if (has) continue;
+          const b = d.createElement("button");
+          b.className = "lock clickable mock-none";
+          b.title = "Nobody has this file locked, so someone else could change it too and one of you would lose work. Click to lock it.";
+          b.innerHTML = `${I.unlock}<span class="off-hover">Not locked</span><span class="on-hover">Lock it</span>`;
+          b.addEventListener("click", (e) => { e.stopPropagation(); press(read(d).warn, "Lock"); });
+          row.querySelector(".row-actions")?.before(b);
+        }
+      }
+      function commitNote(d, w) {
+        const box = d.querySelector(".commit-box");
+        let note = d.querySelector(".mock-commit-note");
+        const ticked = w ? [...d.querySelectorAll(".file-row")].filter((r) => r.querySelector("input:checked")).map((r) => `${r.querySelector(".file-name .d")?.textContent}/${r.querySelector(".file-name .n")?.textContent}`) : [];
+        const loose = ticked.filter((p) => w.unlocked.includes(p));
+        if (!box || !loose.length) return note?.remove();
+        const text = loose.length === 1 ? `${name(loose[0])} isn't locked` : `${loose.length} ticked files aren't locked`;
+        if (note && note.querySelector("span").textContent === text && box.contains(note)) return;
+        note?.remove();
+        note = d.createElement("p");
+        note.className = "mock-commit-note";
+        note.innerHTML = `${I.unlock}<span></span><button>Lock ${loose.length === 1 ? "it" : "them"}</button>`;
+        note.title = "Nobody holds a lock on them, so someone else could change them too and one of you would lose work.";
+        note.querySelector("span").textContent = text;
+        note.querySelector("button").addEventListener("click", () => press(read(d).warn, "Lock"));
+        box.querySelector("#commit-btn")?.before(note);
+      }
+
+      // ---------- B ----------
+      const LOCKED = svg('<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>', 14);
+      const OPEN = svg('<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.8-1.2"/>', 14);
+      const COPY = svg('<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>', 13);
+      const files = (n) => (n === 1 ? "1 file" : `${n} files`);
+      function chips(d, w) {
+        const row = d.querySelector('main [role="tablist"]')?.parentElement;
+        let el = d.querySelector(".mock-chips");
+        if (!w || !row || (!w.theirs.length && !w.unlocked.length)) { closePop(); return el?.remove(); }
+        const want = [
+          // Red: a closed lock and how many; who holds them is in its popup.
+          w.theirs.length && ["error", `${LOCKED}<span>${w.theirs.length}</span>`, `${files(w.theirs.length)} you changed ${w.theirs.length === 1 ? "is" : "are"} locked by someone else, so you can't commit ${w.theirs.length === 1 ? "it" : "them"}`],
+          // Amber: an open lock, a reminder to lock.
+          w.unlocked.length && ["warn", OPEN, `${files(w.unlocked.length)} you changed ${w.unlocked.length === 1 ? "isn't" : "aren't"} locked. Lock ${w.unlocked.length === 1 ? "it" : "them"} so nobody else changes ${w.unlocked.length === 1 ? "it" : "them"} meanwhile`],
+        ].filter(Boolean);
+        const key = JSON.stringify(want.map((x) => x[2])) + (pop?.dataset.tone ?? "");
+        if (el && el.dataset.key === key && (row.contains(el) || el.closest(".git-head"))) return;
+        el?.remove();
+        el = d.createElement("div");
+        el.className = "mock-chips";
+        el.dataset.key = key;
+        for (const [tone, html, title] of want) {
+          const b = d.createElement("button");
+          b.className = `mock-chip ${tone} ${pop?.dataset.tone === tone ? "on" : ""}`;
+          b.dataset.tone = tone;
+          b.title = `${title}.`;
+          b.innerHTML = html;
+          b.addEventListener("click", (e) => { e.stopPropagation(); togglePop(tone); });
+          el.append(b);
+        }
+        row.append(el);
+      }
+
+      /// The chip's popup, drawn outside the page (in the frame's body), so it stays while the page draws itself again.
+      let pop = null;
+      function togglePop(tone) {
+        const was = pop?.dataset.tone;
+        closePop();
+        if (was === tone) return;
+        const d = doc();
+        const w = read(d);
+        const n = tone === "error" ? w.theirs.length : w.unlocked.length;
+        if (!n) return;
+        pop = d.createElement("div");
+        pop.className = `mock-pop ${tone}`;
+        pop.dataset.tone = tone;
+        const esc = (x) => x.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+        const head = tone === "error"
+          ? [`${files(n)} you changed ${n === 1 ? "is" : "are"} locked by someone else`, `You can't commit ${n === 1 ? "it" : "them"} while they hold the lock. Leave ${n === 1 ? "it" : "them"} unticked, discard your changes, or ask them to unlock.`]
+          : [`${files(n)} you changed ${n === 1 ? "isn't" : "aren't"} locked`, `Nobody holds a lock, so someone else could change ${n === 1 ? "it" : "them"} too and one of you would lose work.`];
+        const list = tone === "error" ? w.theirs : w.unlocked.map((path) => ({ path, owner: "" }));
+        pop.innerHTML = `
+          <div class="pop-head"><span class="pop-icon">${tone === "error" ? LOCKED : OPEN}</span>
+            <div><div class="pop-title">${esc(head[0])}</div><div class="pop-text">${esc(head[1])}</div></div></div>
+          <ul>${list.map((f) => {
+            const i = f.path.lastIndexOf("/");
+            return `<li title="${esc(f.path)}"><span class="f"><span class="n">${esc(f.path.slice(i + 1))}</span><span class="dir">${esc(f.path.slice(0, i))}</span></span>${f.owner ? `<span class="who">${esc(f.owner)}</span>` : ""}</li>`;
+          }).join("")}</ul>
+          <div class="pop-foot"></div>`;
+        const foot = pop.querySelector(".pop-foot");
+        const button = (label, html, fn, primary) => {
+          const b = d.createElement("button");
+          b.className = primary ? "primary" : "";
+          b.innerHTML = html;
+          b.addEventListener("click", () => { fn(); closePop(); });
+          foot.append(b);
+        };
+        const banner = () => read(d)[tone];
+        button("Show in Locks", `${LOCKED}Show in Locks`, () => press(banner(), "Show in Locks"));
+        if (tone === "error") button("Copy unlock", `${COPY}${w.theirs.length === 1 ? "Copy unlock command" : "Copy unlock commands"}`, () => press(banner(), "Copy unlock"), true);
+        else button("Lock", `${LOCKED}${n === 1 ? "Lock it" : `Lock ${n}`}`, () => press(banner(), "Lock"), true);
+        d.body.append(pop);
+        placePop();
+        place();
+      }
+      function placePop() {
+        const chip = pop && doc().querySelector(`.mock-chip[data-tone="${pop.dataset.tone}"]`);
+        if (!chip) return closePop();
+        const r = chip.getBoundingClientRect();
+        pop.style.top = `${r.bottom + 8}px`;
+        pop.style.right = `${Math.max(12, doc().documentElement.clientWidth - r.right)}px`;
+      }
+      function closePop() {
+        if (!pop) return;
+        pop.remove();
+        pop = null;
+        place();
+      }
+
+      // ---------- One row: the tab row moves into the header, and B's chips before its buttons ----------
+      function oneRow(d, on) {
+        const head = d.querySelector("main .git-head");
+        const tabs = d.querySelector('main [role="tablist"]')?.parentElement;
+        const chipsEl = d.querySelector(".mock-chips");
+        if (!head || !tabs) return;
+        const title = head.firstElementChild;
+        const actions = head.querySelector(".actions");
+        if (on) {
+          if (tabs.parentElement !== title) title.append(tabs);
+          if (chipsEl && actions && chipsEl.parentElement !== actions) actions.prepend(chipsEl);
+        } else if (tabs.parentElement === title) {
+          // Back where the page draws it: before the file list.
+          d.querySelector("main .git-split")?.before(tabs);
+          if (chipsEl) tabs.append(chipsEl);
+        }
+      }
+
+      // ---------- C ----------
+      function strip(d, w) {
+        let el = d.querySelector(".mock-strip");
+        const first = d.querySelector("main .file-list-banner");
+        if (!w || !first) return el?.remove();
+        const key = `${w.theirs.length}|${w.unlocked.length}|${w.error?.open}|${w.warn?.open}`;
+        if (el && el.dataset.key === key && el.nextElementSibling === first) return;
+        el?.remove();
+        el = d.createElement("div");
+        el.className = "mock-strip";
+        el.dataset.key = key;
+        const part = (tone, html, buttons) => {
+          const p = d.createElement("div");
+          p.className = `part ${tone}`;
+          p.innerHTML = `${tone === "error" ? I.alert : I.unlock}<span>${html}</span>`;
+          for (const [label, fn] of buttons) {
+            const b = d.createElement("button");
+            b.textContent = label;
+            b.addEventListener("click", fn);
+            p.append(b);
+          }
+          return p;
+        };
+        const esc = (s) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+        const toggle = (b) => () => { b.open = !b.open; place(); };
+        if (w.theirs.length) {
+          const owners = [...new Set(w.theirs.map((f) => f.owner))];
+          const what = w.theirs.length === 1 ? `<b>${esc(name(w.theirs[0].path))}</b> is locked by ${esc(owners[0])}` : `<b>${w.theirs.length} files</b> are locked by ${esc(owners.length === 1 ? owners[0] : "others")}`;
+          el.append(part("error", what, [[w.error.open ? "Hide" : "Show", toggle(w.error)]]));
+        }
+        if (w.theirs.length && w.unlocked.length) el.append(Object.assign(d.createElement("span"), { className: "sep" }));
+        if (w.unlocked.length) {
+          const what = w.unlocked.length === 1 ? `<b>${esc(name(w.unlocked[0]))}</b> isn't locked` : `<b>${w.unlocked.length} changed files</b> aren't locked`;
+          el.append(part("warn", what, [[w.unlocked.length === 1 ? "Lock it" : `Lock ${w.unlocked.length}`, () => press(read(d).warn, "Lock")], [w.warn.open ? "Hide" : "Show", toggle(w.warn)]]));
+        }
+        first.before(el);
+      }
+
+      document.getElementById("v").addEventListener("click", (e) => {
+        const b = e.target.closest("button");
+        if (!b) return;
+        v = b.dataset.v;
+        render();
+      });
+      for (const k of Object.keys(lay))
+        document.getElementById(k).addEventListener("click", (e) => {
+          const b = e.target.closest("button");
+          if (!b) return;
+          lay[k] = b.dataset.v;
+          closePop();
+          render();
+        });
+      document.getElementById("width").addEventListener("click", (e) => {
+        const b = e.target.closest("button");
+        if (!b) return;
+        frame.style.width = b.dataset.v ? `${b.dataset.v}px` : "";
+        frame.classList.toggle("sized", !!b.dataset.v);
+        document.querySelectorAll("#width button").forEach((x) => x.classList.toggle("on", x === b));
+        closePop();
+      });
+      document.querySelector('#width button[data-v=""]').classList.add("on");
+
+      frame.addEventListener("load", () => {
+        const d = doc();
+        const style = d.createElement("style");
+        style.textContent = HUB_CSS;
+        d.head.append(style);
+        new MutationObserver(place).observe(d.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["open", "checked"] });
+        d.addEventListener("change", place, true);
+        // A click anywhere else closes B's popup.
+        d.addEventListener("click", (e) => { if (!e.target.closest(".mock-pop, .mock-chip")) closePop(); }, true);
+        frame.contentWindow.addEventListener("resize", closePop);
+        d.addEventListener("keydown", (e) => e.key === "Escape" && closePop());
+        // Straight to the Git page, once the hub has drawn its sidebar.
+        const go = setInterval(() => {
+          const git = [...d.querySelectorAll(".sidebar .nav")].find((a) => a.textContent.trim() === "Git");
+          if (!git) return;
+          clearInterval(go);
+          git.click();
+        }, 200);
+        render();
+      });
+      render();
+    </script>
+  </body>
+</html>

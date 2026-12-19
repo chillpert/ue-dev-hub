@@ -180,6 +180,16 @@
             case "prContext": return { repo: null };
             case "commitDetails": return { body: "", files: [] };
             case "push": await wait(1500); g.ahead = 0; return { commits: 4, published: false };
+            case "stage": case "unstage":
+              for (const c of g.changed) if (p.paths.includes(c.path)) Object.assign(c, { staged: method === "stage", unstaged: method !== "stage" });
+              return null;
+            case "lock":
+              await wait(500);
+              return p.paths.map((path, i) => {
+                const lock = { id: `mock-${Date.now()}-${i}`, path, owner: g.me, lockedAt: new Date().toISOString() };
+                g.locks.push(lock);
+                return { key: path, ok: true, error: null, lock: view(lock) };
+              });
           }
           throw `The fake backend doesn't answer the Git addon's '${method}'.`;
         };
