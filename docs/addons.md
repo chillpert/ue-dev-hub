@@ -111,6 +111,11 @@ The whole API is in [addon-api/index.d.ts](../addon-api/index.d.ts). In short:
   project opens (`"project"`), the file is read again (`"settings"`), the hub goes to another
   folder of the project (`"folder"`) or this folder's branches change (`"branch"`). On
   `"folder"` and `"branch"`, load your data again but keep what the person was looking at.
+- The Refresh in the hub's title bar looks for new changes on the server for every page.
+  `lookForChanges()` in what `activate` returns runs after the hub has looked: look again at what
+  you show from the server, like file locks. The Refresh shows as busy until its promise settles.
+  `hub.app.lastLookedForChanges()` says when the hub last looked; hubs without it have no such
+  Refresh, so keep your own button for them.
 - `hub.app.setPages(pages)`: sidebar pages besides the ones in addon.toml, for pages
   that come from the project's settings. Put each in the `pages` object `activate` returned.
 - `hub.web`: web pages inside the hub. `slot(key, url, { allow })` is the element the

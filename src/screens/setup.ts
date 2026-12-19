@@ -93,7 +93,7 @@ export function setupScreen() {
     h(
       "header",
       { class: "page-head" },
-      h("div", { class: "col gap-xs" }, h("h1", {}, "Setup"), h("p", { class: "muted" }, `What your computer needs to work on ${store.project?.displayName}.`)),
+      h("h1", {}, "Setup"),
       h("button", { class: "btn", onclick: runChecks, disabled: store.checking }, icon("refresh", 16), store.checking ? "Checking..." : "Check again"),
     ),
     blocking > 0 &&

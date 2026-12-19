@@ -65,6 +65,13 @@ export interface AddonUi {
    */
   projectChanged?(reason?: ProjectChange): void;
   /**
+   * The person asked the hub to look for new changes on the server, with the Refresh in its title
+   * bar, and the hub has: look again at what this addon shows from the server, like file locks.
+   * The Refresh shows as busy until the promise settles. Older hubs don't call it (see
+   * `hub.app.lastLookedForChanges`).
+   */
+  lookForChanges?(): void | Promise<void>;
+  /**
    * Entries this addon adds to the right-click menu of a row in the hub's branch and folder
    * list, like "Open its pull request". Called each time such a menu opens: keep it quick.
    */
@@ -287,6 +294,12 @@ export interface Hub {
      * in the person's browser.
      */
     openUrl(url: string): Promise<void>;
+    /**
+     * When the hub last looked for new changes on the server (ms since the epoch), or null before
+     * it has. A hub with this has a Refresh in its title bar and calls `lookForChanges`, so an
+     * addon needs no Refresh button of its own; older hubs don't have it.
+     */
+    lastLookedForChanges?(): number | null;
     /** The hub's update check for the current branch. */
     checkUpdates(): Promise<UpdateInfo>;
     /** The project's branches and folders, as the hub's branch list shows them. */

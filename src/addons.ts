@@ -28,6 +28,7 @@ interface Loaded {
   style: HTMLElement | null;
   deactivate?: () => void;
   projectChanged?: (reason: Contract.ProjectChange) => void;
+  lookForChanges?: () => void | Promise<void>;
   branchMenu?: (row: Contract.BranchMenuRow) => Contract.MenuEntry[];
   settingsCard: Contract.AddonSettingsCard | null;
 }
@@ -202,6 +203,7 @@ function hubFor(id: string): Contract.Hub {
       },
       revealPath: (path: string) => api.revealPath(path),
       openUrl: (url: string) => openLink(url),
+      lastLookedForChanges: () => store.lookedAt || null,
       checkUpdates: () => api.checkUpdates(id),
       branches: () => pickerServices.list(),
       switchBranch: (name: string) => pickerServices.switchBranch(String(name)),
@@ -234,6 +236,7 @@ async function load(info: AddonInfo): Promise<Loaded> {
     style,
     deactivate: typeof ui?.deactivate === "function" ? () => ui.deactivate!() : undefined,
     projectChanged: typeof ui?.projectChanged === "function" ? (reason) => ui.projectChanged!(reason) : undefined,
+    lookForChanges: typeof ui?.lookForChanges === "function" ? () => ui.lookForChanges!() : undefined,
     branchMenu: typeof ui?.branchMenu === "function" ? (row) => ui.branchMenu!(row) : undefined,
     settingsCard: typeof ui?.settingsCard?.render === "function" && typeof ui.settingsCard.title === "string" ? ui.settingsCard : null,
   };
@@ -503,6 +506,21 @@ export function addonLog(id: string, level: string, text: string) {
 export function resetAddons() {
   for (const [id, l] of loaded) for (const page of Object.values(l.pages)) if (page.reset) safely(id, () => page.reset!());
   projectChangedAddons("project");
+}
+
+/// The title bar's Refresh looked at the server: each addon looks again at what it shows from there
+/// (see `AddonUi.lookForChanges`). Settles when all have, whether or not they managed.
+export async function lookForChangesAddons() {
+  await Promise.all(
+    [...loaded].map(async ([id, l]) => {
+      if (!l.lookForChanges) return;
+      try {
+        await l.lookForChanges();
+      } catch (e) {
+        toast(`${store.addons.find((a) => a.id === id)?.name ?? id}: ${errorText(e)}`, "error");
+      }
+    }),
+  );
 }
 
 /// Something about the project changed (see `AddonUi.projectChanged`).

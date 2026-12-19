@@ -234,7 +234,7 @@ export function appendLaunchLine(level: string, text: string) {
 /// without showing "Checking..." (for the automatic refreshes).
 export async function loadHome(fetch: boolean, quiet = false) {
   const gen = store.gen;
-  if (fetch) lastFetch = Date.now();
+  if (fetch) store.lookedAt = Date.now();
   if (!quiet) {
     launch.fetching = fetch;
     rerender();
@@ -263,17 +263,24 @@ export async function loadHome(fetch: boolean, quiet = false) {
 
 // ---------- Staying up to date ----------
 
+/// For the title bar's Refresh: the hub is asking the server now, and what went wrong last time.
+export function lookingAtServer(): boolean {
+  return launch.fetching;
+}
+export function serverError(): string | null {
+  return launch.status?.fetchError ?? null;
+}
+
 /// Fetch again when coming back to the hub after this long, and in the background this often.
 const FETCH_ON_FOCUS_MS = 3 * 60_000;
 const FETCH_EVERY_MS = 10 * 60_000;
-let lastFetch = 0;
 let refreshing = false;
 
 async function refreshHome(fetchAfter: number) {
   if (refreshing || !store.project || launch.running || launch.fetching || jobRunning()) return;
   refreshing = true;
   try {
-    await loadHome(Date.now() - lastFetch >= fetchAfter, true);
+    await loadHome(Date.now() - store.lookedAt >= fetchAfter, true);
   } finally {
     refreshing = false;
   }
@@ -291,6 +298,8 @@ export function resetLaunch() {
   incomingCache = null;
   launch.statusError = null;
   launch.fetching = false;
+  // The time was the previous project's server.
+  store.lookedAt = 0;
   // The editor being watched belongs to the previous project.
   editorWatch.seen = false;
   editorWatch.launched = false;
@@ -849,7 +858,8 @@ function branchCard(compact: boolean) {
   return h(
     "section",
     { class: `card home-card branch-card ${compact ? "" : "home-fill"}`, "aria-label": "Your branch" },
-    h("div", { class: "home-card-head" }, h("h2", {}, "Your branch"), s && h("span", { class: "branch-chip", title: s.branch }, icon("branch", 13), h("span", { class: "ellipsis" }, s.branch))),
+    // The branch's name is in the title bar.
+    h("div", { class: "home-card-head" }, h("h2", {}, "Your branch")),
     !s
       ? h("p", { class: "muted" }, launch.statusError ?? "Loading...")
       : [
@@ -898,13 +908,6 @@ export function launchNow() {
 }
 
 export function launchScreen() {
-  const s = launch.status;
-  const p = store.project!;
-  const branch = s?.branch ?? p.branch ?? "";
-  // Like the Git page's header: the title, the branch in a pill, then a gray note.
-  // The same words as the Git page's note, so both pages say the same about the base branch.
-  const incoming = s ? Math.max(s.incomingTotal, s.incoming.length) : 0;
-  const note = !s || s.fetchError ? "" : incoming ? `${plural(incoming, "new change")} on ${s.baseBranch}` : `Up to date with ${s.baseBranch}`;
   const busy = launch.running || anythingRunning();
 
   const showLog = launch.running || !launchOutput.empty;
@@ -913,23 +916,9 @@ export function launchScreen() {
   return h(
     "main",
     { class: "main home-main" },
-    h(
-      "header",
-      { class: "page-head head-row" },
-      h(
-        "div",
-        { class: "row wrap head-title" },
-        // Just the page's name, like the Git page: the run button below says what state it's in.
-        h("h1", {}, "Launch"),
-        branch && h("span", { class: "head-branch", title: "The branch this folder is on" }, icon("branch", 16), h("span", { class: "mono" }, branch)),
-        note && h("span", { class: "muted small" }, note),
-      ),
-      h(
-        "div",
-        { class: "row gap-s" },
-        h("button", { class: "btn", title: "Check the server for new changes", onclick: () => loadHome(true), disabled: launch.fetching }, launch.fetching ? h("span", { class: "spinner small" }) : icon("refresh", 16), "Refresh"),
-      ),
-    ),
+    // Just the page's name: the title bar has the branch and the Refresh, and the cards below say
+    // what's new.
+    h("header", { class: "page-head" }, h("h1", {}, "Launch")),
     h(
       "div",
       { class: "home-grid" },

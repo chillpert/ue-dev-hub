@@ -49,6 +49,9 @@ export const store = {
   /** Build downloads are running, which the sidebar shows on Builds. */
   downloading: false,
   connecting: false,
+  /// When the hub last asked the server for new changes (ms since the epoch), 0 before it has.
+  /// The title bar's Refresh says how long ago.
+  lookedAt: 0,
   /// Increases with every project load, so answers for a previous project can be dropped.
   gen: 0,
 };

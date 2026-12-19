@@ -389,7 +389,7 @@ export function packageScreen() {
     h(
       "header",
       { class: "page-head" },
-      h("div", { class: "col gap-xs" }, h("h1", {}, "Package the game"), h("p", { class: "muted" }, `Makes a standalone build of ${p.branch ?? "your branch"} that runs without Unreal.`)),
+      h("h1", {}, "Package the game"),
       h(
         "div",
         { class: "row gap-s wrap" },

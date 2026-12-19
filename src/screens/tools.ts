@@ -268,7 +268,7 @@ export function toolsScreen() {
   return h(
     "main",
     { class: "main narrow" },
-    h("header", { class: "page-head" }, h("div", { class: "col gap-xs" }, h("h1", {}, "Tools"), h("p", { class: "muted" }, "Everyday helpers for the project, one click each."))),
+    h("header", { class: "page-head" }, h("h1", {}, "Tools")),
     busy &&
       h(
         "div",

@@ -3,10 +3,12 @@
 // the room to drag it by. Elsewhere the system's title bar stays above it.
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { lookForChangesAddons } from "./addons";
 import { branchControl } from "./branches";
 import { projectSwitcher } from "./nav";
+import { loadHome, lookingAtServer, serverError } from "./screens/launch";
 import { rerender, store } from "./store";
-import { h, isWindows } from "./ui";
+import { h, icon, isWindows } from "./ui";
 
 let maximized = false;
 
@@ -79,6 +81,60 @@ function windowButtons() {
   );
 }
 
+// ---------- Refresh: look for new changes on the server ----------
+
+/// The Refresh was pressed and the hub, then its addons, are still looking.
+let looking = false;
+
+async function lookNow() {
+  if (looking || lookingAtServer()) return;
+  looking = true;
+  rerender();
+  try {
+    await loadHome(true);
+    await lookForChangesAddons();
+  } finally {
+    looking = false;
+    rerender();
+  }
+}
+
+/// What the Refresh says: only how long ago, since its picture says what it's about. Its tooltip
+/// says the rest.
+function lookedLabel(): { text: string; title: string; offline: boolean } {
+  if (looking || lookingAtServer()) return { text: "Checking...", title: "Looking for new changes on the server", offline: false };
+  const error = serverError();
+  if (error) return { text: "Offline", title: `Couldn't reach the server: ${error}. Click to try again.`, offline: true };
+  if (!store.lookedAt) return { text: "Refresh", title: "Look for new changes on the server", offline: false };
+  const min = Math.floor((Date.now() - store.lookedAt) / 60_000);
+  const text = min < 1 ? "Just now" : min < 60 ? `${min} min ago` : `${Math.floor(min / 60)} h ago`;
+  return { text, title: `Last looked for new changes on the server ${text.toLowerCase()}. Click to look again.`, offline: false };
+}
+
+function refreshButton() {
+  const l = lookedLabel();
+  const busy = looking || lookingAtServer();
+  return h(
+    "button",
+    { class: `tb-sync ${l.offline ? "offline" : ""} ${busy ? "busy" : ""}`, title: l.title, "aria-label": l.title, onclick: lookNow },
+    icon("refresh", 14),
+    h("span", { class: "tb-sync-ago" }, l.text),
+  );
+}
+
+// "Just now" turns into "1 min ago" without a repaint: one would replace what's under the mouse.
+window.setInterval(() => {
+  const b = document.querySelector<HTMLElement>(".tb-sync");
+  const ago = b?.querySelector(".tb-sync-ago");
+  if (!b || !ago) return;
+  const l = lookedLabel();
+  if (ago.textContent !== l.text) {
+    ago.textContent = l.text;
+    b.title = l.title;
+    b.setAttribute("aria-label", l.title);
+  }
+}, 20_000);
+
 export function titleBar() {
   const p = store.project;
   if (!framed() && !p) return null;
@@ -90,6 +146,7 @@ export function titleBar() {
     { class: `titlebar ${framed() ? "framed" : ""}`, ...drag },
     p && h("div", { class: "tb-crumbs" }, projectSwitcher(), h("span", { class: "tb-slash", "aria-hidden": "true" }, "/"), branchControl()),
     h("div", { class: "grow" }),
+    p && refreshButton(),
     framed() && windowButtons(),
   );
 }

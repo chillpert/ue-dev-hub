@@ -183,7 +183,7 @@ export function reportScreen() {
     h(
       "header",
       { class: "page-head" },
-      h("div", { class: "col gap-xs" }, h("h1", {}, "Report a problem"), h("p", { class: "muted" }, "Describe what went wrong. It's posted to the team's Discord channel with your logs and the exact commit.")),
+      h("h1", {}, "Report a problem"),
     ),
     !c
       ? r.error

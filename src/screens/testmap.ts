@@ -384,7 +384,7 @@ export function testMapScreen() {
   return h(
     "main",
     { class: "main capped" },
-    h("header", { class: "page-head" }, h("div", { class: "col gap-xs" }, h("h1", {}, "Test a map"), h("p", { class: "muted" }, "Cooks one map and runs it as a standalone game. Much faster than packaging everything."))),
+    h("header", { class: "page-head" }, h("h1", {}, "Test a map")),
     t.error && h("div", { class: "banner error" }, t.error),
     runsCard(),
     !info

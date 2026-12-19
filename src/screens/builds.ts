@@ -752,12 +752,7 @@ export function buildsScreen() {
     h(
       "header",
       { class: "page-head" },
-      h(
-        "div",
-        { class: "col gap-xs" },
-        h("h1", {}, "Builds"),
-        h("p", { class: "muted" }, canUpload ? "Builds on this computer and the team's on Nextcloud." : "Packaged builds on this computer."),
-      ),
+      h("h1", {}, "Builds"),
       h(
         "div",
         { class: "row gap-s" },
