@@ -1,0 +1,441 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Page headers without repeats</title>
+    <!--
+      Now that the title bar names the branch, the pages needn't, and what's new needn't be said three
+      times. The real hub on the fake backend with the Git addon (fake-backend.html?git: start the
+      "git-demo" launch configuration too), every page reachable from its sidebar. npm run dev, then
+      open /mockups/page-headers.html. Each option only adds CSS to the hub in the frame, and the
+      title bar's Refresh is drawn into it.
+    -->
+    <style>
+      * { box-sizing: border-box; }
+      html, body { margin: 0; height: 100%; }
+      body {
+        display: flex;
+        flex-direction: column;
+        font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+        font-size: 13px;
+        color: #e8ebf0;
+        background: #05070b;
+        color-scheme: dark;
+      }
+      .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 10px 16px; background: #0d1016; border-bottom: 1px solid #1c212b; }
+      .controls h1 { margin: 0; font-size: 14px; font-weight: 600; }
+      .seg { display: flex; padding: 3px; gap: 2px; border-radius: 9px; background: #151922; border: 1px solid #232834; }
+      .seg button { font: inherit; color: #9aa3b3; background: none; border: 0; border-radius: 6px; padding: 5px 11px; cursor: pointer; white-space: nowrap; }
+      .seg button:hover:not(:disabled) { color: #e8ebf0; }
+      .seg button.on { background: #1f2533; color: #e8ebf0; box-shadow: inset 0 0 0 1px #2c3341; }
+      .seg button:disabled { opacity: 0.4; cursor: default; }
+      .label { color: #8b94a5; }
+      .extras { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+      .extras .group { color: #6f7889; margin-left: 8px; }
+      .extras .group:first-of-type { margin-left: 0; }
+      .chip { font: inherit; font-size: 12px; color: #9aa3b3; background: #151922; border: 1px solid #232834; border-radius: 999px; padding: 3px 10px; cursor: pointer; }
+      .chip:hover { color: #e8ebf0; }
+      .chip.on { color: #e8ebf0; background: #1a2238; border-color: #3a68e8; }
+      .chip.quick { background: none; border-style: dashed; }
+      .note { flex-basis: 100%; color: #9aa3b3; line-height: 1.5; max-width: 1150px; margin: 0; }
+      .note b { color: #c9d1de; font-weight: 600; }
+      iframe { flex: 1; min-height: 0; width: 100%; border: 0; display: block; background: #0f1115; }
+    </style>
+  </head>
+  <body>
+    <div class="controls">
+      <h1>Page headers</h1>
+      <span class="label">Header</span>
+      <div class="seg" id="head">
+        <button data-v="today">Today</button>
+        <button data-v="status">Title and status</button>
+        <button data-v="title">Title only</button>
+        <button data-v="none">No header</button>
+      </div>
+      <span class="label">Refresh</span>
+      <div class="seg" id="refresh">
+        <button data-v="page">On the page</button>
+        <button data-v="bar">Title bar, after the branch</button>
+        <button data-v="right">Title bar, right</button>
+      </div>
+      <div class="extras" id="extras">
+        <span class="label">Title bar</span>
+        <span class="group">Status</span>
+        <button class="chip" data-x="job" title="While the hub compiles, packages or downloads: a spinner and how far along it is. Click to go to it.">1 Running job</button>
+        <button class="chip" data-x="editor" title="Whether Unreal Editor is open. Click to open it, or to bring it to the front.">2 Unreal Editor</button>
+        <button class="chip" data-x="ahead" title="Commits this branch has that develop doesn't (↑) and new ones on develop (↓). Click to update.">3 Ahead / behind</button>
+        <button class="chip" data-x="setup" title="Setup problems, in place of the sidebar's “1 setup problem”. Click to open Setup.">4 Setup problems</button>
+        <span class="group">Actions</span>
+        <button class="chip" data-x="play" title="Launch, or Update &amp; Launch when there's something new, from every page.">5 Launch</button>
+        <button class="chip" data-x="palette" title="Every page, tool and action in one search: Ctrl+Shift+P, or click.">6 Command palette</button>
+        <button class="chip" data-x="ide" title="Open the project in Rider.">7 Open in IDE</button>
+        <span class="group">Context</span>
+        <button class="chip" data-x="engine" title="The engine version beside the project's name.">8 Engine version</button>
+        <button class="chip" data-x="folder" title="The folder (worktree) as its own crumb after the branch, instead of inside the branch's.">9 Folder crumb</button>
+        <button class="chip" data-x="hubupdate" title="A dot when a new hub is ready. Click to restart into it.">10 Hub update</button>
+        <span class="group">Moves</span>
+        <button class="chip" data-x="gear" title="Settings as a gear in the bar, out of the sidebar.">11 Settings gear</button>
+        <button class="chip" data-x="sidebar" title="Show or hide the sidebar's labels from the far left of the bar, out of the sidebar.">12 Sidebar toggle</button>
+        <button class="chip quick" data-quick="suggested" title="1, 2 and 3: what the side chat thought strongest">Suggested</button>
+        <button class="chip quick" data-quick="all">All</button>
+        <button class="chip quick" data-quick="none">None</button>
+      </div>
+      <p class="note" id="note"></p>
+    </div>
+    <iframe id="hub" src="/mockups/fake-backend.html?git" title="UE Dev Hub"></iframe>
+
+    <script>
+      const HEAD_NOTES = {
+        today: "<b>Today:</b> the branch is in the title bar, beside the Launch and Git titles, and on the “Your branch” card. “3 new changes on develop” is in the header, the Updates row and the “New on develop” card.",
+        status: "<b>Title and status:</b> the branch pills are gone; the headers keep “3 new changes on develop”, which the page says again below.",
+        title: "<b>Title only:</b> every header is the page's name, its one-line description and its own buttons (Update and Push on Git, Check again on Setup). What changed is said once, where it's listed.",
+        none: "<b>No header:</b> only the pages' own buttons stay, on the right; pages without any start straight with their content. Refresh has to go to the title bar.",
+      };
+      const REFRESH_NOTES = {
+        page: " <b>Refresh</b> stays on Launch and Git, the two pages that check the server.",
+        bar: " <b>Refresh</b> is in the title bar after the branch, saying when the server was last looked at (“2 min ago”), like GitHub Desktop's Fetch. One click checks for every page.",
+        right: " <b>Refresh</b> is at the right end of the title bar, before the window buttons and set apart from them by a line. It stays in one place whatever the project and branch are called.",
+      };
+      const HUB_CSS = `
+        html.no-branch .page-head .head-branch,
+        html.no-branch .branch-card .branch-chip,
+        html.no-branch .git-head .branch-name { display: none; }
+        html.no-status .page-head .head-title > .muted,
+        html.no-status .git-head > .row > .muted { display: none; }
+        html.bar-refresh button[title^="Check the server"] { display: none; }
+        html.no-head .page-head > :not(:last-child),
+        html.no-head .git-head > .row { display: none; }
+        html.no-head .page-head:not(:has(> :last-child button:not([title^="Check the server"]))) { display: none; }
+        html.no-head .page-head, html.no-head .git-head { justify-content: flex-end; }
+        .mock-sync {
+          display: flex; align-items: center; gap: 6px; height: 28px; margin-left: 4px; padding: 0 8px;
+          border: 0; border-radius: 7px; background: none; color: var(--faint); font: inherit; font-size: 12px; cursor: pointer;
+        }
+        .mock-sync:hover { background: #151922; color: var(--text-2); }
+        .mock-sync.right { position: relative; margin: 0 17px 0 0; }
+        .mock-sync.right::after { content: ""; position: absolute; right: -9px; top: 6px; bottom: 6px; width: 1px; background: var(--border); }
+        .mock-sync.busy svg { animation: mock-spin 0.8s linear infinite; }
+        @keyframes mock-spin { to { transform: rotate(360deg); } }
+      `;
+      const REFRESH_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>';
+
+      const state = { head: "title", refresh: "right" };
+      const frame = document.getElementById("hub");
+      const doc = () => frame.contentDocument;
+      let checkedAt = Date.now();
+      let checking = false;
+
+      function render() {
+        // Without a header Refresh has nowhere else to go.
+        const refresh = state.head === "none" && state.refresh === "page" ? "right" : state.refresh;
+        document.querySelectorAll("#head button").forEach((b) => b.classList.toggle("on", b.dataset.v === state.head));
+        document.querySelectorAll("#refresh button").forEach((b) => {
+          b.classList.toggle("on", b.dataset.v === refresh);
+          b.disabled = state.head === "none" && b.dataset.v === "page";
+        });
+        document.getElementById("note").innerHTML = HEAD_NOTES[state.head] + REFRESH_NOTES[refresh];
+        const root = doc()?.documentElement;
+        if (!root) return;
+        root.classList.toggle("no-branch", state.head !== "today");
+        root.classList.toggle("no-status", state.head === "title" || state.head === "none");
+        root.classList.toggle("no-head", state.head === "none");
+        root.classList.toggle("bar-refresh", refresh !== "page");
+        root.dataset.refresh = refresh;
+        placeSync();
+      }
+
+      // The label is only the time; the tooltip says what it's the time of.
+      const syncTitle = () => (checking ? "Looking for new changes on the server" : `Last looked for new changes on the server ${ago().toLowerCase()}. Click to look again.`);
+      function ago() {
+        const min = Math.floor((Date.now() - checkedAt) / 60000);
+        return checking ? "Checking..." : min < 1 ? "Just now" : `${min} min ago`;
+      }
+
+      /// The title bar's Refresh, after the branch. It presses the page's own, which is only hidden.
+      function placeSync() {
+        const d = doc();
+        const bar = d?.querySelector(".titlebar");
+        const placed = d?.querySelector(".mock-sync");
+        if (!bar || !d.documentElement.classList.contains("bar-refresh")) return placed?.remove();
+        const right = d.documentElement.dataset.refresh === "right";
+        if (placed && (!bar.contains(placed) || placed.classList.contains("right") !== right)) placed.remove();
+        else if (placed) {
+          // Only when it changed: writing it is a change the observer would answer again.
+          if (placed.lastChild.textContent !== ago()) {
+            placed.lastChild.textContent = ago();
+            placed.title = syncTitle();
+          }
+          return;
+        }
+        const b = d.createElement("button");
+        b.className = `mock-sync ${right ? "right" : ""} ${checking ? "busy" : ""}`;
+        b.title = syncTitle();
+        b.innerHTML = REFRESH_ICON + "<span></span>";
+        b.lastChild.textContent = ago();
+        b.addEventListener("click", async () => {
+          checking = true;
+          b.classList.add("busy");
+          placeSync();
+          d.querySelector('button[title^="Check the server"]')?.click();
+          await new Promise((r) => setTimeout(r, 900));
+          checking = false;
+          checkedAt = Date.now();
+          d.querySelector(".mock-sync")?.classList.remove("busy");
+          placeSync();
+        });
+        if (right) bar.querySelector(".tb-buttons")?.before(b);
+        else bar.querySelector(".tb-crumbs")?.after(b);
+      }
+      setInterval(placeSync, 15000);
+
+      for (const group of ["head", "refresh"])
+        document.getElementById(group).addEventListener("click", (e) => {
+          const b = e.target.closest("button");
+          if (!b || b.disabled) return;
+          state[group] = b.dataset.v;
+          render();
+        });
+
+      frame.addEventListener("load", () => {
+        const style = doc().createElement("style");
+        style.textContent = HUB_CSS;
+        doc().head.append(style);
+        // The hub draws its title bar again with every repaint; the Refresh goes back each time.
+        new MutationObserver(placeSync).observe(doc().body, { subtree: true, childList: true });
+        render();
+      });
+      render();
+    </script>
+    <script>
+      // ---------- Title bar ideas: each draws itself into the hub's title bar in the frame ----------
+      const X = new Set(["job", "editor", "ahead"]);
+      const SUGGESTED = ["job", "editor", "ahead"];
+      const ALL = [...document.querySelectorAll("#extras [data-x]")].map((b) => b.dataset.x);
+      const svg = (body, size = 14, fill = "none") => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="${fill}" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+      const I = {
+        spin: svg('<path d="M21 12a9 9 0 1 1-6.2-8.6"/>'),
+        play: svg('<path d="M7 4.5v15l12-7.5z"/>', 12, "currentColor"),
+        search: svg('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>'),
+        code: svg('<path d="m8 6-6 6 6 6"/><path d="m16 6 6 6-6 6"/>', 15),
+        gear: svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>', 15),
+        sidebar: svg('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>', 15),
+        folder: svg('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>', 13),
+        update: svg('<circle cx="12" cy="12" r="9"/><path d="m8 12 4-4 4 4"/><path d="M12 16V8"/>', 15),
+        alert: svg('<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/>', 14),
+      };
+      const X_CSS = `
+        .mock-sync { white-space: nowrap; flex-shrink: 0; }
+        /* Where am I comes first: with too much in the bar the search box gives way, not the crumbs. */
+        html.x-crowd .tb-crumbs { flex-shrink: 0; }
+        .mock-x.palette { flex-shrink: 1; min-width: 32px; overflow: hidden; }
+        .mock-x.palette > span, .mock-x.palette > kbd { overflow: hidden; text-overflow: ellipsis; }
+        html.x-setup .sidebar a.nav:has(.dot-wrap) { display: none; }
+        html.x-gear .sidebar a.nav[aria-label="Settings"] { display: none; }
+        html.x-sidebar .sidebar .sidebar-toggle { display: none; }
+        html.x-folder .bp-where-f { display: none; }
+        .mock-x { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border: 0; border-radius: 7px; background: none;
+          color: var(--faint); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; flex-shrink: 0; }
+        .mock-x:hover { background: #151922; color: var(--text-2); }
+        .mock-x.icon { width: 32px; padding: 0; justify-content: center; position: relative; }
+        .mock-x .spin svg { animation: mock-spin 0.8s linear infinite; display: block; }
+        .mock-x .bar { width: 46px; height: 4px; border-radius: 2px; background: var(--border); overflow: hidden; }
+        .mock-x .bar > i { display: block; height: 100%; background: var(--accent-line); }
+        .mock-x .xdot { width: 7px; height: 7px; border-radius: 50%; background: #4a5263; }
+        .mock-x .xdot.on { background: var(--ok); box-shadow: 0 0 0 3px #1a2a22; }
+        .mock-x.ahead { gap: 8px; font-family: var(--mono); font-size: 11.5px; margin-left: 2px; }
+        .mock-x.ahead .up { color: var(--text-2); } .mock-x.ahead .down { color: var(--link); }
+        .mock-x.engine { height: 20px; padding: 0 6px; margin-left: -4px; border-radius: 5px; background: var(--neutral-pill); font-size: 11px; color: var(--muted); cursor: default; }
+        .mock-x.engine:hover { background: var(--neutral-pill); color: var(--muted); }
+        .mock-x.folder { color: var(--text-2); }
+        .mock-x.setup { color: var(--error); } .mock-x.setup:hover { color: var(--error); background: var(--error-bg); }
+        .mock-x .badge { position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent-line); box-shadow: 0 0 0 2px var(--sidebar); }
+        .mock-x.palette { gap: 8px; min-width: 150px; height: 26px; margin: 0 6px; border: 1px solid var(--border); background: var(--sunken); }
+        .mock-x.palette kbd { margin-left: auto; font: inherit; font-size: 10.5px; color: #6f7889; }
+        .mock-x.play { height: 26px; margin: 0 4px 0 6px; padding: 0 10px 0 9px; background: var(--accent); color: #fff; font-weight: 600; }
+        .mock-x.play:hover { background: var(--accent-hover); color: #fff; }
+        .mock-x.left { width: 32px; padding: 0; justify-content: center; margin: 0 4px 0 -4px; }
+        .mock-x-slash { color: #4a5263; margin: 0 2px; }
+        .mock-palette-back { position: fixed; inset: 0; z-index: 200; background: rgba(0,0,0,0.35); display: flex; justify-content: center; align-items: flex-start; padding-top: 52px; }
+        .mock-palette { width: 560px; background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: 12px; box-shadow: 0 20px 60px rgba(0,0,0,0.5); overflow: hidden; }
+        .mock-palette input { width: 100%; border: 0; border-bottom: 1px solid var(--border); background: none; color: var(--text); font: inherit; font-size: 14px; padding: 13px 16px; outline: none; }
+        .mock-palette ul { list-style: none; margin: 0; padding: 6px; max-height: 360px; overflow: auto; }
+        .mock-palette li { display: flex; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 7px; color: var(--text-2); cursor: pointer; }
+        .mock-palette li.sel { background: var(--nav-on); color: var(--text); }
+        .mock-palette li .kind { margin-left: auto; font-size: 11px; color: #6f7889; }
+        .mock-palette .empty { padding: 14px 16px; color: var(--faint); }
+      `;
+
+      let jobPct = 42;
+      let editorOn = false;
+      const fd = () => frame.contentDocument;
+      /// Opens the sidebar page whose name starts with label; false when there's none.
+      const nav = (label) => {
+        const a = [...fd().querySelectorAll(".sidebar a.nav, .sidebar .nav")].find((a) => (a.getAttribute("aria-label") ?? a.textContent).trim().startsWith(label));
+        a?.click();
+        return !!a;
+      };
+      const pressByText = (text) => [...fd().querySelectorAll(".main button")].find((b) => b.textContent.trim().startsWith(text))?.click();
+      const make = (key, cls, html, title, onclick) => {
+        const b = fd().createElement("button");
+        b.className = `mock-x ${cls}`;
+        b.dataset.x = key;
+        b.innerHTML = html;
+        b.title = title;
+        if (onclick) b.addEventListener("click", onclick);
+        return b;
+      };
+      const jobHtml = () => `<span class="spin">${I.spin}</span><span>Compiling ${jobPct}%</span><span class="bar"><i style="width:${jobPct}%"></i></span>`;
+      const editorHtml = () => `<span class="xdot ${editorOn ? "on" : ""}"></span><span>${editorOn ? "Unreal Editor" : "Editor closed"}</span>`;
+
+      const BUILD = {
+        sidebar: () => make("sidebar", "left", I.sidebar, "Show or hide the sidebar's labels (Ctrl+B)", () => fd().querySelector(".sidebar-toggle")?.click()),
+        engine: () => make("engine", "engine", "UE 5.6", "Unreal Engine 5.6, built from source"),
+        ahead: () => make("ahead", "ahead", `<span class="up">↑4</span><span class="down">↓3</span>`, "4 commits develop doesn't have yet, 3 new on develop. Click to update.", () => nav("Git") || nav("Launch")),
+        folder: () => {
+          const wrap = fd().createElement("span");
+          wrap.className = "mock-x-wrap";
+          wrap.dataset.x = "folder";
+          wrap.style.display = "contents";
+          const slash = fd().createElement("span");
+          slash.className = "mock-x-slash";
+          slash.textContent = "/";
+          wrap.append(slash, make("folder", "folder", `${I.folder}<span>main folder</span>`, "The folder this branch is checked out in. Click to switch.", () => fd().querySelector(".bp-where")?.click()));
+          return wrap;
+        },
+        job: () => make("job", "job", jobHtml(), "Compiling the editor. Click to see it.", () => nav("Launch")),
+        editor: () => make("editor", "editor", editorHtml(), "", (e) => {
+          editorOn = !editorOn;
+          const b = e.currentTarget;
+          b.innerHTML = editorHtml();
+          b.title = editorOn ? "Unreal Editor is open. Click to bring it to the front." : "Unreal Editor isn't open. Click to open it.";
+        }),
+        setup: () => make("setup", "setup", `${I.alert}<span>1</span>`, "1 setup problem: disk space. Click to open Setup.", () => nav("1 setup problem")),
+        hubupdate: () => {
+          const b = make("hubupdate", "icon", I.update + '<span class="badge"></span>', "UE Dev Hub 1.9.0 is ready. Click to restart into it.", () => (b.title = "Restarting would happen here."));
+          return b;
+        },
+        palette: () => make("palette", "palette", `${I.search}<span>Search</span><kbd>Ctrl+Shift+P</kbd>`, "Pages, tools and actions (Ctrl+Shift+P)", openPalette),
+        ide: () => make("ide", "icon", I.code, "Open in Rider", () => (nav("Launch"), setTimeout(() => pressByText("Open in Rider"), 200))),
+        play: () => make("play", "play", `${I.play}<span>Update &amp; Launch</span>`, "Get the 3 new changes from develop, compile and open Unreal Editor", () => (nav("Launch"), setTimeout(() => pressByText("Update & Launch"), 200))),
+        gear: () => make("gear", "icon", I.gear, "Settings", () => nav("Settings")),
+      };
+      // Where each goes: inside the crumbs, or on the right before Refresh and the window buttons.
+      const LEFT_FIRST = ["sidebar"];
+      const RIGHT = ["job", "editor", "setup", "hubupdate", "palette", "ide", "play", "gear"];
+
+      function placeExtras() {
+        const d = fd();
+        const bar = d?.querySelector(".titlebar");
+        const root = d?.documentElement;
+        if (!bar || !root) return;
+        for (const k of ["setup", "gear", "sidebar", "folder"]) root.classList.toggle(`x-${k}`, X.has(k));
+        root.classList.toggle("x-crowd", X.size > 0);
+        const want = ALL.filter((k) => X.has(k));
+        const have = [...bar.querySelectorAll("[data-x]")].filter((e) => !e.parentElement.closest("[data-x]")).map((e) => e.dataset.x);
+        const order = [...LEFT_FIRST, "engine", "ahead", "folder", ...RIGHT].filter((k) => want.includes(k));
+        if (have.join() === order.join()) return;
+        bar.querySelectorAll("[data-x]").forEach((e) => e.remove());
+        const crumbs = bar.querySelector(".tb-crumbs");
+        if (X.has("sidebar")) bar.prepend(BUILD.sidebar());
+        if (crumbs) {
+          if (X.has("engine")) crumbs.querySelector(".swapper-wrap")?.after(BUILD.engine());
+          if (X.has("folder")) crumbs.append(BUILD.folder());
+          if (X.has("ahead")) (crumbs.querySelector(".bp-wrap") ?? crumbs).after?.(BUILD.ahead());
+        }
+        // The ahead chip right after the branch, the folder crumb after it.
+        if (X.has("ahead") && X.has("folder")) crumbs.querySelector('[data-x="folder"].mock-x-wrap')?.before(crumbs.querySelector('.mock-x[data-x="ahead"]'));
+        const anchor = bar.querySelector(".mock-sync.right") ?? bar.querySelector(".tb-buttons");
+        for (const k of RIGHT) if (X.has(k)) anchor ? anchor.before(BUILD[k]()) : bar.append(BUILD[k]());
+      }
+
+      // The job runs on, so it moves.
+      setInterval(() => {
+        jobPct = jobPct >= 99 ? 3 : jobPct + 1;
+        const b = fd()?.querySelector('.mock-x[data-x="job"]');
+        if (b) b.innerHTML = jobHtml();
+      }, 700);
+
+      // ---------- The command palette ----------
+      function paletteItems() {
+        const pages = [...fd().querySelectorAll(".sidebar .nav-label")].map((l) => l.textContent.trim()).filter((t) => t && t !== "Collapse" && t !== "Expand");
+        return [
+          ...pages.map((p) => ({ label: p, kind: "Page", run: () => nav(p) })),
+          { label: "Look for new changes on the server", kind: "Action", run: () => fd().querySelector(".mock-sync")?.click() ?? fd().querySelector('button[title^="Check the server"]')?.click() },
+          { label: "Switch branch or folder", kind: "Ctrl+K", run: () => fd().querySelector(".bp-where")?.click() },
+          { label: "Switch project", kind: "Action", run: () => fd().querySelector(".swapper")?.click() },
+          { label: "Update & Launch", kind: "Action", run: () => (nav("Launch"), setTimeout(() => pressByText("Update & Launch"), 200)) },
+          { label: "Open in Rider", kind: "Action", run: () => (nav("Launch"), setTimeout(() => pressByText("Open in Rider"), 200)) },
+          { label: "Package a new build", kind: "Action", run: () => nav("Package") },
+          { label: "Show or hide sidebar labels", kind: "Ctrl+B", run: () => fd().querySelector(".sidebar-toggle")?.click() },
+        ];
+      }
+      function openPalette() {
+        const d = fd();
+        if (d.querySelector(".mock-palette-back")) return;
+        const back = d.createElement("div");
+        back.className = "mock-palette-back";
+        back.innerHTML = '<div class="mock-palette"><input placeholder="Go to a page or run an action" /><ul></ul></div>';
+        d.body.append(back);
+        const input = back.querySelector("input");
+        const list = back.querySelector("ul");
+        const all = paletteItems();
+        let shown = all;
+        let sel = 0;
+        const close = () => back.remove();
+        const draw = () => {
+          list.innerHTML = shown.length ? "" : '<div class="empty">Nothing matches</div>';
+          shown.forEach((it, i) => {
+            const li = d.createElement("li");
+            li.className = i === sel ? "sel" : "";
+            li.innerHTML = `<span></span><span class="kind">${it.kind}</span>`;
+            li.firstChild.textContent = it.label;
+            li.addEventListener("mousemove", () => { if (sel !== i) { sel = i; draw(); } });
+            li.addEventListener("click", () => { close(); it.run(); });
+            list.append(li);
+          });
+        };
+        input.addEventListener("input", () => {
+          const q = input.value.toLowerCase();
+          shown = all.filter((it) => it.label.toLowerCase().includes(q));
+          sel = 0;
+          draw();
+        });
+        input.addEventListener("keydown", (e) => {
+          if (e.key === "ArrowDown") { sel = Math.min(sel + 1, shown.length - 1); draw(); e.preventDefault(); }
+          else if (e.key === "ArrowUp") { sel = Math.max(sel - 1, 0); draw(); e.preventDefault(); }
+          else if (e.key === "Enter" && shown[sel]) { close(); shown[sel].run(); }
+          else if (e.key === "Escape") close();
+        });
+        back.addEventListener("mousedown", (e) => { if (e.target === back) close(); });
+        draw();
+        input.focus();
+      }
+
+      function renderExtras() {
+        document.querySelectorAll("#extras [data-x]").forEach((b) => b.classList.toggle("on", X.has(b.dataset.x)));
+        placeExtras();
+      }
+      document.getElementById("extras").addEventListener("click", (e) => {
+        const b = e.target.closest("button");
+        if (!b) return;
+        if (b.dataset.quick) {
+          X.clear();
+          for (const k of b.dataset.quick === "all" ? ALL : b.dataset.quick === "suggested" ? SUGGESTED : []) X.add(k);
+        } else X.has(b.dataset.x) ? X.delete(b.dataset.x) : X.add(b.dataset.x);
+        renderExtras();
+      });
+      frame.addEventListener("load", () => {
+        const style = fd().createElement("style");
+        style.textContent = X_CSS;
+        fd().head.append(style);
+        new MutationObserver(placeExtras).observe(fd().body, { subtree: true, childList: true });
+        fd().addEventListener("keydown", (e) => {
+          if (X.has("palette") && e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "p") { e.preventDefault(); openPalette(); }
+        });
+        renderExtras();
+      });
+      renderExtras();
+    </script>
+  </body>
+</html>

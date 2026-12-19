@@ -7,8 +7,11 @@
     <title>UE Dev Hub (fake backend)</title>
     <!--
       The real hub frontend in a browser, answered by a stand-in for the Rust side, to try the UI
-      without building the app: npm run dev, then open /mockups/fake-backend.html. Only what the
-      sidebar, Launch, the branch picker and Test a map need is answered; other calls get null.
+      without building the app: npm run dev, then open /mockups/fake-backend.html. Every built-in
+      page is answered; other calls get null. With ?git the Git addon is installed too: its built
+      page (ui/dist) is served by the Git demo's server (the "git-demo" launch configuration, port
+      5199) from the ue-dev-hub-addons folder beside this repository, with a pretend helper like the
+      demo's. Change the folder with ?addons=C:/path/to/ue-dev-hub-addons.
     -->
     <script>
       (() => {
@@ -122,6 +125,64 @@
           }, 0);
           return snap;
         };
+        // ---------- The Git addon (?git) ----------
+        const GIT = new URLSearchParams(location.search).has("git");
+        const ADDONS = new URLSearchParams(location.search).get("addons") ?? "C:/Users/chillpert/Repos/ue-dev-hub-addons";
+        const DEMO = "http://localhost:5199";
+        const addonUrl = (id) => `${DEMO}/@fs/${ADDONS}/addons/${id}/ui/dist`;
+        // Vite answers a stylesheet as a script unless asked for the file itself (?direct).
+        if (GIT) {
+          const realFetch = window.fetch.bind(window);
+          window.fetch = (input, init) => realFetch(typeof input === "string" && input.startsWith(DEMO) && /\.css(\?|$)/.test(input) ? input + (input.includes("?") ? "&" : "?") + "direct" : input, init);
+        }
+        // The demo's own data: the team's files and locks.
+        let gitData = null;
+        const gitFixture = async () => (gitData ??= await fetch(`${DEMO}/fixture.json`).then((r) => r.json()).then((f) => {
+          const me = f.me;
+          const mine = f.locks.filter((l) => l.owner === me);
+          const theirs = f.locks.filter((l) => l.owner !== me);
+          const free = f.files.filter((x) => !f.locks.some((l) => l.path === x));
+          const changed = [mine[0].path, mine[1].path, theirs[0].path, free[40], free[41], "Source/Marmortal/Private/Gameplay/MarMechanicalDoor.cpp"].map((path) => ({
+            path, kind: "M", origPath: null, staged: false, unstaged: true, binary: /\.(uasset|umap)$/.test(path), submodule: false,
+          }));
+          const history = Array.from({ length: 40 }, (_, i) => {
+            const full = (i + 1).toString(16).padStart(40, "a");
+            const t = now() - i * 3600;
+            return { hash: full.slice(0, 9), full, author: "chillpert", email: "me@example.com", time: t, authored: t, merge: false, subject: team[i % team.length].subject.replace(/^\w+/, (w) => w) + (i > 2 ? ` (${i})` : "") };
+          });
+          return { ...f, changed, history, ahead: 4 };
+        }));
+        const gitCall = async (method, p) => {
+          const g = await gitFixture();
+          await wait(80);
+          const view = (l) => ({ ...l, mine: l.owner === g.me });
+          const f = folderAt(here);
+          switch (method) {
+            case "overview":
+              return {
+                root: here, branch: f.branch ?? "HEAD", baseBranch: "develop", onBase: f.branch === "develop", branches: ["develop", f.branch], onServer: true,
+                ahead: g.ahead, incoming: team.length, fastForward: false, files: g.changed, repoBusy: null, editorRunning: f.editor, strategy: "rebase",
+                pushPolicy: "ask", interrupted: null, replacesOnServer: false, serverOnly: 0, landed: 0, detached: null,
+              };
+            case "locks": return g.locks.map(view);
+            case "lockableFiles": return g.files;
+            case "branchNames": return g.branches ?? ["develop"];
+            case "filesOn": return g.develop ?? g.files;
+            case "lockAvatars": return Object.fromEntries(p.logins.map((l) => [l, g.avatars?.[l] ?? null]));
+            case "lockContext": return { me: g.me, admin: false };
+            case "branchChanges": return { committed: [], uncommitted: g.changed.map((c) => c.path) };
+            case "diff": return { binary: true, text: "", truncated: false };
+            case "stashes": return { stashes: [], total: 0 };
+            case "history": return { commits: g.history.slice(p.skip ?? 0, (p.skip ?? 0) + (p.limit ?? 100)), unpushed: g.history.slice(0, 2).map((c) => c.full), more: false, own: g.history.slice(0, g.ahead).map((c) => c.full), landed: [] };
+            case "pathsExist": return p.paths.map(() => true);
+            case "fileHistory": case "branches": case "deletedBranches": case "restorePoints": return [];
+            case "prContext": return { repo: null };
+            case "commitDetails": return { body: "", files: [] };
+            case "push": await wait(1500); g.ahead = 0; return { commits: 4, published: false };
+          }
+          throw `The fake backend doesn't answer the Git addon's '${method}'.`;
+        };
+
         const handlers = {
           tools_info: () => ({ terminals: [{ id: "wt", name: "Windows Terminal" }], ides: [], terminal: null, ide: null, dependencies: [], changedMaps: 0, wwiseFound: false, wwiseUnsupported: null }),
           stored_files: async () => { await wait(1200); return { ...stored }; },
@@ -144,9 +205,58 @@
           get_prefs: () => ({ widgets: null, ide: null, terminal: null, recentMaps: [], lastBuildType: null, buildArgs: "", buildSort: null, addons: {}, hidden: [], sidebar: null }),
           get_auto_launch: () => false,
           get_after_launch: () => "keep",
-          addons_list: () => ({ installed: [], platform: "windows" }),
+          addons_list: () => ({
+            installed: GIT
+              ? [{ id: "git", name: "Git", description: "Commit, push, update, stash and lock files.", version: "1.6.2", source: "official", enabled: true, chosen: false, projectDefault: true, pages: [{ id: "git", label: "Git", icon: "git" }], hasStyle: true, problem: null }]
+              : [],
+            platform: "windows",
+          }),
+          addon_call: ({ id, method, params }) => (id === "git" ? gitCall(method, params ?? {}) : null),
           addon_default_offers: () => ({ offers: [], missing: [] }),
-          run_checks: () => [],
+          run_checks: async () => {
+            await wait(400);
+            const ok = (id, title, detail) => ({ id, title, status: "ok", detail, fixes: [] });
+            return [
+              ok("engine", "Unreal Engine 5.6", "Built from source at C:/UE/UE_5.6"),
+              ok("git", "Git", "2.47, with Git LFS 3.6"),
+              ok("ide", "Rider", "2026.3"),
+              ok("vs", "Visual Studio build tools", "MSVC 14.44 and the Windows SDK"),
+              ok("hooks", "Git hooks", "The project's hooks are on"),
+              ok("lfs", "Art and audio files", "Downloaded"),
+              { id: "space", title: "Disk space", status: "warning", detail: "38 GB free on C:. Packaging needs about 60 GB.", fixes: [] },
+              { id: "wwise", title: "Wwise", status: "optional", detail: "Not installed. Only needed to make soundbanks.", fixes: [] },
+            ];
+          },
+          package_info: () => ({
+            maps: [
+              { name: "Crypt_P", package: "/Game/Maps/Crypt_P", kind: "unchanged", status: "Lighting built", changedFiles: [] },
+              { name: "Garden_P", package: "/Game/Maps/Garden_P", kind: "changed", status: "2 files changed since its lighting was built", changedFiles: ["Content/Maps/Garden_P.umap", "Content/Maps/Garden_P_BuiltData.uasset"] },
+              { name: "Boss_P", package: "/Game/Maps/Boss_P", kind: "never", status: "Lighting never built", changedFiles: [] },
+            ],
+            qualities: ["Preview", "Medium", "High", "Production"], wwiseFound: false, wwiseUnsupported: null, editorRunning: false,
+            buildsDir: "C:/Users/chillpert/Repos/Marmortal/Builds", buildsDirCustom: false, buildPlatform: "Win64", buildTypes: ["Development", "Test", "Shipping"],
+            sourceBuild: true, lastBuildType: "Development", commandlets: [{ run: "ResavePackages", label: "Resave packages", on: false, maps: true }],
+          }),
+          list_builds: () => {
+            const b = (name, buildType, hoursAgo, branch, commit, note, forPlayers = false) => {
+              const t = Math.floor(Date.now() / 1000) - hoursAgo * 3600;
+              return { name, path: `C:/Users/chillpert/Repos/Marmortal/Builds/${name}`, modified: t, zip: null, exe: `C:/Users/chillpert/Repos/Marmortal/Builds/${name}/Marmortal.exe`, forPlayers, buildType, note, branch, commit, createdAt: new Date(t * 1000).toISOString(), downloadedAt: null, playedAt: hoursAgo < 30 ? t + 600 : null, folderCreated: t, exeModified: t };
+            };
+            return {
+              buildsDir: "C:/Users/chillpert/Repos/Marmortal/Builds",
+              builds: [
+                b("Marmortal-feat-bp-migration-a899533-Win64", "Development", 5, "feat/bp-migration", "a899533", "Door logic in C++"),
+                b("Marmortal-develop-7783a17-Win64", "Shipping", 28, "develop", "7783a17", "Playtest Friday", true),
+                b("Marmortal-develop-1b2c3d4-Win64", "Test", 75, "develop", "1b2c3d4", null),
+              ],
+            };
+          },
+          nextcloud_builds: () => [],
+          report_context: () => {
+            const att = (path) => ({ path, exists: true, modified: new Date(Date.now() - 3600e3).toISOString(), failed: null });
+            const f = folderAt(here);
+            return { branch: f.branch ?? "HEAD", commit: f.commit, commitSubject: "Move door logic to C++", commitUrl: null, engineLog: att(`${here}/Saved/Logs/Marmortal.log`), buildLog: att(`${here}/Saved/Logs/Build.log`), hubLog: att("C:/Users/chillpert/AppData/Local/com.chillpert.uedevhub/logs/hub.log"), reporter: "chillpert", hasWebhook: true, maxUploadMb: 25 };
+          },
           job_state: () => null,
           list_downloads: () => [],
           deep_link_take: () => [],
@@ -263,7 +373,7 @@
             return cb;
           },
           unregisterCallback: () => {},
-          convertFileSrc: (p) => p,
+          convertFileSrc: (p, protocol) => (protocol === "addon" ? addonUrl(p) : p),
           invoke: async (cmd, args) => {
             if (cmd === "plugin:event|listen") {
               (listeners[args.event] ??= []).push(args.handler);
