@@ -118,9 +118,23 @@ function builtinScreen(draw: (() => HTMLElement) | undefined): HTMLElement {
 
 /// The title bar or the sidebar as it was, when this repaint draws it the same. The element under
 /// the pointer then stays: a new one would lose its hover look until the pointer moves, a flicker.
+/// Parts marked `data-live` (a running job's progress) change often, so when nothing else did they
+/// are filled in again in place.
 function same(fresh: HTMLElement | null, selector: string): HTMLElement | null {
   const old = fresh && app.querySelector<HTMLElement>(selector);
-  return old && old.outerHTML === fresh.outerHTML ? old : fresh;
+  if (!old) return fresh;
+  if (old.outerHTML === fresh.outerHTML) return old;
+  const was = [...old.querySelectorAll("[data-live]")];
+  const now = [...fresh.querySelectorAll("[data-live]")];
+  if (!now.length || was.length !== now.length) return fresh;
+  const rest = (el: HTMLElement) => {
+    const copy = el.cloneNode(true) as HTMLElement;
+    copy.querySelectorAll("[data-live]").forEach((e) => e.replaceChildren());
+    return copy.outerHTML;
+  };
+  if (rest(old) !== rest(fresh)) return fresh;
+  was.forEach((e, i) => e.replaceChildren(...now[i].childNodes));
+  return old;
 }
 
 function render() {

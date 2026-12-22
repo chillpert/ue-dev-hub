@@ -3,13 +3,13 @@
 // the room to drag it by. Elsewhere the system's title bar stays above it.
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { lookForChangesAddons } from "./addons";
+import { lookForChangesAddons, stepScreen } from "./addons";
 import { branchControl } from "./branches";
-import { projectSwitcher } from "./nav";
+import { go, projectSwitcher } from "./nav";
 import { api } from "./api";
-import { editorOpen, loadHome, lookingAtServer, serverError, watchEditor } from "./screens/launch";
-import { rerender, store } from "./store";
-import { h, icon, isWindows } from "./ui";
+import { editorOpen, flowStep, incomingNews, loadHome, lookingAtServer, serverError, updateNow, watchEditor } from "./screens/launch";
+import { busy, busyLabel, jobRunning, rerender, screenForJob, store, type Screen } from "./store";
+import { h, icon, isWindows, plural } from "./ui";
 
 let maximized = false;
 
@@ -159,6 +159,104 @@ function editorChip() {
   );
 }
 
+// ---------- What's running ----------
+
+/// How long a finished job stays in the bar. One that failed stays until it's dismissed on its page.
+const DONE_MS = 6000;
+
+interface Running {
+  state: "running" | "done" | "failed";
+  word: string;
+  /// What it's doing right now, for the tooltip.
+  step: string;
+  percent: number | null;
+  screen: Screen | null;
+}
+
+/// What the hub is running, or what just finished: a job, Update & Launch or an addon's step.
+function running(): Running | null {
+  const j = store.job?.snapshot;
+  if (j && !j.finished) return { state: "running", word: j.title, step: j.progress?.label ?? "", percent: j.progress?.percent ?? null, screen: screenForJob(j.kind) };
+  const flow = flowStep();
+  if (flow) return { state: "running", word: store.flowName, step: flow.label, percent: flow.percent, screen: "launch" };
+  const step = store.steps[0];
+  if (step) return { state: "running", word: step, step: "", percent: null, screen: stepScreen(step) };
+  if (j && !j.cancelled) {
+    if (!j.ok) return { state: "failed", word: `${j.title} failed`, step: "", percent: null, screen: screenForJob(j.kind) };
+    if (j.endedMs && Date.now() - j.endedMs < DONE_MS) return { state: "done", word: `${j.title}: done`, step: "", percent: null, screen: screenForJob(j.kind) };
+  }
+  return null;
+}
+
+/// The part of the chip that moves: how far along it is, and the bar under the words.
+function jobProgress(r: Running): HTMLElement {
+  const pct = r.percent == null ? null : Math.max(0, Math.min(100, Math.round(r.percent)));
+  return h(
+    "span",
+    { class: "tb-job-live", "data-live": "" },
+    pct != null && h("span", { class: "tb-job-num" }, `${pct}%`),
+    h("span", { class: `tb-job-bar ${pct == null ? "wander" : ""}` }, h("i", { style: pct == null ? "" : `width: ${pct}%` })),
+  );
+}
+
+function jobChip() {
+  const r = running();
+  if (!r) return null;
+  const title =
+    r.state === "running"
+      ? `${r.word}${r.step ? `: ${r.step}` : ""}.${r.screen ? " Click to see it." : ""}`
+      : r.state === "failed"
+        ? `${r.word}. Click to see what went wrong.`
+        : `${r.word}. Click to see it.`;
+  return h(
+    "button",
+    { class: `tb-job ${r.state}`, title, "aria-label": title, onclick: () => r.screen && go(r.screen) },
+    r.state === "running" ? h("span", { class: "spinner small", "aria-hidden": "true" }) : icon(r.state === "done" ? "check" : "alert", 14),
+    h("span", { class: "tb-job-word" }, r.word),
+    r.state === "running" && jobProgress(r),
+  );
+}
+
+// Compiling reports with every line and doesn't repaint for it, and a finished job leaves the bar
+// by itself: both are followed here, and only the chip's moving part is filled in again.
+window.setInterval(() => {
+  const chip = document.querySelector<HTMLElement>(".tb-job");
+  if (!chip) return;
+  const r = running();
+  const live = chip.querySelector<HTMLElement>("[data-live]");
+  if (!r || !chip.classList.contains(r.state)) return rerender();
+  if (!live || r.state !== "running") return;
+  const fresh = jobProgress(r);
+  if (fresh.innerHTML !== live.innerHTML) live.replaceChildren(...fresh.childNodes);
+}, 500);
+
+// ---------- What's new on the base branch ----------
+
+/// By the branch while its base has commits this folder doesn't: the one thing here to act on.
+/// A click is Launch's update, which shows what's coming and asks first.
+function newsChip() {
+  const news = incomingNews();
+  if (!news) return null;
+  const what = `${plural(news.count, "new commit")} on ${news.base}`;
+  const waits = editorOpen() ? "Close Unreal Editor to update." : busy() ? `${busyLabel()} is running. Update when it's done.` : null;
+  const title = `${what}. ${waits ?? "Click to update."}`;
+  return h(
+    "button",
+    {
+      class: `tb-news ${waits ? "waits" : ""}`,
+      title,
+      "aria-label": title,
+      onclick: () => {
+        go("launch");
+        if (!waits && !jobRunning()) void updateNow();
+      },
+    },
+    icon("download", 12),
+    h("span", {}, String(news.count)),
+    h("span", { class: "tb-news-word" }, "new"),
+  );
+}
+
 export function titleBar() {
   const p = store.project;
   if (!framed() && !p) return null;
@@ -168,8 +266,9 @@ export function titleBar() {
   return h(
     "header",
     { class: `titlebar ${framed() ? "framed" : ""}`, ...drag },
-    p && h("div", { class: "tb-crumbs" }, projectSwitcher(), h("span", { class: "tb-slash", "aria-hidden": "true" }, "/"), branchControl()),
+    p && h("div", { class: "tb-crumbs" }, projectSwitcher(), h("span", { class: "tb-slash", "aria-hidden": "true" }, "/"), branchControl(), newsChip()),
     h("div", { class: "grow" }),
+    p && jobChip(),
     p && editorChip(),
     p && refreshButton(),
     framed() && windowButtons(),

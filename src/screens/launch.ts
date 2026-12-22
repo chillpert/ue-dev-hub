@@ -218,6 +218,28 @@ export function isLaunching() {
   return launch.running;
 }
 
+const STEP_WORDS: Record<StepId, string> = { setup: "Checking the setup", update: "Updating", build: "Compiling", launch: "Opening Unreal Editor" };
+
+/// The step Update & Launch is at and, while it compiles, how far along that is. For the title bar.
+export function flowStep(): Progress | null {
+  if (!launch.running) return null;
+  const id = (Object.keys(launch.steps) as StepId[]).find((k) => launch.steps[k].state === "running");
+  if (!id) return { label: "", percent: null };
+  return { label: STEP_WORDS[id], percent: id === "build" ? (launch.progress?.percent ?? null) : null };
+}
+
+/// New commits on the base branch that this folder doesn't have yet, and that branch's name.
+export function incomingNews(): { count: number; base: string } | null {
+  const s = launch.status;
+  return s && s.incomingTotal > 0 ? { count: s.incomingTotal, base: s.baseBranch } : null;
+}
+
+/// Update without opening Unreal, as if Launch's button was pressed with only Updates on: it
+/// shows what's coming and asks first.
+export function updateNow() {
+  return run("update");
+}
+
 export function setLaunchProgress(p: Progress) {
   if (!launch.running) return;
   // Kept for later; nothing shows it, so it doesn't repaint (it comes with every compiler line).

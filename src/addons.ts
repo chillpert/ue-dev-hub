@@ -97,6 +97,12 @@ function storageKey(id: string, key: string) {
   return `addon:${id}:${key}`;
 }
 
+/// The page each running step was started from, so the title bar can lead back to it.
+const stepScreens = new Map<string, Screen>();
+export function stepScreen(step: string): Screen | null {
+  return stepScreens.get(step) ?? null;
+}
+
 function hubFor(id: string): Contract.Hub {
   return {
     // What the backend implements; it refuses addons made for another version.
@@ -107,11 +113,13 @@ function hubFor(id: string): Contract.Hub {
       if (!step) return api.addonCall<T>(id, method, params, null);
       // The rest of the hub waits while a step runs, like it does for jobs.
       store.steps.push(step);
+      stepScreens.set(step, store.screen);
       rerender();
       try {
         return await api.addonCall<T>(id, method, params, step);
       } finally {
         store.steps.splice(store.steps.indexOf(step), 1);
+        if (!store.steps.includes(step)) stepScreens.delete(step);
         rerender();
       }
     },

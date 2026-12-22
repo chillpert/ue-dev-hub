@@ -443,6 +443,119 @@ body:has(.backdrop) .tb-crumbs {
     transform: rotate(360deg);
   }
 }
+/* What the hub is running: a spinner, its name, how far along it is, and a thin bar under them. */
+.tb-job {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+  height: 28px;
+  padding: 0 9px;
+  border: none;
+  border-radius: 7px;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.tb-job:hover {
+  background: #151922;
+  color: var(--text);
+}
+.tb-job-live {
+  display: contents;
+}
+.tb-job-num {
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+.tb-job-bar {
+  position: absolute;
+  left: 9px;
+  right: 9px;
+  bottom: 2px;
+  height: 2px;
+  border-radius: 2px;
+  background: #232a38;
+  overflow: hidden;
+}
+.tb-job-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent-line);
+  transition: width 0.4s linear;
+}
+.tb-job-bar.wander i {
+  width: 35%;
+  animation: tb-wander 1.4s ease-in-out infinite;
+}
+@keyframes tb-wander {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(290%);
+  }
+}
+.tb-job.done {
+  color: var(--ok-pill-text);
+}
+.tb-job.done svg {
+  color: var(--ok);
+}
+.tb-job.failed,
+.tb-job.failed:hover {
+  background: var(--error-bg);
+  color: var(--error);
+}
+
+/* New commits on the base branch: a small pill by the branch. */
+.tb-news {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  height: 22px;
+  margin-left: 4px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--link);
+  font: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.tb-news:hover {
+  background: #22305a;
+  color: var(--link-hover);
+}
+.tb-news.waits {
+  opacity: 0.55;
+}
+@media (max-width: 900px) {
+  .tb-job-word,
+  .tb-news-word {
+    display: none;
+  }
+  .tb-job.failed .tb-job-word {
+    display: inline;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tb-job-bar.wander i {
+    animation: none;
+    width: 100%;
+    opacity: 0.4;
+  }
+}
+
 /* Unreal Editor has the project open: a green dot and its name, beside the Refresh. */
 .tb-editor {
   display: flex;
