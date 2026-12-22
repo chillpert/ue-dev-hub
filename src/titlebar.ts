@@ -7,6 +7,7 @@ import { lookForChangesAddons, stepScreen } from "./addons";
 import { branchControl } from "./branches";
 import { go, projectSwitcher } from "./nav";
 import { api } from "./api";
+import { lookForBuilds } from "./screens/builds";
 import { editorOpen, flowStep, incomingNews, loadHome, lookingAtServer, serverError, updateNow, watchEditor } from "./screens/launch";
 import { busy, busyLabel, jobRunning, rerender, screenForJob, store, type Screen } from "./store";
 import { h, icon, isWindows, plural } from "./ui";
@@ -84,7 +85,7 @@ function windowButtons() {
 
 // ---------- Refresh: look for new changes on the server ----------
 
-/// The Refresh was pressed and the hub, then its addons, are still looking.
+/// The Refresh was pressed and the hub (with its Builds page), then its addons, are still looking.
 let looking = false;
 
 async function lookNow() {
@@ -92,8 +93,7 @@ async function lookNow() {
   looking = true;
   rerender();
   try {
-    await loadHome(true);
-    await lookForChangesAddons();
+    await Promise.all([loadHome(true).then(lookForChangesAddons), lookForBuilds()]);
   } finally {
     looking = false;
     rerender();

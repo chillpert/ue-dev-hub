@@ -112,11 +112,20 @@ async function loadRemote(force = false) {
   rerender();
 }
 
+/// The title bar's Refresh: look again at the builds here and on Nextcloud. On another page, only
+/// makes sure Builds asks Nextcloud again when it's opened.
+export async function lookForBuilds() {
+  b.remoteAt = 0;
+  if (store.screen === "builds") await Promise.all([loadRemote(), loadBuilds()]);
+}
+
 export function resetBuilds() {
   b.info = null;
   b.argsFor = "";
   b.remote = null;
   b.remoteError = null;
+  // A load for the previous project stops without clearing this.
+  b.remoteLoading = false;
   b.remoteAt = 0;
   b.open.clear();
 }
@@ -756,15 +765,6 @@ export function buildsScreen() {
       h(
         "div",
         { class: "row gap-s" },
-        // Where the Launch page keeps its Refresh: the builds here and the team's on Nextcloud.
-        canUpload &&
-          nextcloudConnected() &&
-          h(
-            "button",
-            { class: "btn", title: "Look for new builds here and on Nextcloud", disabled: b.remoteLoading, onclick: () => (loadRemote(true), loadBuilds()) },
-            b.remoteLoading ? h("span", { class: "spinner small" }) : icon("refresh", 16),
-            "Refresh",
-          ),
         info && h("button", { class: "btn", onclick: () => api.openPath(info.buildsDir).catch((e) => toast(errorText(e), "error")) }, icon("folder", 16), "Open the Builds folder"),
         canUpload &&
           nextcloudConnected() &&
