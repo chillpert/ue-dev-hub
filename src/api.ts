@@ -130,6 +130,25 @@ export interface UpdateInfo {
   strategy: "merge" | "rebase";
   pushPolicy: "ask" | "always" | "never";
   blockedReason: string | null;
+  /** The commit of your branch on the server when this was checked. */
+  serverSha: string | null;
+  otherVersion: OtherVersion | null;
+}
+
+/** Your branch exists in two versions, because it was rebased here or on the server. Lists are newest first. */
+export interface OtherVersion {
+  newer: "here" | "server";
+  /** Who made the newer version. Empty when that isn't known. */
+  by: string;
+  byYou: boolean;
+  /** Commits both have. `changed`: their contents differ between the two. */
+  shared: (Commit & { changed: boolean })[];
+  serverOnly: Commit[];
+  /** Never pushed. Only when the server's version is newer. */
+  hereOnly: Commit[];
+  /** Taken out of the newer version, or squashed there. */
+  leftOut: Commit[];
+  blockedReason: string | null;
 }
 
 export interface UpdateResult {
@@ -229,6 +248,8 @@ export interface HomeStatus {
   /** Commits here the server doesn't have, and commits there you don't. */
   unpushedTotal: number;
   serverOnly: number;
+  /** When one of the two is a rebased version of the other: which has the newer one. */
+  newer: "here" | "server" | null;
   unsavedFiles: number;
   /** The uncommitted files, at most 200. `kind`: M, A, D, R, or U (new). */
   changed: { kind: "M" | "A" | "D" | "R" | "U"; path: string }[];
@@ -646,6 +667,8 @@ export const api = {
   setGitHooks: (yes: boolean) => invoke<void>("set_git_hooks", { yes }),
   /** `addon`: the addon that asks, so the check's lines stay out of Launch's log. */
   checkUpdates: (addon: string | null = null) => invoke<UpdateInfo>("check_updates", { addon }),
+  /** `expected`: the server's commit the person was shown (`serverSha`). */
+  takeServerVersion: (expected: string) => invoke<UpdateResult>("take_server_version", { expected }),
   applyUpdate: (push: boolean) => invoke<UpdateResult>("apply_update", { push }),
   addonsList: () => invoke<AddonsState>("addons_list"),
   addonsAvailable: (fresh: boolean) => invoke<AvailableAddon[]>("addons_available", { fresh }),

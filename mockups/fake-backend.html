@@ -126,6 +126,20 @@
           return snap;
         };
         // ---------- The Git addon (?git) ----------
+        // ?rebased: a teammate rebased the branch on the server. &own: with a commit not pushed yet.
+        // &blocked: with a changed file that's in the way.
+        let rebased = new URLSearchParams(location.search).has("rebased");
+        const otherVersion = () => {
+          const c = (hash, subject, author = "Sam") => ({ hash, author, email: "", when: "1 hour ago", subject });
+          const has = (k) => new URLSearchParams(location.search).has(k);
+          return rebased && {
+            newer: "server", by: "Sam", byYou: false,
+            shared: [c("1111111", "Move door logic to C++", "Me"), c("2222222", "Tune the door sound", "Me")].map((x) => ({ ...x, changed: false })),
+            serverOnly: [c("3333333", "Count player death only once in analytics"), c("4444444", "Port player death sequence to C++")],
+            hereOnly: has("own") ? [c("5555555", "Shorten the fade at the end", "Me")] : [], leftOut: [],
+            blockedReason: has("blocked") ? "You have uncommitted changes to 1 file(s) that are different in the new version. Commit, stash or discard your changes to these files first:\n\nContent/Maps/Crypt_P.umap" : null,
+          };
+        };
         const GIT = new URLSearchParams(location.search).has("git");
         const LOADED = Date.now();
         const ADDONS = new URLSearchParams(location.search).get("addons") ?? "C:/Users/chillpert/Repos/ue-dev-hub-addons";
@@ -282,8 +296,9 @@
           check_updates: async () => {
             await wait(700);
             const f = folderAt(here);
-            return { branch: f.branch ?? "HEAD", defaultBranch: "develop", onDefaultBranch: f.branch === "develop", baseFromServer: false, commits: team.map((t) => ({ ...t })), myCommits: 4, hasLocalChanges: f.changed > 0, canPush: true, conflictingFiles: [], editorRunning: f.editor, serverHasMore: 0, repoBusy: null, strategy: "rebase", pushPolicy: "ask", blockedReason: null };
+            return { branch: f.branch ?? "HEAD", defaultBranch: "develop", onDefaultBranch: f.branch === "develop", baseFromServer: false, commits: team.map((t) => ({ ...t })), myCommits: 4, hasLocalChanges: f.changed > 0, canPush: true, conflictingFiles: [], editorRunning: f.editor, serverHasMore: 0, repoBusy: null, strategy: "rebase", pushPolicy: "ask", blockedReason: null, serverSha: "abc123", otherVersion: otherVersion() || null };
           },
+          take_server_version: async () => { await wait(1200); rebased = false; return { backup: "backup/feat-bp-migration", pushed: false, commits: 349, warnings: [] }; },
           apply_update: async () => { await wait(1200); const n = team.length; team.length = 0; return { backup: "backup/feat-bp-migration", pushed: false, commits: n, warnings: [] }; },
           build_project: async () => { await wait(2500); return { ok: true, skipped: false, errors: [], hint: null, logPath: null }; },
           launch_editor: async () => { await wait(800); folderAt(here).editor = true; },
@@ -294,7 +309,7 @@
             const f = folderAt(here);
             const c = (hash, subject, when) => ({ hash, author: "Me", email: "me@example.com", when, subject });
             const mine = [c("04d9563", "Stop Groundgoyle reposition once it has a clear shot", "2 hours ago"), c("4c71bd6", "Move Groundgoyle reposition spot search", "5 hours ago"), c("a899533", "Rank Garcher wall jump above shooting", "6 hours ago"), c("9daeff5", "Ignore shadow rendering in agent visibility", "1 day ago")];
-            return { branch: f.branch ?? "HEAD", baseBranch: "develop", onBaseBranch: f.branch === "develop", ahead: 4, incoming: team.map((t) => ({ ...t })), incomingTotal: team.length, server: "ahead", unpushed: ["04d9563", "4c71bd6"], unpushedTotal: 2, serverOnly: 0, unsavedFiles: f.changed, changed: [], mine, lastCompile: "Yesterday, 11:26", lastCompileFailed: false, editorRunning: f.editor, fetchError: null };
+            return { branch: f.branch ?? "HEAD", baseBranch: "develop", onBaseBranch: f.branch === "develop", ahead: 4, incoming: team.map((t) => ({ ...t })), incomingTotal: team.length, server: rebased ? "diverged" : "ahead", newer: rebased ? "server" : null, unpushed: ["04d9563", "4c71bd6"], unpushedTotal: 2, serverOnly: 0, unsavedFiles: f.changed, changed: [], mine, lastCompile: "Yesterday, 11:26", lastCompileFailed: false, editorRunning: f.editor, fetchError: null };
           },
           branch_picker: async ({ fetch }) => {
             await wait(fetch ? 600 : 150);

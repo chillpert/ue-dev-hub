@@ -932,6 +932,21 @@ async fn apply_update(app: AppHandle, push: bool) -> Result<vcs::UpdateResult, S
     .await
 }
 
+/// Moves this folder to the server's newer version of its branch. `expected`: the server's commit
+/// the person was shown.
+#[tauri::command]
+async fn take_server_version(
+    app: AppHandle,
+    expected: String,
+) -> Result<vcs::UpdateResult, String> {
+    blocking(move || {
+        let _busy = jobs::begin("Updating", true)?;
+        let p = current_project(&app)?;
+        p.vcs().take_server_version(&Log::new(&app), &p, &expected)
+    })
+    .await
+}
+
 // ---------- Addons ----------
 
 #[derive(Serialize)]
@@ -2502,6 +2517,7 @@ pub fn run() {
             set_git_hooks,
             check_updates,
             apply_update,
+            take_server_version,
             addons_list,
             addons_available,
             addon_set_enabled,

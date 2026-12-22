@@ -275,6 +275,7 @@ ue-dev-hub-addon = { git = "https://github.com/chillpert/ue-dev-hub", tag = "vX.
 | `applyUpdate` `{push}` | The hub's protected Update flow. Steps only. |
 | `repoBusy` | An unfinished merge or rebase, or a Git lock file, as a message. Null when idle. |
 | `foreignServerCommits` `{branch, server}` | How many commits on the server's branch aren't yours. Commits the hub kept as backups of your rebases count as yours. |
+| `otherVersion` `{branch, server}` | When your branch was rebased outside the hub, here or on the server: which side is `newer` (`here` or `server`), who made it, and the commits both have or only one has. Null when it wasn't, or when it can't be told which is newer. From hub 0.2.5; older hubs answer with an error. |
 | `updateSubmodules` | Brings submodules to what the branch wants. Returns warnings. Steps only. |
 | `editorRunning` | Whether Unreal has this project open. |
 

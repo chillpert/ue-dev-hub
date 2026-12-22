@@ -11,6 +11,7 @@ pub mod fake;
 pub mod git;
 pub mod git_branches;
 pub mod git_lfs;
+pub mod git_versions;
 
 use crate::config::{PushPolicy, UpdateStrategy};
 use crate::log::Log;
@@ -61,6 +62,17 @@ pub trait Vcs: Sync + std::fmt::Debug {
     /// The same, but without downloading while something else runs.
     fn check_updates_if_idle(&self, log: &Log, p: &Project) -> Result<UpdateInfo, String>;
     fn apply_update(&self, log: &Log, p: &Project, push: bool) -> Result<UpdateResult, String>;
+    /// How the server's version of `branch` (at `server`) and the one here relate, when one is a
+    /// rebased version of the other and it's clear which is newer.
+    fn other_version(&self, p: &Project, branch: &str, server: &str) -> Option<OtherVersion>;
+    /// Moves this computer to the server's newer version of the branch, if the server still has
+    /// `expected`. Commits that were never pushed go on top.
+    fn take_server_version(
+        &self,
+        log: &Log,
+        p: &Project,
+        expected: &str,
+    ) -> Result<UpdateResult, String>;
     /// Commits on `branch` on the server (at `server`) that an update would overwrite.
     fn foreign_server_commits(
         &self,
@@ -316,6 +328,8 @@ pub struct RepoStatus {
     /// How many commits here the server doesn't have, and how many there you don't.
     pub unpushed_total: usize,
     pub server_only: usize,
+    /// When one of the two is a rebased version of the other: which has the newer one.
+    pub newer: Option<Side>,
     pub unsaved_files: usize,
     /// The uncommitted files, for the home screen's list: at most a few hundred.
     pub changed: Vec<ChangedFile>,
@@ -377,11 +391,56 @@ pub struct UpdateInfo {
     pub blocked_reason: Option<String>,
     /// The commit of your branch on the server when this was checked. A force push only
     /// replaces exactly this commit, so a push that lands later is never overwritten.
-    #[serde(skip)]
     pub server_sha: Option<String>,
+    /// Set when the server's version of your branch is a rebased version of the one here, or the
+    /// other way round. `server_has_more` counts its commits too.
+    pub other_version: Option<OtherVersion>,
     /// Why the project's Git settings can't be trusted right now, if they can't.
     #[serde(skip)]
     pub config_problem: Option<String>,
+}
+
+/// Which copy of a branch: the one on this computer, or the server's.
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Side {
+    Here,
+    Server,
+}
+
+/// A commit both versions of a branch have, as the server has it.
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct SharedCommit {
+    #[serde(flatten)]
+    pub commit: Commit,
+    /// Its contents differ between the two, for example because the rebase solved a conflict.
+    pub changed: bool,
+}
+
+/// Your branch exists in two versions, because it was rebased here or on the server.
+/// All lists are newest first.
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct OtherVersion {
+    pub newer: Side,
+    /// Who made the newer version. Empty when that isn't known.
+    pub by: String,
+    pub by_you: bool,
+    pub shared: Vec<SharedCommit>,
+    /// Commits only the server has. When the version here is newer, replacing the server's would
+    /// lose them.
+    pub server_only: Vec<Commit>,
+    /// Their full ids, in the same order.
+    pub server_ids: Vec<String>,
+    /// Commits only this computer has that were never pushed. Only when the server's is newer.
+    pub here_only: Vec<Commit>,
+    /// Commits of the older version that were taken out of the newer one, or squashed there.
+    pub left_out: Vec<Commit>,
+    /// The commit `here_only` starts after. Only when the server's is newer.
+    pub keep_after: String,
+    /// Why this computer can't move to the server's version right now.
+    pub blocked_reason: Option<String>,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -396,8 +455,8 @@ pub struct UpdateResult {
 }
 
 impl UpdateInfo {
-    /// Why updating isn't safe right now, if it isn't.
-    pub fn blocker(&self) -> Option<String> {
+    /// What blocks every kind of update.
+    pub fn basic_blocker(&self) -> Option<String> {
         if let Some(problem) = &self.config_problem {
             return Some(problem.clone());
         }
@@ -407,8 +466,39 @@ impl UpdateInfo {
         if let Some(busy) = &self.repo_busy {
             return Some(busy.clone());
         }
+        None
+    }
+
+    /// Why updating from the base branch isn't safe right now, if it isn't.
+    pub fn blocker(&self) -> Option<String> {
+        if let Some(reason) = self.basic_blocker() {
+            return Some(reason);
+        }
+        let rebasing = self.strategy == UpdateStrategy::Rebase;
+        match &self.other_version {
+            Some(v) if v.newer == Side::Server => {
+                return Some(format!(
+                    "Your branch '{}' was rebased on the server, and you have the version from before. Update to the new version first.",
+                    self.branch
+                ));
+            }
+            Some(v) if rebasing && v.server_only.is_empty() => {
+                return Some(format!(
+                    "You rebased '{}' outside the hub, and the server still has the version from before. Push yours first, then update.",
+                    self.branch
+                ));
+            }
+            Some(v) if rebasing => {
+                return Some(format!(
+                    "You rebased '{}' outside the hub, and the server has {} commit(s) your version doesn't, probably from a teammate. Get those and push first, then update.",
+                    self.branch,
+                    v.server_only.len()
+                ));
+            }
+            _ => {}
+        }
         // Merging brings those commits in; only a rebase and force push would delete them.
-        if self.server_has_more > 0 && self.strategy == UpdateStrategy::Rebase {
+        if self.server_has_more > 0 && rebasing {
             return Some(format!(
                 "Your branch '{}' on the server has {} commit(s) you don't have here, probably pushed from another computer or by a teammate. Updating would rebase and force push over them, so it's blocked until those commits are on this computer too.",
                 self.branch, self.server_has_more

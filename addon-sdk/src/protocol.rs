@@ -88,6 +88,11 @@ pub mod host {
     /// How many commits on the server's copy of `branch` (at commit `server`) aren't yours
     /// (`{"branch", "server"}`). Commits the hub kept as backups of your rebases count as yours.
     pub const FOREIGN_SERVER_COMMITS: &str = "foreignServerCommits";
+    /// How the server's copy of `branch` (at commit `server`) relates to yours when one is a rebased
+    /// version of the other (`{"branch", "server"}`): which side has the newer version, the
+    /// commits both have and the ones only one has. Null when neither is, or it can't be told
+    /// which is newer. Newer hubs only; older ones answer with an error.
+    pub const OTHER_VERSION: &str = "otherVersion";
     /// Brings submodules to the commits the branch wants. Returns warnings. Only in a step.
     pub const UPDATE_SUBMODULES: &str = "updateSubmodules";
     /// Whether an Unreal Editor has this project open.

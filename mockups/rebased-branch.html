@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="/src/styles.css" />
+    <title>A branch that was rebased outside the hub</title>
+    <!--
+      Both sides of a rebase the hub didn't do: the person who rebased (the server has the old
+      version) and their teammate (the server has the new one). Today both read as "someone else's
+      commits", and neither gets a way on. npm run dev, then /mockups/rebased-branch.html, or open
+      rebased-branch-standalone.html.
+    -->
+    <style>
+      html, body { height: auto; overflow: auto; }
+      body { padding: 24px 28px 60px; max-width: 1240px; margin: 0 auto; }
+      h1.mock-title { font-size: 22px; margin: 0 0 6px; }
+      .mock-intro { color: var(--muted); font-size: 13.5px; line-height: 1.55; max-width: 860px; margin: 0 0 28px; }
+      .side { margin: 0 0 52px; }
+      .side > h2 { font-size: 17px; margin: 0 0 4px; }
+      .side > .why { color: var(--muted); font-size: 13px; line-height: 1.5; max-width: 860px; margin: 0 0 14px; }
+      .pick { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 18px; color: var(--muted); font-size: 13px; }
+      .step { margin: 0 0 20px; }
+      .step > h3 { font-size: 12.5px; font-weight: 600; color: var(--faint); margin: 0 0 8px; }
+      .step > h3 b { color: var(--text-2); font-weight: 600; }
+      .frame { padding: 16px 18px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); display: flex; flex-direction: column; gap: 14px; }
+      .dialogs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 20px; align-items: start; }
+      .dialogs .step { margin: 0; }
+      .dialogs .card { margin: 0; box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45); }
+      .dialogs .card h2 { overflow-wrap: anywhere; }
+      .dialogs .commits { max-height: 190px; }
+
+      /* From the Git addon's style.css, which the hub's dev server can't reach. */
+      .git-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; min-height: 36px; }
+      .git-head h1 { margin: 0; }
+      .git-head .head-main { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
+      .count { font-size: 12px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: var(--neutral-pill); color: var(--text-2); }
+      .btn.primary .count { background: rgba(255, 255, 255, 0.18); color: #fff; }
+      .seg .count { margin-left: 6px; }
+      .banner.note { background: #26282d; border-color: #3b3e46; color: var(--text-2); }
+
+      /* New: the commits a replace or an update is about, one line each. */
+      .pairs { list-style: none; margin: 0; padding: 6px 0; max-height: 190px; overflow-y: auto; border: 1px solid var(--border); border-radius: 10px; background: var(--sunken); }
+      .pairs li { display: flex; align-items: center; gap: 10px; padding: 4px 12px; font-size: 13px; }
+      .pairs .s { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .pairs .a { flex: none; color: var(--muted); font-size: 12px; }
+      .pairs .t { flex: none; font-size: 11.5px; padding: 1px 8px; border-radius: 999px; background: var(--warn-pill); color: var(--warn-pill-text); }
+      .card p { margin: 0; line-height: 1.5; }
+      .list-head { font-size: 12.5px; color: var(--muted); margin-bottom: -6px; }
+    </style>
+  </head>
+  <body>
+    <h1 class="mock-title">A branch that was rebased outside the hub</h1>
+    <p class="mock-intro">
+      The numbers are from the real case: 18 commits rebased onto a develop that is 347 commits newer, plus 6 new ones.
+      Today both people are told a teammate pushed commits they don't have, and neither gets a way on.
+    </p>
+    <div id="root"></div>
+
+    <script type="module">
+      import { h, icon, plural } from "/src/ui.ts";
+
+      const BRANCH = "feat/death-anim";
+      const S = { today: false, mine: "clean", theirs: "clean" };
+
+      const OLD = [
+        ["Curve splines and use movement prediction", "Sam"],
+        ["Fix petrification tree branch jumping", "Sam"],
+        ["Iterate on tree visualization", "chillpert"],
+        ["Set up demo for passing effect data", "chillpert"],
+        ["Implement preliminary effect node system", "chillpert", true],
+        ["Set up test case for the new effect", "chillpert"],
+        ["Add crop and min distance to sampler", "Sam"],
+        ["Add geo sampler component", "chillpert"],
+        ["Improve point thrower", "Sam"],
+        ["Add point thrower", "Sam"],
+        ["Update preview particles", "Sam"],
+        ["Fix up player dust effect", "chillpert"],
+        ["Add death loading background image", "Sam"],
+        ["Implement player death vignette", "chillpert", true],
+        ["Add fade variable to vignette", "Sam"],
+        ["Finetune player arm death animation", "Sam"],
+        ["Update player hand death animation", "Sam"],
+        ["Set up player death level sequence", "chillpert", true],
+      ];
+      const NEW = [
+        ["List branch effect tests in the docs", "chillpert"],
+        ["Describe the branch effect in the docs", "chillpert"],
+        ["Format the effect code", "chillpert"],
+        ["Rename falling bow mesh and vignette curves", "chillpert"],
+        ["Count player death only once in analytics", "chillpert"],
+        ["Port player death sequence to C++", "chillpert"],
+      ];
+      const EXTRA = [["Tweak stone color on the bow", "Sam"], ["Shorten the fade at the end", "Sam"]];
+
+      const seg = (options, value, set) =>
+        h("div", { class: "segmented" }, ...options.map(([v, label]) => h("button", { class: `seg ${v === value ? "on" : ""}`, onclick: () => { set(v); render(); } }, label)));
+      const step = (title, ...kids) => h("div", { class: "step" }, h("h3", {}, ...title), ...kids);
+      const pairs = (list) => h("ul", { class: "pairs" }, ...list.map(([s, a, changed]) => h("li", {}, h("span", { class: "s", title: s }, s), changed && h("span", { class: "t" }, "changed"), h("span", { class: "a" }, a))));
+      const btn = (cls, ic, label, count, disabled = false) => h("button", { class: `btn ${cls}`, disabled }, ic && icon(ic, 16), label, count > 0 && h("span", { class: "count" }, count));
+      const tab = (label, on, n) => h("button", { class: `seg ${on ? "on" : ""}` }, label, n ? h("span", { class: "count" }, n) : null);
+
+      function gitPage(banner, buttons) {
+        return h(
+          "div",
+          { class: "frame" },
+          h(
+            "header",
+            { class: "git-head" },
+            h("div", { class: "head-main" }, h("h1", {}, "Git"), h("div", { class: "segmented" }, tab("Changes", true), tab("History"), tab("Stashes"), tab("Locks"), tab("Pull requests"))),
+            h("div", { class: "actions" }, ...buttons),
+          ),
+          banner,
+        );
+      }
+      const banner = (tone, strong, rest) => h("div", { class: `banner ${tone}` }, h("span", {}, h("strong", {}, strong), " ", h("span", { class: "muted" }, rest)));
+
+      // ---------- You rebased it ----------
+      function mine() {
+        const extra = S.mine === "extra";
+        const n = 18 + (extra ? 2 : 0);
+        const page = S.today
+          ? gitPage(banner("note", `The server has ${n} commits on ${BRANCH} that aren't here.`, "Update gets them."), [btn("primary", "download", "Update", n), btn("", "upload", "Push", 24)])
+          : extra
+            ? gitPage(banner("warn", `You rebased ${BRANCH}, and the server has 2 commits your version doesn't.`, "Update puts them on top of yours. Then you can push."), [btn("primary", "download", "Update", 2), btn("", "upload", "Push and replace", 24)])
+            : gitPage(banner("note", `You rebased ${BRANCH}. The server still has the version from before.`, "Push replaces it."), [btn("", "download", "Up to date", 0, true), btn("primary", "upload", "Push and replace", 24)]);
+
+        const dialog = S.today
+          ? h(
+              "div",
+              { class: "card" },
+              h("div", { class: "banner error" }, h("span", {}, `Your branch '${BRANCH}' on the server has ${n} commit(s) that aren't on this computer, probably pushed from another computer or by a teammate. Pushing would overwrite them, so it's blocked. Update first (the button at the top of the page), then push.`)),
+              h("p", { class: "muted small" }, "Update then stops at a conflict, because it tries to put the rebased commits on top of their own old versions."),
+            )
+          : extra
+            ? h(
+                "div",
+                { class: "card" },
+                h("h2", {}, "2 commits would be lost"),
+                h("p", {}, `These are on the server's ${BRANCH}, but not in your rebased version:`),
+                pairs(EXTRA),
+                h("p", { class: "muted small" }, "Update puts them on top of your version. If you replace anyway, they stay on this computer as a restore point."),
+                h("div", { class: "actions end" }, btn("", null, "Cancel"), btn("", null, "Replace anyway"), btn("primary", "download", "Update first")),
+              )
+            : h(
+                "div",
+                { class: "card" },
+                h("h2", {}, `Replace ${BRANCH} on the server?`),
+                h("p", {}, "The server gets your 24 commits. All 18 it has now are among them, rebased."),
+                h("div", { class: "list-head" }, "On the server now. 3 have different contents since the rebase:"),
+                pairs([...OLD].sort((a, b) => (b[2] ? 1 : 0) - (a[2] ? 1 : 0))),
+                h("ul", { class: "facts small" }, h("li", {}, "The old version stays on this computer as a restore point."), h("li", {}, "Sam also works on this branch. Their hub will offer them the new version."), h("li", {}, "If someone pushes before you confirm, nothing is replaced.")),
+                h("div", { class: "actions end" }, btn("", null, "Cancel"), btn("danger", "upload", "Push and replace")),
+              );
+        return h(
+          "section",
+          { class: "side" },
+          h("h2", {}, "You rebased it, and the server has the old version"),
+          h("p", { class: "why" }, "Your screenshot from before the force push."),
+          h("div", { class: "pick" }, "On the server:", seg([["clean", "Only the old version"], ["extra", "Plus 2 new commits from Sam"]], S.mine, (v) => (S.mine = v))),
+          step([h("b", {}, "Git page")], page),
+          h("div", { class: "dialogs" }, step([h("b", {}, S.today ? "After pressing Push" : "After pressing Push and replace")], dialog)),
+        );
+      }
+
+      // ---------- A teammate rebased it ----------
+      function theirs() {
+        const own = S.theirs === "own";
+        const files = S.theirs === "files";
+        const page = S.today
+          ? gitPage(banner("note", `The server has 371 commits on ${BRANCH} that aren't here.`, "Update gets them."), [btn("primary", "download", "Update", 718), btn("", "upload", "Push", own ? 20 : 18)])
+          : gitPage(banner("note", `chillpert rebased ${BRANCH}.`, "You have the version from before. Update gets the new one."), [btn("primary", "download", "Update", 6), btn("", "upload", "Push", own ? 2 : 0, true)]);
+
+        const facts = [
+          own && "Your 2 commits that aren't on the server yet go on top of it.",
+          files && "Your 3 changed files are set aside and put back afterwards.",
+          "Your old version stays on this computer as a restore point.",
+        ].filter(Boolean);
+        const body = () => [
+          h("h2", {}, `New version of ${BRANCH}`),
+          h("p", {}, "chillpert rebased this branch. The new version has your 18 commits, the latest develop and 6 new commits:"),
+          pairs(NEW),
+          own && h("div", { class: "list-head" }, "Yours, not on the server yet:"),
+          own && pairs(EXTRA),
+          h("ul", { class: "facts small" }, ...facts.map((f) => h("li", {}, f))),
+        ];
+        const launch = S.today
+          ? h(
+              "div",
+              { class: "card" },
+              h("h2", {}, "347 new changes on develop"),
+              h("ul", { class: "commits" }, ...["Remove unused includes", "Extract volume search", "Confirm before releasing locks still in use", "Add obstacle volume"].map((s) => h("li", {}, h("span", { class: "muted" }, "chillpert: "), s))),
+              h("div", { class: "banner error" }, h("div", {}, h("strong", {}, "Can't update right now"), h("div", {}, `Your branch '${BRANCH}' on the server has 371 commit(s) you don't have here, probably pushed from another computer or by a teammate. Updating would rebase and force push over them, so it's blocked until those commits are on this computer too.`))),
+              h("div", { class: "actions end" }, btn("", null, "Cancel"), btn("primary", null, "Launch without updating")),
+            )
+          : h("div", { class: "card" }, ...body(), h("div", { class: "actions end" }, btn("", null, "Cancel"), btn("", null, "Launch without updating"), btn("primary", null, "Update & Launch")));
+        const git = S.today
+          ? h("div", { class: "card" }, h("div", { class: "banner error" }, h("span", {}, "Your commits and the ones on the server change the same lines or files, so they can't be put together automatically. Nothing changed.")))
+          : h("div", { class: "card" }, ...body(), h("div", { class: "actions end" }, btn("", null, "Cancel"), btn("primary", "download", "Update")));
+        return h(
+          "section",
+          { class: "side" },
+          h("h2", {}, "A teammate rebased it, and you have the old version"),
+          h("p", { class: "why" }, "The other user's screenshot. They are never offered a push here, since that would bring the old version back."),
+          h("div", { class: "pick" }, "On this computer:", seg([["clean", "Nothing of your own"], ["own", "2 commits not pushed"], ["files", "3 changed files"]], S.theirs, (v) => (S.theirs = v))),
+          step([h("b", {}, "Git page")], page),
+          h("div", { class: "dialogs" }, step([h("b", {}, "Launch page, after Update & Launch")], launch), step([h("b", {}, "Git page, after Update")], git)),
+        );
+      }
+
+      function render() {
+        const y = window.scrollY;
+        document.getElementById("root").replaceChildren(
+          h("div", { class: "pick" }, "Show:", seg([[false, "Proposed"], [true, "Today"]], S.today, (v) => (S.today = v))),
+          mine(),
+          theirs(),
+        );
+        window.scrollTo(0, y);
+      }
+      render();
+    </script>
+  </body>
+</html>

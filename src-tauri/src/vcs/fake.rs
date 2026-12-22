@@ -2,7 +2,7 @@
 //! nothing. Leak one per test (`Box::leak`) and put it in `Project::vcs`.
 
 use super::{
-    Branch, DeleteCheck, DeletedBranch, Folder, Head, Hooks, RepoStatus, Requirement, UpdateInfo,
+    Branch, DeleteCheck, DeletedBranch, Folder, Head, Hooks, OtherVersion, RepoStatus, Requirement, UpdateInfo,
     UpdateResult, Vcs,
 };
 use crate::log::Log;
@@ -106,6 +106,14 @@ impl Vcs for Fake {
     }
 
     fn apply_update(&self, _: &Log, _: &Project, _: bool) -> Result<UpdateResult, String> {
+        Err(NOT_HERE.into())
+    }
+
+    fn other_version(&self, _: &Project, _: &str, _: &str) -> Option<OtherVersion> {
+        None
+    }
+
+    fn take_server_version(&self, _: &Log, _: &Project, _: &str) -> Result<UpdateResult, String> {
         Err(NOT_HERE.into())
     }
 

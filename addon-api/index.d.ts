@@ -379,6 +379,28 @@ export interface UpdateInfo {
   strategy: "merge" | "rebase";
   pushPolicy: "ask" | "always" | "never";
   blockedReason: string | null;
+  /** The commit of your branch on the server when this was checked. From hub 0.2.5. */
+  serverSha?: string | null;
+  /** Set when the branch was rebased outside the hub, here or on the server. From hub 0.2.5. */
+  otherVersion?: OtherVersion | null;
+}
+
+/** Your branch exists in two versions, because it was rebased here or on the server. Lists are newest first. */
+export interface OtherVersion {
+  newer: "here" | "server";
+  /** Who made the newer version. Empty when that isn't known. */
+  by: string;
+  byYou: boolean;
+  /** Commits both have. `changed`: their contents differ between the two. */
+  shared: (Commit & { changed: boolean })[];
+  /** Commits only the server has. When the version here is newer, replacing the server's would lose them. */
+  serverOnly: Commit[];
+  /** Commits only this computer has that were never pushed. Only when the server's is newer. */
+  hereOnly: Commit[];
+  /** Commits of the older version that were taken out of the newer one, or squashed there. */
+  leftOut: Commit[];
+  /** Why this computer can't move to the server's version right now. */
+  blockedReason: string | null;
 }
 
 export interface UpdateResult {

@@ -1,7 +1,7 @@
 // The home screen: Update & Launch with what it will do, the IDE, your branch, and what the
 // team pushed. One layout for everyone, made to fill a big window evenly.
 import { open } from "@tauri-apps/plugin-dialog";
-import { api, type BuildResult, type HomeStatus, type Progress, type UpdateInfo } from "../api";
+import { api, type BuildResult, type Commit, type HomeStatus, type OtherVersion, type Progress, type UpdateInfo } from "../api";
 import { blockingCount, busy as anythingRunning, busyLabel, current, jobRunning, rerender, store } from "../store";
 import { errorBody, errorText, h, icon, modal, plural, toast } from "../ui";
 import { contextMenu } from "../menu";
@@ -86,7 +86,7 @@ const EDITOR_OPEN = "Close Unreal Editor to update, compile or launch again.";
 /// nothing new on the server it's just Launch (or Compile); the update still checks first.
 function runLabel() {
   const s = launch.status;
-  const behind = !s || s.fetchError != null || s.incoming.length > 0;
+  const behind = !s || s.fetchError != null || s.incoming.length > 0 || s.newer === "server";
   const update = launch.doUpdate && behind;
   if (launch.doLaunch) return update ? "Update & Launch" : "Launch";
   return update ? "Update & compile" : "Compile";
@@ -403,16 +403,41 @@ async function run(mode: Mode) {
       setStep("update", "running", "Downloading the latest changes...");
       try {
         await api.prepareRepo();
-        const info = await api.checkUpdates();
+        let info = await api.checkUpdates();
         if (stopped()) return;
-        if (info.commits.length === 0) {
-          setStep("update", "done", "Up to date");
+        // The branch was rebased on the server: first to that version, then what's new on the base
+        // branch since, if anything.
+        let moved = 0;
+        let skipped = false;
+        if (info.otherVersion?.newer === "server" && info.serverSha) {
+          const choice = await askToTakeVersion(info, info.otherVersion, openEditor);
+          if (choice === "cancel") launch.stopping = true;
+          if (stopped()) return;
+          skipped = choice === "skip";
+          if (choice === "update") {
+            setStep("update", "running", "Getting the new version of your branch...");
+            launch.applying = true;
+            try {
+              const r = await api.takeServerVersion(info.serverSha);
+              if (r.warnings.length) toast(r.warnings.join("\n"), "error");
+              moved = r.commits;
+            } finally {
+              launch.applying = false;
+            }
+            info = await api.checkUpdates();
+            if (stopped()) return;
+          }
+        }
+        if (skipped) {
+          setStep("update", "skipped", "Skipped");
+        } else if (info.commits.length === 0) {
+          setStep("update", "done", moved ? "Got the new version of your branch" : "Up to date");
         } else {
           const choice = await askToUpdate(info, openEditor);
           if (choice === "cancel") launch.stopping = true;
           if (stopped()) return;
           if (choice === "skip") {
-            setStep("update", "skipped", "Skipped");
+            setStep("update", moved ? "done" : "skipped", moved ? "Got the new version of your branch" : "Skipped");
           } else if (choice !== "cancel") {
             setStep("update", "running", choice.push ? "Updating your branch here and on the server..." : "Updating your branch...");
             launch.applying = true;
@@ -503,6 +528,44 @@ async function run(mode: Mode) {
     rerender();
     loadHome(false);
   }
+}
+
+/// Your branch was rebased on the server, and this computer has the version from before: says what
+/// the new one brings and asks. Never offers to push, which would bring the old version back.
+function askToTakeVersion(info: UpdateInfo, v: OtherVersion, thenLaunch: boolean): Promise<"update" | "skip" | "cancel"> {
+  const lines = (commits: Commit[]) => h("ul", { class: "commit-lines" }, ...commits.map((c) => h("li", {}, h("span", { class: "grow ellipsis", title: c.subject }, c.subject), h("span", { class: "muted small" }, c.author))));
+  const who = v.byYou ? "You rebased this branch on another computer." : v.by ? `${v.by} rebased this branch.` : "This branch was rebased on the server.";
+  const more = v.serverOnly.length;
+  const facts = [
+    v.hereOnly.length > 0 && `Your ${plural(v.hereOnly.length, "commit")} that ${v.hereOnly.length === 1 ? "isn't" : "aren't"} on the server yet ${v.hereOnly.length === 1 ? "goes" : "go"} on top of it.`,
+    info.hasLocalChanges && "Your uncommitted changes are set aside and put back afterwards.",
+    "Your old version stays on this computer as a backup.",
+  ].filter((f): f is string => !!f);
+  return modal<"update" | "skip" | "cancel">(
+    (close) =>
+      h(
+        "div",
+        { class: "card wide" },
+        h("h2", {}, `New version of ${info.branch}`),
+        h("p", {}, `${who} You have the version from before. The new one has the same ${plural(v.shared.length, "commit")}${more ? ` and ${more} new:` : "."}`),
+        more > 0 && lines(v.serverOnly),
+        v.hereOnly.length > 0 && [h("p", { class: "muted small" }, "Yours, not on the server yet:"), lines(v.hereOnly)],
+        v.leftOut.length > 0 && [h("p", { class: "muted small" }, "Taken out of the new version, or combined with another commit:"), lines(v.leftOut)],
+        v.blockedReason
+          ? h("div", { class: "banner error" }, h("div", {}, h("strong", {}, "Can't update right now"), errorBody(v.blockedReason)))
+          : h("ul", { class: "facts small" }, ...facts.map((f) => h("li", {}, f))),
+        h(
+          "div",
+          { class: "actions end" },
+          (thenLaunch || !v.blockedReason) && h("button", { class: "btn", onclick: () => close("cancel") }, "Cancel"),
+          thenLaunch && h("button", { class: `btn ${v.blockedReason ? "primary" : ""}`, onclick: () => close("skip") }, "Launch without updating"),
+          v.blockedReason
+            ? !thenLaunch && h("button", { class: "btn primary", onclick: () => close("cancel") }, "Close")
+            : h("button", { class: "btn primary", onclick: () => close("update") }, thenLaunch ? "Update & Launch" : "Update"),
+        ),
+      ),
+    "cancel",
+  );
 }
 
 /// Asks before updating. Resolves with whether to push, "skip" to go on without updating, or
@@ -613,7 +676,8 @@ function checklist() {
   const setupNote = store.checking ? "Checking..." : problems > 0 ? `${plural(problems, "thing")} to fix` : `All ${store.checks.filter((c) => c.status !== "optional").length} checks pass`;
   const incoming = s?.incoming.length ?? 0;
   const total = Math.max(s?.incomingTotal ?? 0, incoming);
-  const updNote = launch.fetching ? "Checking..." : !s ? "" : s.fetchError ? `Couldn't check: ${s.fetchError}` : incoming > 0 ? `${plural(total, "new commit")} on ${s.baseBranch}` : `Up to date with ${s.baseBranch}`;
+  const newVersion = s?.newer === "server";
+  const updNote = launch.fetching ? "Checking..." : !s ? "" : s.fetchError ? `Couldn't check: ${s.fetchError}` : newVersion ? "Your branch was rebased on the server" : incoming > 0 ? `${plural(total, "new commit")} on ${s.baseBranch}` : `Up to date with ${s.baseBranch}`;
   const codeNote = !s ? "" : s.lastCompileFailed ? "Last compile failed" : s.lastCompile ? `Compiled ${s.lastCompile.replace(/^Today, /, "today ")}` : "Not compiled by the hub yet";
   const editorNote = s?.editorRunning ? "Running" : "Not running";
   const base = s?.baseBranch ?? store.project?.baseBranch ?? "";
@@ -644,11 +708,11 @@ function checklist() {
     checkRow(
       "Updates",
       updOff ? "skipped" : active ? st.update.state : "idle",
-      updOff ? (incoming > 0 ? `Skipped · you stay ${plural(total, "commit")} behind ${base}` : "Skipped") : pick("update", updNote),
+      updOff ? (newVersion ? "Skipped · you keep the old version of your branch" : incoming > 0 ? `Skipped · you stay ${plural(total, "commit")} behind ${base}` : "Skipped") : pick("update", updNote),
       {
-        badge: !active && !updOff && incoming > 0 ? String(Math.min(total, 99)) : undefined,
-        tone: !active && !updOff && s && incoming === 0 && !s.fetchError ? "ok" : undefined,
-        noteTone: updOff && incoming > 0 ? "warn" : undefined,
+        badge: active || updOff ? undefined : newVersion ? "!" : incoming > 0 ? String(Math.min(total, 99)) : undefined,
+        tone: !active && !updOff && s && incoming === 0 && !newVersion && !s.fetchError ? "ok" : undefined,
+        noteTone: updOff && (incoming > 0 || newVersion) ? "warn" : undefined,
         toggle: toggle("Updates", launch.doUpdate, (v) => (launch.doUpdate = v)),
       },
     ),
@@ -863,7 +927,12 @@ function branchCard(compact: boolean) {
         upToDate: ["All pushed", "the server has your commits"],
         ahead: [`${s.unpushedTotal} not pushed`, "only on this computer"],
         behind: [`${s.serverOnly} new on the server`, "that you don't have yet"],
-        diverged: [`${s.unpushedTotal} not pushed`, `and ${s.serverOnly} new on the server`],
+        diverged:
+          s.newer === "server"
+            ? ["New version", "rebased on the server"]
+            : s.newer === "here"
+              ? ["Rebased here", "the server has the old version"]
+              : [`${s.unpushedTotal} not pushed`, `and ${s.serverOnly} new on the server`],
         notOnServer: ["Not on the server", "only on this computer"],
       }
     : {};
@@ -891,7 +960,7 @@ function branchCard(compact: boolean) {
             s.onBaseBranch
               ? stat("branch", `On ${s.baseBranch}`, "the team's shared branch")
               : stat("branch", `${plural(s.ahead, "commit")} ahead`, behind ? `${behind} behind ${s.baseBranch}` : `nothing new on ${s.baseBranch}`, behind ? "warn" : ""),
-            stat(s.server === "behind" ? "download" : "cloud", ...(server[s.server] ?? [s.server, ""]), s.server === "upToDate" ? "ok" : s.server === "notOnServer" ? "" : "warn"),
+            stat(s.server === "behind" || s.newer === "server" ? "download" : "cloud", ...(server[s.server] ?? [s.server, ""]), s.server === "upToDate" ? "ok" : s.server === "notOnServer" ? "" : "warn"),
             stat(s.lastCompileFailed ? "alert" : "code", s.lastCompileFailed ? "Compile failed" : s.lastCompile ? "Compiled" : "Not compiled", s.lastCompile ?? "by the hub yet", s.lastCompileFailed ? "bad" : ""),
           ),
           ...(compact

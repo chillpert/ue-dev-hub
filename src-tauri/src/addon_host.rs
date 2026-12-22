@@ -402,7 +402,7 @@ pub fn serve(
             to_json(project.vcs().apply_update(log, project, push))
         }
         host::REPO_BUSY => Ok(json!(project.vcs().busy(project))),
-        host::FOREIGN_SERVER_COMMITS => {
+        host::FOREIGN_SERVER_COMMITS | host::OTHER_VERSION => {
             let field = |k: &str| {
                 params
                     .get(k)
@@ -416,6 +416,9 @@ pub fn serve(
                 || server.is_empty()
             {
                 return Err(format!("{name} got a bad branch or commit."));
+            }
+            if name == host::OTHER_VERSION {
+                return to_json(Ok(project.vcs().other_version(project, &branch, &server)));
             }
             to_json(
                 project
