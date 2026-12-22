@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Title bar: what's running, and what's new</title>
+    <!--
+      Two more things for the title bar, next to the Unreal Editor dot and the Refresh it has now:
+      what the hub is running, and how the branch stands against its base. The real hub on the fake
+      backend with the Git addon (start the "git-demo" launch configuration too). npm run dev, then
+      open /mockups/titlebar-status.html. Both are only drawn into the hub's title bar in the frame.
+    -->
+    <style>
+      * { box-sizing: border-box; }
+      html, body { margin: 0; height: 100%; }
+      body {
+        display: flex;
+        flex-direction: column;
+        font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+        font-size: 13px;
+        color: #e8ebf0;
+        background: #05070b;
+        color-scheme: dark;
+      }
+      .controls { display: flex; flex-direction: column; gap: 8px; padding: 10px 16px; background: #0d1016; border-bottom: 1px solid #1c212b; }
+      .line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+      .line h1 { margin: 0; font-size: 14px; font-weight: 600; min-width: 96px; }
+      .seg { display: flex; padding: 3px; gap: 2px; border-radius: 9px; background: #151922; border: 1px solid #232834; }
+      .seg button { font: inherit; color: #9aa3b3; background: none; border: 0; border-radius: 6px; padding: 5px 11px; cursor: pointer; white-space: nowrap; }
+      .seg button:hover { color: #e8ebf0; }
+      .seg button.on { background: #1f2533; color: #e8ebf0; box-shadow: inset 0 0 0 1px #2c3341; }
+      .label { color: #8b94a5; }
+      .note { color: #9aa3b3; line-height: 1.5; max-width: 1150px; margin: 0; }
+      .note b { color: #c9d1de; font-weight: 600; }
+      iframe { flex: 1; min-height: 0; width: 100%; border: 0; display: block; background: #0f1115; align-self: center; }
+      iframe.sized { border-left: 1px solid #2c3341; border-right: 1px solid #2c3341; }
+    </style>
+  </head>
+  <body>
+    <div class="controls">
+      <div class="line">
+        <h1>Running job</h1>
+        <span class="label">Running</span>
+        <div class="seg" id="job">
+          <button data-v="none">Nothing</button>
+          <button data-v="package">Packaging</button>
+          <button data-v="launch">Update &amp; Launch</button>
+          <button data-v="push">Pushing</button>
+          <button data-v="done">Just finished</button>
+          <button data-v="failed">Failed</button>
+        </div>
+        <span class="label">Look</span>
+        <div class="seg" id="look">
+          <button data-v="chip">Chip with a bar</button>
+          <button data-v="ring">Ring</button>
+          <button data-v="line">Line under the bar</button>
+        </div>
+      </div>
+      <div class="line">
+        <h1>Ahead / behind</h1>
+        <span class="label">Branch is</span>
+        <div class="seg" id="ahead">
+          <button data-v="none">Up to date</button>
+          <button data-v="behind">3 behind</button>
+          <button data-v="ahead">4 ahead</button>
+          <button data-v="both">Both</button>
+        </div>
+        <span class="label">Shows</span>
+        <div class="seg" id="shows">
+          <button data-v="new">Only what's new</button>
+          <button data-v="both">Both arrows</button>
+        </div>
+        <span class="label">Where</span>
+        <div class="seg" id="where">
+          <button data-v="branch">By the branch</button>
+          <button data-v="right">On the right</button>
+        </div>
+      </div>
+      <div class="line">
+        <h1>Around it</h1>
+        <span class="label">Unreal Editor</span>
+        <div class="seg" id="editor">
+          <button data-v="closed">Closed</button>
+          <button data-v="open">Open</button>
+        </div>
+        <span class="label">Window</span>
+        <div class="seg" id="width">
+          <button data-v="">Full</button>
+          <button data-v="1180">1180</button>
+          <button data-v="760">760</button>
+        </div>
+      </div>
+      <p class="note" id="note"></p>
+    </div>
+    <iframe id="hub" src="/mockups/fake-backend.html?git" title="UE Dev Hub"></iframe>
+
+    <script>
+      const frame = document.getElementById("hub");
+      const fd = () => frame.contentDocument;
+      const S = { job: "package", look: "chip", ahead: "behind", shows: "new", where: "branch", editor: "closed", width: "" };
+
+      const HUB_CSS = `
+        .mock-x {
+          display: flex; align-items: center; gap: 7px; flex-shrink: 0; height: 28px; padding: 0 9px;
+          border: none; border-radius: 7px; background: none; color: var(--text-2);
+          font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; position: relative;
+        }
+        .mock-x:hover { background: #151922; color: var(--text); }
+        .mock-x svg { flex-shrink: 0; }
+        .mock-x .num { font-variant-numeric: tabular-nums; color: var(--faint); }
+
+        /* What's running */
+        .mock-job .spin { display: flex; animation: mock-spin 0.8s linear infinite; color: var(--accent-line); }
+        @keyframes mock-spin { to { transform: rotate(360deg); } }
+        .mock-job .bar { position: absolute; left: 9px; right: 9px; bottom: 2px; height: 2px; border-radius: 2px; background: #232a38; overflow: hidden; }
+        .mock-job .bar i { display: block; height: 100%; background: var(--accent-line); border-radius: 2px; transition: width 0.5s linear; }
+        .mock-job .bar.wander i { width: 35%; animation: mock-wander 1.4s ease-in-out infinite; }
+        @keyframes mock-wander { 0% { transform: translateX(-100%); } 100% { transform: translateX(290%); } }
+        .mock-job .ring { transform: rotate(-90deg); }
+        .mock-job .ring .track { stroke: #2c3341; }
+        .mock-job .ring .fill { stroke: var(--accent-line); transition: stroke-dashoffset 0.5s linear; }
+        .mock-job.done { color: var(--ok-pill-text); }
+        .mock-job.done svg { color: var(--ok); }
+        .mock-job.failed { color: var(--error); background: var(--error-bg); }
+        .mock-job.failed:hover { background: #4a252d; color: var(--error); }
+        /* The line look: along the bottom edge of the whole bar. */
+        .mock-edge { position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; overflow: hidden; pointer-events: none; }
+        .mock-edge i { display: block; height: 100%; background: var(--accent-line); transition: width 0.5s linear; }
+        .mock-edge.wander i { width: 22%; animation: mock-wander-wide 1.6s ease-in-out infinite; }
+        @keyframes mock-wander-wide { 0% { transform: translateX(-100%); } 100% { transform: translateX(460%); } }
+        .titlebar { position: relative; }
+
+        /* Ahead and behind */
+        .mock-ahead { gap: 8px; padding: 0 8px; color: var(--muted); }
+        .mock-ahead .part { display: flex; align-items: center; gap: 3px; font-variant-numeric: tabular-nums; }
+        .mock-ahead .new { color: var(--link); }
+        .mock-ahead.pill { height: 22px; padding: 0 8px; margin-left: 4px; border-radius: 999px; background: var(--accent-soft); }
+        .mock-ahead.pill:hover { background: #22305a; }
+        .mock-ahead.waits { opacity: 0.55; }
+
+        @media (max-width: 900px) { .mock-job .word, .mock-ahead .word { display: none; } }
+      `;
+
+      const I = {
+        spin: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-6.2-8.56"/></svg>',
+        check: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
+        alert: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.01"/></svg>',
+        down: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M6 13l6 6 6-6"/></svg>',
+        up: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg>',
+      };
+
+      // What each job says, where a click goes, and whether it knows how far along it is.
+      const JOBS = {
+        package: { word: "Packaging", step: "Cooking the content", page: "Package", pct: true },
+        launch: { word: "Update & Launch", step: "Compiling the game code", page: "Launch", pct: false },
+        push: { word: "Pushing", step: "Sending 2 commits to the server", page: "Git", pct: false },
+        done: { word: "Packaged", step: "Finished 4 seconds ago", page: "Package", pct: false },
+        failed: { word: "Packaging failed", step: "It stopped at Cooking the content", page: "Package", pct: false },
+      };
+      let pct = 37;
+
+      const nav = (label) => [...fd().querySelectorAll(".sidebar a.nav, .sidebar .nav")].find((a) => (a.getAttribute("aria-label") ?? a.textContent).trim().startsWith(label))?.click();
+      const pressByText = (text) => [...fd().querySelectorAll(".main button")].find((b) => b.textContent.trim().startsWith(text))?.click();
+      const make = (key, cls, html, title, onclick) => {
+        const b = fd().createElement("button");
+        b.className = `mock-x ${cls}`;
+        b.dataset.x = key;
+        b.innerHTML = html;
+        b.title = title;
+        b.setAttribute("aria-label", title);
+        b.addEventListener("click", onclick);
+        return b;
+      };
+
+      function ring() {
+        const c = 2 * Math.PI * 6;
+        return `<svg class="ring" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke-width="2.4"><circle class="track" cx="8" cy="8" r="6"/><circle class="fill" cx="8" cy="8" r="6" stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - pct / 100)}"/></svg>`;
+      }
+
+      function jobHtml() {
+        const j = JOBS[S.job];
+        if (S.job === "done") return `${I.check}<span class="word">${j.word}</span>`;
+        if (S.job === "failed") return `${I.alert}<span>${j.word}</span>`;
+        const word = `<span class="word">${j.word.replace("&", "&amp;")}</span>`;
+        const num = j.pct ? `<span class="num">${pct}%</span>` : "";
+        const spin = `<span class="spin">${I.spin}</span>`;
+        if (S.look === "ring") return `${j.pct ? ring() : spin}${word}`;
+        if (S.look === "line") return `${spin}${word}${num}`;
+        return `${spin}${word}${num}<span class="bar ${j.pct ? "" : "wander"}"><i style="${j.pct ? `width:${pct}%` : ""}"></i></span>`;
+      }
+
+      function jobButton() {
+        const j = JOBS[S.job];
+        const running = S.job !== "done" && S.job !== "failed";
+        const title = running ? `${j.word}: ${j.step}${j.pct ? `, ${pct}%` : ""}. Click to see it.` : `${j.word}. ${j.step}. Click to see what happened.`;
+        return make("job", `mock-job ${running ? "" : S.job}`, jobHtml(), title, () => nav(j.page));
+      }
+
+      function aheadButton() {
+        const behind = S.ahead === "behind" || S.ahead === "both";
+        const ahead = S.ahead === "ahead" || S.ahead === "both";
+        const parts = [];
+        if (S.shows === "both") {
+          if (ahead) parts.push(`<span class="part">${I.up}4</span>`);
+          if (behind) parts.push(`<span class="part new">${I.down}3</span>`);
+        } else if (behind) parts.push(`<span class="part new">${I.down}3<span class="word">&nbsp;new</span></span>`);
+        if (!parts.length) return null;
+        const waits = behind && S.editor === "open";
+        const say = [behind && "3 new commits on develop", ahead && S.shows === "both" && "4 commits of yours that develop doesn't have"].filter(Boolean).join(", ");
+        const title = !behind ? `${say}. Nothing to get.` : waits ? `${say}. Close Unreal Editor to update.` : `${say}. Click to update.`;
+        return make("ahead", `mock-ahead ${S.where === "branch" && S.shows === "new" ? "pill" : ""} ${waits ? "waits" : ""}`, parts.join(""), title, () => {
+          nav("Launch");
+          if (behind && !waits) setTimeout(() => pressByText("Update"), 300);
+        });
+      }
+
+      /// Draws both into the hub's title bar. The hub draws its bar again when it changes, so this
+      /// runs after every change in the frame.
+      function place() {
+        const d = fd();
+        const bar = d?.querySelector(".titlebar");
+        if (!bar) return;
+        const key = JSON.stringify(S);
+        if (bar.dataset.mock === key && bar.querySelector(".mock-x, .mock-none")) return;
+        bar.querySelectorAll("[data-x], .mock-edge, .mock-none").forEach((e) => e.remove());
+        bar.dataset.mock = key;
+        const anchor = bar.querySelector(".tb-editor") ?? bar.querySelector(".tb-sync") ?? bar.querySelector(".tb-buttons");
+        const put = (el) => (anchor ? anchor.before(el) : bar.append(el));
+        if (S.job !== "none") {
+          put(jobButton());
+          const running = S.job !== "done" && S.job !== "failed";
+          if (S.look === "line" && running) {
+            const edge = d.createElement("div");
+            edge.className = `mock-edge ${JOBS[S.job].pct ? "" : "wander"}`;
+            edge.innerHTML = `<i style="${JOBS[S.job].pct ? `width:${pct}%` : ""}"></i>`;
+            bar.append(edge);
+          }
+        }
+        const a = aheadButton();
+        if (a) {
+          if (S.where === "branch") (bar.querySelector(".tb-crumbs") ?? bar).append(a);
+          else put(a);
+        }
+        // Marks the bar as drawn when there's nothing to draw.
+        if (!bar.querySelector(".mock-x")) {
+          const none = d.createElement("i");
+          none.className = "mock-none";
+          none.hidden = true;
+          bar.append(none);
+        }
+      }
+
+      // The job runs on, so it moves.
+      setInterval(() => {
+        if (!JOBS[S.job]?.pct) return;
+        pct = pct >= 96 ? 4 : pct + 1;
+        const d = fd();
+        const b = d?.querySelector('.mock-x[data-x="job"]');
+        if (!b) return;
+        const fill = b.querySelector(".ring .fill");
+        if (fill) fill.setAttribute("stroke-dashoffset", String(2 * Math.PI * 6 * (1 - pct / 100)));
+        const num = b.querySelector(".num");
+        if (num) num.textContent = `${pct}%`;
+        const bar = b.querySelector(".bar i");
+        if (bar) bar.style.width = `${pct}%`;
+        const edge = d.querySelector(".mock-edge i");
+        if (edge) edge.style.width = `${pct}%`;
+      }, 700);
+
+      const NOTES = {
+        chip: "<b>Chip with a bar:</b> a spinner, what's running, how far along it is, and a thin bar under the words. The most to read, and the only one that shows progress at a glance.",
+        ring: "<b>Ring:</b> the progress is the ring itself, with the percentage in the tooltip. Quieter; a job that can't say how far along it is shows the plain spinner.",
+        line: "<b>Line under the bar:</b> progress runs along the bottom edge of the whole title bar, like a browser loading a page, and the chip only names the job.",
+      };
+      function note() {
+        const job =
+          S.job === "none"
+            ? "Nothing is running, so nothing shows."
+            : S.job === "done"
+              ? "<b>Just finished:</b> the result shows for a few seconds, then the chip goes. The toast still says it too."
+              : S.job === "failed"
+                ? "<b>Failed:</b> stays until you click it, which opens the page with the errors."
+                : `${NOTES[S.look]} A click opens the page that runs it. Update &amp; Launch and Pushing can't say how far along they are.`;
+        const ahead =
+          S.shows === "new"
+            ? "<b>Only what's new:</b> the chip is there only when develop has commits you don't, since that's the one you act on. What you haven't pushed is the Git page's Push button."
+            : "<b>Both arrows:</b> your commits and develop's, like a Git client. Always there unless the branch is level with develop.";
+        const where = S.where === "branch" ? " It sits by the branch it's about." : " It sits on the right, with the other status.";
+        const editor = S.editor === "open" && (S.ahead === "behind" || S.ahead === "both") ? " With Unreal Editor open it's dimmed, since updating waits for the editor to close." : "";
+        document.getElementById("note").innerHTML = `${job}<br>${ahead}${where}${editor}`;
+      }
+
+      function render() {
+        for (const id of Object.keys(S)) document.querySelectorAll(`#${id} button`).forEach((b) => b.classList.toggle("on", b.dataset.v === S[id]));
+        frame.style.width = S.width ? `${S.width}px` : "";
+        frame.classList.toggle("sized", !!S.width);
+        note();
+        place();
+      }
+
+      for (const id of Object.keys(S))
+        document.getElementById(id).addEventListener("click", (e) => {
+          const b = e.target.closest("button");
+          if (!b) return;
+          S[id] = b.dataset.v;
+          // The editor being open is the fake backend's to say, so the hub starts again with it.
+          if (id === "editor") frame.src = `/mockups/fake-backend.html?git${S.editor === "open" ? "&editor" : ""}`;
+          render();
+        });
+
+      frame.addEventListener("load", () => {
+        const style = fd().createElement("style");
+        style.textContent = HUB_CSS;
+        fd().head.append(style);
+        new MutationObserver(place).observe(fd().body, { subtree: true, childList: true });
+        render();
+      });
+      render();
+    </script>
+  </body>
+</html>
