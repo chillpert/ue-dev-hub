@@ -142,7 +142,7 @@ window.setInterval(() => {
 /// then. A click only brings the editor to the front.
 function editorChip() {
   if (!editorOpen()) return null;
-  const title = "Unreal Editor has this project open, so updating, switching branches and discarding wait until it's closed. Click to bring it to the front.";
+  const title = "Unreal Editor has this project open, so some operations are disabled.";
   return h(
     "button",
     {
