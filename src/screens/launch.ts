@@ -925,7 +925,7 @@ function branchCard(compact: boolean) {
   const server: Record<string, [string, string]> = s
     ? {
         upToDate: ["All pushed", "the server has your commits"],
-        ahead: [`${s.unpushedTotal} not pushed`, "only on this computer"],
+        ahead: s.unpushedTotal ? [`${s.unpushedTotal} not pushed`, "only on this computer"] : ["Not pushed yet", `new commits from ${s.baseBranch}`],
         behind: [`${s.serverOnly} new on the server`, "that you don't have yet"],
         diverged:
           s.newer === "server"

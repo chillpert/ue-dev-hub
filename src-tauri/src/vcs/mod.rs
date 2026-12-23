@@ -323,9 +323,10 @@ pub struct RepoStatus {
     /// "upToDate", "ahead", "behind", "diverged" or "notOnServer".
     pub server: String,
     /// Of `mine`, the ones the server doesn't have yet (all of them when the branch isn't on the
-    /// server), by their short hash.
+    /// server), by their short hash. Not the old copies of commits the server has rebased.
     pub unpushed: Vec<String>,
-    /// How many commits here the server doesn't have, and how many there you don't.
+    /// How many commits that makes in all, and how many the server's copy of the branch has that
+    /// you don't.
     pub unpushed_total: usize,
     pub server_only: usize,
     /// When one of the two is a rebased version of the other: which has the newer one.

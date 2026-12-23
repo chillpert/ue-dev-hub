@@ -1136,7 +1136,7 @@ pub fn status(project: &Project, fetch: bool) -> Result<RepoStatus, String> {
     let remote_ref = format!("refs/remotes/origin/{branch}");
     let on_server = read(project, &["rev-parse", "--verify", "--quiet", &remote_ref]).is_some();
     // Commits here that the server's copy of the branch doesn't have, and the other way round.
-    let (unpushed_total, server_only) = if on_server {
+    let (only_here, server_only) = if on_server {
         (
             count_quiet(project, &format!("{remote_ref}..HEAD")),
             count_quiet(project, &format!("HEAD..{remote_ref}")),
@@ -1144,35 +1144,47 @@ pub fn status(project: &Project, fetch: bool) -> Result<RepoStatus, String> {
     } else {
         (count_quiet(project, &format!("{upstream}..HEAD")), 0)
     };
-    let server = match (on_server, unpushed_total, server_only) {
+    let server = match (on_server, only_here, server_only) {
         (false, _, _) => "notOnServer",
         (true, 0, 0) => "upToDate",
         (true, _, 0) => "ahead",
         (true, 0, _) => "behind",
         _ => "diverged",
     };
-    let newer = if server == "diverged" {
+    let version = if server == "diverged" {
         read(project, &["rev-parse", &remote_ref])
             .and_then(|sha| git_versions::other_version(project, &branch, &sha))
-            .map(|v| v.newer)
     } else {
         None
     };
-    // Which of the listed commits those are, by the same short hash.
-    let unpushed = if unpushed_total == 0 {
-        vec![]
-    } else {
-        let range = if on_server {
-            format!("{remote_ref}..HEAD")
-        } else {
-            format!("{upstream}..HEAD")
-        };
-        read(
-            project,
-            &["log", "--format=%h", "-n", &MINE_LIMIT.to_string(), &range],
-        )
-        .map(|o| o.lines().map(str::to_string).collect())
-        .unwrap_or_default()
+    let newer = version.as_ref().map(|v| v.newer);
+    // Which of the listed commits aren't pushed, by the same short hash, and how many in all.
+    let (unpushed, unpushed_total) = match version {
+        // The old copies of commits the server has rebased were pushed once.
+        Some(v) if v.newer == Side::Server => {
+            let own: Vec<String> = v.here_only.into_iter().map(|c| c.hash).collect();
+            let total = own.len();
+            (own, total)
+        }
+        _ if only_here == 0 => (vec![], 0),
+        _ => {
+            // What came from the base branch, by an update or a rebase, is on the server already.
+            let mut revs = vec!["HEAD", "--not", &upstream];
+            if on_server {
+                revs.push(&remote_ref);
+            }
+            let limit = MINE_LIMIT.to_string();
+            let list = [&["log", "--format=%h", "-n", &limit], &revs[..]].concat();
+            let count = [&["rev-list", "--count"], &revs[..]].concat();
+            (
+                read(project, &list)
+                    .map(|o| o.lines().map(str::to_string).collect())
+                    .unwrap_or_default(),
+                read(project, &count)
+                    .and_then(|o| o.trim().parse().ok())
+                    .unwrap_or(0),
+            )
+        }
     };
 
     let changed_all = read(
@@ -2336,7 +2348,10 @@ mod tests {
                 .unwrap()
                 .contains("rebased on the server")
         );
-        assert_eq!(status(&p, false).unwrap().newer, Some(Side::Server));
+        // The old copy of a commit that was pushed once doesn't count as not pushed.
+        let s = status(&p, false).unwrap();
+        assert_eq!((s.newer, s.unpushed_total), (Some(Side::Server), 0));
+        assert!(s.unpushed.is_empty());
         // The plain update still refuses: it would bring the old version back.
         assert!(apply_update(&log, &p, true).is_err());
         assert_eq!(sh(&work, &["rev-parse", "HEAD"]), old);
@@ -2367,6 +2382,8 @@ mod tests {
         let (log, p) = (Log::none(), project(&work));
         let info = check_updates(&log, &p).unwrap();
         let v = info.other_version.unwrap();
+        let st = status(&p, false).unwrap();
+        assert_eq!((st.unpushed_total, st.unpushed.len()), (1, 1));
         assert_eq!(names(&v.here_only), ["Not pushed"]);
         let server = info.server_sha.unwrap();
         take_server_version(&log, &p, &server).unwrap();
@@ -2453,6 +2470,10 @@ mod tests {
         let (log, p) = (Log::none(), project(&work));
         let v = check_updates(&log, &p).unwrap().other_version.unwrap();
         assert_eq!((v.newer, v.by_you, v.shared.len()), (Side::Here, true, 1));
+        // Only the branch's own commit counts, not develop's that came in with the rebase.
+        let s = status(&p, false).unwrap();
+        assert_eq!((s.newer, s.server.as_str()), (Some(Side::Here), "diverged"));
+        assert_eq!((s.unpushed_total, s.unpushed.len(), s.ahead), (1, 1, 1));
         assert!(!v.shared[0].changed && v.server_only.is_empty() && v.left_out.is_empty());
         let server = sh(&work, &["rev-parse", "origin/feat/x"]);
         assert!(
