@@ -126,8 +126,9 @@ order = ["launch", "addon:git:git", "sep", "package", "builds", "sep:Team", "add
 
 [package]
 lighting_quality = "Medium"
-output_dir = "Builds"              # inside the project; each person can pick their own folder (another
-                                   # drive, a network share) under "Saved to" on the Package page
+output_dir = "Builds"              # inside the project's main folder, also when a worktree is open; each
+                                   # person can pick their own folder (another drive, a network share)
+                                   # under "Saved to" on the Package page
 maps = ["/Game/Maps/Menu", "/Game/Maps/Level_P"]  # default: +MapsToCook= in Config/DefaultGame.ini
 wwise_project = "Audio/Starfall.wproj"  # default: <Name>_WwiseProject/<Name>_WwiseProject.wproj
 soundbanks = true                  # whether "Generate soundbanks" starts ticked

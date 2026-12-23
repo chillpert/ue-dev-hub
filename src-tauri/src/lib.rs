@@ -1985,12 +1985,16 @@ fn open_external(app: &AppHandle, target: &str) -> Result<(), String> {
     }
 }
 
-/// Paths the UI may open or reveal: inside the current project or its Git repository, or the
-/// hub's own folders.
+/// Paths the UI may open or reveal: inside the current project or its Git repository, its builds
+/// folder (which may be anywhere), or the hub's own folders.
 fn allowed_path(app: &AppHandle, path: &Path) -> Result<PathBuf, String> {
+    if !path.exists() {
+        return Err(format!("{} doesn't exist.", path.display()));
+    }
     let mut roots = vec![];
     if let Ok(p) = current_project(app) {
         roots.push(p.root.clone());
+        roots.push(p.builds_dir());
         roots.extend(git_top_level(&p));
         // The project's other copies (worktrees), which the branch picker shows.
         roots.extend(p.vcs().folders(&p).into_iter().map(|f| f.root));

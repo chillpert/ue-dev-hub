@@ -412,8 +412,24 @@ pub fn run_build(project: &Project, build: &Path, args: &str) -> Result<(), Stri
 }
 
 /// Whether Git has files in `dir`, which then came with the repository instead of being built on
-/// this computer.
+/// this computer. Builds are in the project's main folder, which may be on another branch than the
+/// open one, so that folder is asked too.
 pub fn tracked(project: &Project, dir: &Path) -> bool {
+    if tracked_in(project, dir) {
+        return true;
+    }
+    if crate::settings::same_path(&project.root, &project.main_root) {
+        return false;
+    }
+    let main = Project {
+        root: project.main_root.clone(),
+        ..project.clone()
+    };
+    tracked_in(&main, dir)
+}
+
+/// Whether Git has files in `dir` in the project's open folder.
+fn tracked_in(project: &Project, dir: &Path) -> bool {
     let (Ok(dir), Ok(root)) = (dir.canonicalize(), project.root.canonicalize()) else {
         return false;
     };
@@ -1316,5 +1332,48 @@ run = "bad name"
         assert!(refuse_if_tracked(&p, &root.join("Builds/Committed")).is_err());
         assert!(!tracked(&p, &root.join("Builds/Mine")));
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn every_copy_of_the_project_uses_the_main_folders_builds() {
+        let base = std::env::temp_dir().join(format!("ue-dev-hub-shared-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let (main, copy) = (base.join("Game"), base.join("Game-copy"));
+        std::fs::create_dir_all(main.join("Builds/Mine")).unwrap();
+        std::fs::create_dir_all(main.join("Builds/Committed")).unwrap();
+        std::fs::write(
+            main.join("Game.uproject"),
+            br#"{"EngineAssociation":"5.8"}"#,
+        )
+        .unwrap();
+        std::fs::write(main.join("Builds/Mine/Game.exe"), b"x").unwrap();
+        std::fs::write(main.join("Builds/Committed/Game.exe"), b"x").unwrap();
+        let git =
+            |args: &[&str]| assert!(proc::run("git", args, Some(&main)).unwrap().ok, "{args:?}");
+        git(&["init", "-q"]);
+        git(&["config", "user.name", "Test"]);
+        git(&["config", "user.email", "test@example.com"]);
+        git(&["add", "Game.uproject"]);
+        git(&["commit", "-qm", "Start"]);
+        git(&["worktree", "add", "-q", "-b", "copy", "../Game-copy"]);
+        // Only the main folder's branch has this one.
+        git(&["add", "Builds/Committed/Game.exe"]);
+
+        let p = Project::load(&copy).unwrap();
+        assert!(!crate::settings::same_path(&p.root, &p.main_root));
+        let mut names: Vec<_> = builds(&p).into_iter().map(|b| b.name).collect();
+        names.sort();
+        assert_eq!(names, ["Committed", "Mine"]);
+        // A committed build is still refused from another copy.
+        assert!(refuse_if_tracked(&p, &p.builds_dir().join("Committed")).is_err());
+        assert!(refuse_if_tracked(&p, &p.builds_dir().join("Mine")).is_ok());
+
+        // This person's own folder wins in every copy.
+        let own = Project {
+            builds_override: Some(base.join("Elsewhere")),
+            ..p
+        };
+        assert_eq!(own.builds_dir(), base.join("Elsewhere"));
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

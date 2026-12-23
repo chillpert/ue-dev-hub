@@ -328,11 +328,12 @@ impl Project {
     }
 
     /// Where builds go: this person's own folder if they picked one, else the team's
-    /// `package.output_dir` inside the project.
+    /// `package.output_dir` inside the project's main folder, so every copy of the project
+    /// shares one list of builds.
     pub fn builds_dir(&self) -> PathBuf {
         self.builds_override
             .clone()
-            .unwrap_or_else(|| self.root.join(&self.config.package.output_dir))
+            .unwrap_or_else(|| self.main_root.join(&self.config.package.output_dir))
     }
 }
 
